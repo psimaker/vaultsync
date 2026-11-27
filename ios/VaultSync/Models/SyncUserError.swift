@@ -106,6 +106,13 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
             return folderMarkerMissing(detail: rawMessage)
         }
 
+        // The engine's refusal to rescan a folder whose directory is gone.
+        // Matched before the generic matchers, where "path" read as a
+        // configuration problem (#374).
+        if normalized.contains("folder path missing") {
+            return folderPathMissing(detail: rawMessage)
+        }
+
         if normalized.contains("keep both target already exists") {
             return SyncUserError(
                 category: .config,
@@ -264,16 +271,7 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
                 technicalDetails: detail
             )
         case "folder_path_missing":
-            return SyncUserError(
-                category: .config,
-                title: L10n.tr("Folder Path Missing"),
-                message: L10n.tr("The folder path no longer exists."),
-                // Never "recreate the folder": one recreated at its old place
-                // from a copy is taken for the vault (#329), and combining
-                // with a copy can send older notes out as newer (#308).
-                remediation: vaultFolderGoneRemediation,
-                technicalDetails: detail
-            )
+            return folderPathMissing(detail: detail)
         case "folder_not_found":
             return SyncUserError(
                 category: .config,
@@ -305,6 +303,21 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
     /// text says where the original place is shown.
     static var vaultFolderGoneRemediation: String {
         L10n.tr("If you moved or renamed the folder, move it back to its original place. That place is shown under Location on the vault's page. If it is gone, remove this vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. VaultSync never moves, recreates, or deletes folders on its own.")
+    }
+
+    /// A vault whose folder's directory is gone: one text for its card and
+    /// for a refused rescan of it.
+    private static func folderPathMissing(detail: String) -> SyncUserError {
+        SyncUserError(
+            category: .config,
+            title: L10n.tr("Folder Path Missing"),
+            message: L10n.tr("The folder path no longer exists."),
+            // Never "recreate the folder": one recreated at its old place
+            // from a copy is taken for the vault (#329), and combining
+            // with a copy can send older notes out as newer (#308).
+            remediation: vaultFolderGoneRemediation,
+            technicalDetails: detail
+        )
     }
 
     private static func folderMarkerMissing(detail: String) -> SyncUserError {

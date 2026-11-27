@@ -2398,10 +2398,18 @@ final class SyncthingManager {
         let normalizedFolderID = folderID?.trimmingCharacters(in: .whitespacesAndNewlines)
         let availableFolders = await waitForFoldersForSyncRequest(maxWait: 3)
 
+        // The engine refuses to scan a paused vault ("folder is paused"),
+        // and that refusal became an app-wide "unexpected error" whenever
+        // no other vault was asked (#473). Pausing is the user's choice, so
+        // a sync request leaves paused vaults alone.
         let targetFolderIDs: [String]
         if let normalizedFolderID, !normalizedFolderID.isEmpty {
-            guard availableFolders.contains(where: { $0.id == normalizedFolderID }) else {
+            guard let folder = availableFolders.first(where: { $0.id == normalizedFolderID }) else {
                 logger.warning("Ignoring sync request for an unknown folder")
+                return
+            }
+            guard !folder.paused else {
+                logger.info("Ignoring sync request for a paused folder")
                 return
             }
             targetFolderIDs = [normalizedFolderID]
@@ -2410,7 +2418,12 @@ final class SyncthingManager {
                 logger.info("Ignoring sync request because no folders are configured")
                 return
             }
-            targetFolderIDs = availableFolders.map(\.id)
+            let unpaused = availableFolders.filter { !$0.paused }
+            guard !unpaused.isEmpty else {
+                logger.info("Ignoring sync request because every folder is paused")
+                return
+            }
+            targetFolderIDs = unpaused.map(\.id)
         }
 
         guard !isAnySyncing else {
@@ -2422,37 +2435,94 @@ final class SyncthingManager {
 
         // Rescans block on the bridge lock — off the main actor (#184).
         let requestedIDs = Array(Set(targetFolderIDs)).sorted()
-        let trigger = await Task.detached(priority: .userInitiated) { () -> (didTriggerSync: Bool, lastTriggerError: String?) in
+        let trigger = await Task.detached(priority: .userInitiated) { () -> (didTriggerSync: Bool, refusals: [ForegroundSyncRefusal]) in
             var didTriggerSync = false
-            var lastTriggerError: String?
+            var refusals: [ForegroundSyncRefusal] = []
             for id in requestedIDs {
                 if let err = SyncBridgeService.rescanFolder(folderID: id) {
-                    lastTriggerError = err
+                    refusals.append(ForegroundSyncRefusal(folderID: id, message: err, folderErrorReason: nil))
                     logger.error("Foreground sync trigger failed")
                 } else {
                     didTriggerSync = true
                 }
             }
-            return (didTriggerSync, lastTriggerError)
+            // Only a request that every rescan failed raises anything, so
+            // only then is each refused vault's own state read.
+            if !didTriggerSync {
+                for index in refusals.indices {
+                    refusals[index].folderErrorReason = await SyncthingManager.folderErrorReason(
+                        afterRefusalOf: refusals[index].folderID
+                    )
+                }
+            }
+            return (didTriggerSync, refusals)
         }.value
-        let didTriggerSync = trigger.didTriggerSync
-        let lastTriggerError = trigger.lastTriggerError
 
-        if didTriggerSync {
+        if trigger.didTriggerSync {
             error = nil
             userError = nil
             writeWidgetSnapshotIfNeeded(statusOverride: .syncing)
             return
         }
 
-        if let lastTriggerError {
-            error = lastTriggerError
+        if let raised = Self.foregroundSyncError(refusals: trigger.refusals) {
+            error = raised
             userError = SyncUserError.from(
-                rawMessage: lastTriggerError,
+                rawMessage: raised,
                 fallbackTitle: L10n.tr("Could Not Start Sync")
             )
+        } else if !trigger.refusals.isEmpty {
+            // The request reached the engine, and every vault it asked
+            // answered for itself: its own card says that its folder cannot
+            // be reached and offers the way on. Nothing app-wide is wrong,
+            // and an error an earlier request raised is out of date (#374).
+            error = nil
+            userError = nil
         }
         completeWidgetSyncSession(status: .error, completedAt: Date())
+    }
+
+    /// One rescan the engine refused during a foreground sync, with the
+    /// reason the folder's own status gave for it right after.
+    struct ForegroundSyncRefusal: Equatable, Sendable {
+        let folderID: String
+        let message: String
+        var folderErrorReason: String?
+    }
+
+    /// What a foreground sync whose every rescan was refused raises as the
+    /// app's error, nil when nothing (#374). A rescan the engine refused
+    /// because a vault's folder cannot be reached — its status gives a
+    /// reason of `pathErrorReasons` — is that vault's state, and the vault's
+    /// own card says it with the way on. Raised app-wide, the engine's "folder
+    /// path missing" read as "Configuration Error" beside that card, and it
+    /// stayed after the vault was reconnected and synced again. Any other
+    /// refusal is raised as before, the last one asked. A reason added to
+    /// `pathErrorReasons` joins here without a change.
+    nonisolated static func foregroundSyncError(refusals: [ForegroundSyncRefusal]) -> String? {
+        refusals.last { refusal in
+            guard let reason = refusal.folderErrorReason else { return true }
+            return !pathErrorReasons.contains(reason)
+        }?.message
+    }
+
+    /// The reason a folder's status gives right after the engine refused to
+    /// rescan it; nil without one. The engine records a refused scan as the
+    /// folder's error a moment after it answers, so a status without an
+    /// error is read again, for at most about a quarter of a second; one that
+    /// never shows an error, or no status at all (no engine), leaves the
+    /// refusal app-wide.
+    private nonisolated static func folderErrorReason(afterRefusalOf folderID: String) async -> String? {
+        for attempt in 0..<25 {
+            guard let status = SyncBridgeService.getFolderStatus(folderID: folderID) else { return nil }
+            if status.state == "error" {
+                return status.errorReason
+            }
+            if attempt < 24 {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        return nil
     }
 
     private func waitForFoldersForSyncRequest(maxWait: TimeInterval) async -> [FolderInfo] {
@@ -2719,7 +2789,9 @@ final class SyncthingManager {
     }
 
     /// The folder errors that say a folder's directory cannot be reached.
-    private static let pathErrorReasons: Set<String> = [
+    /// A vault in one of them gets its own card, and a foreground sync
+    /// leaves its refused rescan to that card (#374).
+    private nonisolated static let pathErrorReasons: Set<String> = [
         "folder_path_missing",
         "permission_denied",
         "folder_path_invalid",
