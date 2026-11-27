@@ -152,11 +152,14 @@ struct SyncIssuesView: View {
             // The way out is manual and written above: nothing is moved for
             // the user (decisions 002, 003). Which button a notice carries
             // is decided by the manager's pure rules (#270): the folder
-            // picker only while nothing syncs in the selected folder — it
-            // is otherwise offered only once access is lost, so that step
-            // needs its button here — and "keep" only while there is a
-            // vault to keep.
-            if SyncthingManager.noticeOffersFolderPicker(issue) {
+            // picker only while no other vault syncs in the selected folder
+            // (decision 060) — it is otherwise offered only once access is
+            // lost, so that step needs its button here — and "keep" only
+            // while there is a vault to keep.
+            if SyncthingManager.noticeOffersFolderPicker(
+                issue,
+                selectedFolderVaults: syncthingManager.selectedFolderVaults
+            ) {
                 Button(L10n.tr("Select Obsidian's Folder")) {
                     onSelectObsidianFolder()
                 }

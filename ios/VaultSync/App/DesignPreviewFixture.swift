@@ -33,6 +33,10 @@ enum DesignPreviewFixture {
         /// Path Missing" card, with the engine's path of the folder in the
         /// status as on a device, and the Location row under it.
         case vaultFolderMissing = "vault-folder-missing"
+        /// A vault whose folder is gone while another vault still syncs in
+        /// the selected folder (#310): its card says why it offers no other
+        /// folder, and names the ways on.
+        case vaultGoneOthersSync = "vault-gone-others-sync"
         /// One vault mid-transfer.
         case syncing
         case devices
@@ -152,7 +156,7 @@ enum DesignPreviewFixture {
         switch screen {
         case .syncing:
             workStatus = status(state: "syncing", pct: 63, files: 307, bytes: 9_437_184, need: 3)
-        case .earlierCopy, .overlappingVault:
+        case .earlierCopy, .overlappingVault, .vaultGoneOthersSync:
             workStatus = status(state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0, errorReason: "folder_path_missing")
         case .vaultFolderMissing:
             workStatus = status(
@@ -168,6 +172,21 @@ enum DesignPreviewFixture {
             notesID: status(state: "idle", pct: 100, files: 1284, bytes: 44_040_192, need: 0),
             workID: workStatus,
         ])
+        let cardScreens: Set<Screen> = [.earlierCopy, .overlappingVault, .vaultGoneOthersSync]
+        if cardScreens.contains(screen) {
+            // A card offers another folder only on settled paths, by what
+            // syncs in the selected folder (#310): the reconcile the app
+            // runs at launch, with nothing found — what it found is set
+            // below.
+            syncthingManager._testSetLastReconcileObsidianRoot(root)
+            syncthingManager._testFinishReconcile(
+                syncthingManager._testBeginReconcile(),
+                finding: FolderPathReconciler.Outcome()
+            )
+        }
+        if screen == .vaultGoneOthersSync {
+            FolderPathReconciler._previewSetRel([workID: "Work", notesID: "Notes"])
+        }
         if screen == .earlierCopy {
             // Only a vault with a known place under the selected folder is
             // ever looked for there, so the card comes with its mapping.

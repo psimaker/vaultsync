@@ -762,7 +762,7 @@ struct ContentView: View {
     private func openDesignPreviewScreen() {
         let notes = DesignPreviewFixture.notesID
         switch DesignPreviewFixture.screen {
-        case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .syncing, .onboarding, .onboardingShare:
+        case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .vaultGoneOthersSync, .syncing, .onboarding, .onboardingShare:
             break
         case .devices:
             selectedTab = .devices
@@ -2135,7 +2135,7 @@ struct ContentView: View {
 
 #Preview {
     let syncthing = SyncthingManager()
-    let vault = VaultManager()
+    let vault = VaultManager(environment: .live(syncthingManager: syncthing))
     ContentView(
         syncthingManager: syncthing,
         vaultManager: vault,

@@ -851,13 +851,90 @@ final class SyncthingManager {
     }
 
     /// Whether a notice may open the folder picker: only the one about the
-    /// selected folder, and only while nothing syncs in that folder. A new
-    /// selected folder replaces the one grant the vaults are read through;
-    /// the container-move repair would then take each of them for a folder
-    /// whose storage is gone and could re-point it (decision 003). Pure, so
-    /// the rule is pinned by a test instead of living in a view.
-    nonisolated static func noticeOffersFolderPicker(_ issue: SyncIssueItem) -> Bool {
-        issue.kind == .selectedFolderNotObsidiansOwn && issue.count == 0
+    /// selected folder, and only while no other vault syncs in that folder —
+    /// the rule every place that offers the picker holds (decision 060). A
+    /// new selected folder replaces the one grant the vaults are read
+    /// through; the container-move repair would then take each of them for
+    /// a folder whose storage is gone and could re-point it (decision 003).
+    /// Pure, so the rule is pinned by a test instead of living in a view.
+    nonisolated static func noticeOffersFolderPicker(
+        _ issue: SyncIssueItem,
+        selectedFolderVaults: SelectedFolderVaults
+    ) -> Bool {
+        issue.kind == .selectedFolderNotObsidiansOwn && selectedFolderVaults.allowAnotherFolder
+    }
+
+    /// The vaults that sync in the selected folder, as far as can be told
+    /// (#310, decision 060). The folder picker is offered, and a folder other
+    /// than the selected one is taken, only while there are none: a new
+    /// selection replaces the one grant those vaults are read through and
+    /// cuts them off from the folder they live in.
+    enum SelectedFolderVaults: Equatable, Sendable {
+        /// The other vaults whose folder is the selected folder or lies in
+        /// it; empty when none.
+        case known([String])
+        /// Not to be told yet: no engine, paths not settled, or the engine's
+        /// folder list not in. Counts as vaults that sync.
+        case unknown
+
+        var allowAnotherFolder: Bool { self == .known([]) }
+    }
+
+    /// The rule, pure. Nothing is selected, or the selected folder cannot be
+    /// read (access lost): no vault syncs through it, so nothing is cut off.
+    /// Otherwise the engine has to run, the paths have to be settled (008)
+    /// and its folder list to be in — an empty list reads as "nothing syncs
+    /// here" — or the answer is `unknown`. Then every folder other than
+    /// `excluding` whose path is the selected folder or lies in it counts,
+    /// paused ones too, except a vault that has its own card for a folder it
+    /// cannot reach (`unreachable`): its own folder is gone, unreadable or a
+    /// copy, and a new selection takes nothing from it. Paths compare
+    /// canonical and without regard to case, as `ObsidianVisibility` does.
+    nonisolated static func vaultsSyncing(
+        inSelectedFolder selectedRoot: String?,
+        engineRunning: Bool,
+        pathsSettled: Bool,
+        folderListPending: Bool,
+        folders: [(id: String, path: String)],
+        unreachable: Set<String>,
+        excluding: String? = nil,
+        canonicalize: (String) -> String = FolderPathReconciler.canonical
+    ) -> SelectedFolderVaults {
+        guard let selectedRoot else { return .known([]) }
+        guard engineRunning, pathsSettled, !folderListPending else { return .unknown }
+        let rootKey = canonicalize(selectedRoot).lowercased()
+        return .known(folders.filter { folder in
+            guard folder.id != excluding, !unreachable.contains(folder.id) else { return false }
+            let key = canonicalize(folder.path).lowercased()
+            return key == rootKey || key.hasPrefix(rootKey + "/")
+        }.map(\.id).sorted())
+    }
+
+    /// The rule over this manager's state. `selectedRoot` is the selected
+    /// folder as the caller holds it, nil when none is selected or it cannot
+    /// be read.
+    func vaultsSyncingInSelectedFolder(
+        selectedRoot: String?,
+        excluding: String? = nil
+    ) -> SelectedFolderVaults {
+        Self.vaultsSyncing(
+            inSelectedFolder: selectedRoot,
+            engineRunning: isRunning,
+            pathsSettled: pathSettlement.settled,
+            folderListPending: Self.folderListIsPending(
+                engineFolderCount: folders.count,
+                recordedFolderCount: FolderPathReconciler.loadRel().count
+            ),
+            folders: folders.map { (id: $0.id, path: $0.path) },
+            unreachable: unreachableFolderIDs,
+            excluding: excluding
+        )
+    }
+
+    /// The selected folder as the last path reconcile was given it — the
+    /// one the cards and the notice judge by.
+    var selectedFolderVaults: SelectedFolderVaults {
+        vaultsSyncingInSelectedFolder(selectedRoot: lastReconcileObsidianRoot)
     }
 
     /// Whether a notice can be put away: there has to be a vault that is
@@ -2655,13 +2732,26 @@ final class SyncthingManager {
         /// folder and refused because another vault syncs it, a folder
         /// inside it or one around it (#330).
         var foundDirectoryOverlapsAnotherFolder = false
+        /// The other vaults that sync in the selected folder (#310).
+        var selectedFolderVaults: SelectedFolderVaults = .unknown
 
         /// Whether the card offers to select the Obsidian folder again. Not
         /// for an overlap: the vault's own folder was found, so no other
         /// selection holds it, and a reconnect only repeats the refusal. The
-        /// card's way on is the one its text names (#330).
+        /// card's way on is the one its text names (#330). Not while another
+        /// vault syncs in the selected folder, or while that cannot be told
+        /// yet: another selection would cut it off (#310, decision 060).
         var offersReconnect: Bool {
             hasObsidianMapping && !foundDirectoryOverlapsAnotherFolder
+                && selectedFolderVaults.allowAnotherFolder
+        }
+
+        /// Whether the card says that other vaults keep it from offering
+        /// another folder: only when it knows that they do. While that
+        /// cannot be told yet, the card says what it says without them.
+        private var otherVaultsSyncThere: Bool {
+            if case .known(let ids) = selectedFolderVaults { return !ids.isEmpty }
+            return false
         }
 
         /// What the vault's card says is wrong. A directory that was found
@@ -2669,12 +2759,33 @@ final class SyncthingManager {
         /// send the user looking for a folder they can see.
         var explanation: String {
             if foundDirectoryIsNotItsStorage {
+                if otherVaultsSyncThere, !syncsSelectedFolderItself {
+                    return Self.copyExplanationWhileOtherVaultsSync
+                }
                 return Self.copyExplanation(syncsSelectedFolderItself: syncsSelectedFolderItself)
             }
             if foundDirectoryOverlapsAnotherFolder {
                 return Self.overlapExplanation
             }
+            if otherVaultsSyncThere, hasObsidianMapping {
+                return Self.goneExplanationWhileOtherVaultsSync
+            }
             return L10n.tr("This vault points to storage that no longer exists on this iPhone, so it can no longer sync.")
+        }
+
+        /// A vault whose folder is gone while other vaults still sync in the
+        /// selected folder (#310): no other folder can be selected now, so
+        /// the ways on are moving the folder back and accepting the vault
+        /// again.
+        static var goneExplanationWhileOtherVaultsSync: String {
+            L10n.tr("This vault points to storage that no longer exists on this iPhone, so it can no longer sync. Other vaults still sync in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. If you moved this vault's folder, move it back to its place, shown under Location on the vault's page. Otherwise remove this vault, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there.")
+        }
+
+        /// A copy found in a vault's place while other vaults still sync in
+        /// the selected folder (#310): the copy's text without selecting the
+        /// folder that contains the vault's own folder.
+        static var copyExplanationWhileOtherVaultsSync: String {
+            L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. Other vaults still sync in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. Remove this vault, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
         }
 
         /// Where the rest is said — what selecting another folder does to
@@ -2753,8 +2864,13 @@ final class SyncthingManager {
     }
 
     var unreachableFolders: [UnreachableFolder] {
-        let rel = FolderPathReconciler.loadRel()
-        return folders.compactMap { folder in
+        unreachableFolders(rel: FolderPathReconciler.loadRel())
+    }
+
+    /// The vaults whose folder cannot be reached, by the place each was
+    /// recorded at under the selected folder (`rel`).
+    func unreachableFolders(rel: [String: String]) -> [UnreachableFolder] {
+        folders.compactMap { folder in
             guard let status = folderStatuses[folder.id], status.state == "error",
                   let reason = status.errorReason, Self.pathErrorReasons.contains(reason)
             else { return nil }
@@ -2766,9 +2882,24 @@ final class SyncthingManager {
                 hasObsidianMapping: rel[folder.id] != nil,
                 foundDirectoryIsNotItsStorage: foldersWithoutTheirStorage.contains(folder.id),
                 syncsSelectedFolderItself: rel[folder.id] == "",
-                foundDirectoryOverlapsAnotherFolder: foldersOverlappingAnotherFolder.contains(folder.id)
+                foundDirectoryOverlapsAnotherFolder: foldersOverlappingAnotherFolder.contains(folder.id),
+                selectedFolderVaults: vaultsSyncingInSelectedFolder(
+                    selectedRoot: lastReconcileObsidianRoot,
+                    excluding: folder.id
+                )
             )
         }
+    }
+
+    /// The vaults that get a card of their own because their folder cannot
+    /// be reached.
+    private var unreachableFolderIDs: Set<String> {
+        Set(folders.compactMap { folder in
+            guard let status = folderStatuses[folder.id], status.state == "error",
+                  let reason = status.errorReason, Self.pathErrorReasons.contains(reason)
+            else { return nil }
+            return folder.id
+        })
     }
 
     func ignorePendingFolder(id: String) {
@@ -3190,6 +3321,11 @@ final class SyncthingManager {
     /// its detached work: the test decides when it ends, and with what.
     func _testBeginReconcile() -> PathSettlement.Token {
         pathSettlement.reconcileBegan()
+    }
+
+    /// The selected folder as a path reconcile would have been given it.
+    func _testSetLastReconcileObsidianRoot(_ root: String?) {
+        lastReconcileObsidianRoot = root
     }
 
     func _testFinishReconcile(_ token: PathSettlement.Token, finding outcome: FolderPathReconciler.Outcome) {

@@ -502,16 +502,23 @@ struct Issue270ObsidianVisibilityIssueTests {
         // Vaults still sync in the old folder: selecting another one would
         // cut them off from it. Remove first — the notice says so.
         let syncing = try issue(.selectedFolderNotAnAppFolder, ["a"])
-        #expect(!SyncthingManager.noticeOffersFolderPicker(syncing))
+        #expect(!SyncthingManager.noticeOffersFolderPicker(syncing, selectedFolderVaults: .known(["a"])))
         #expect(SyncthingManager.noticeOffersKeeping(syncing))
+        // The one rule of every place that offers the picker (#310,
+        // decision 060): a vault there whose own folder cannot be reached
+        // has its own card and does not hold the button back, and while it
+        // cannot be told which vaults sync there, the button stays away.
+        #expect(SyncthingManager.noticeOffersFolderPicker(syncing, selectedFolderVaults: .known([])))
+        #expect(!SyncthingManager.noticeOffersFolderPicker(syncing, selectedFolderVaults: .unknown))
 
         let empty = try issue(.selectedFolderNotAnAppFolder, [])
-        #expect(SyncthingManager.noticeOffersFolderPicker(empty))
+        #expect(SyncthingManager.noticeOffersFolderPicker(empty, selectedFolderVaults: .known([])))
+        #expect(!SyncthingManager.noticeOffersFolderPicker(empty, selectedFolderVaults: .unknown))
         #expect(!SyncthingManager.noticeOffersKeeping(empty))
 
         // The selected folder is the right one; only the vault's place is not.
         let collapsed = try issue(.vaultInSelectedFolderItself, ["a"])
-        #expect(!SyncthingManager.noticeOffersFolderPicker(collapsed))
+        #expect(!SyncthingManager.noticeOffersFolderPicker(collapsed, selectedFolderVaults: .known([])))
         #expect(SyncthingManager.noticeOffersKeeping(collapsed))
     }
 
