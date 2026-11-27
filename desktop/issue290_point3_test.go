@@ -1,0 +1,315 @@
+//go:build unix
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// #290, point 3: start, stop and the service's removal at once. Two of them
+// each looked at the service manager and acted on what they saw: a second
+// start's bootstrap of the job the first had just loaded failed ("Bootstrap
+// failed: 5: Input/output error", seen three times out of three on macOS
+// 27.2 after a stop), and a start could load the service again in the
+// instant an uninstall took it away.
+
+// twin is a second command on the same computer: the same service manager
+// and folders, its own output.
+func twin(a *app) *app {
+	b := *a
+	b.out = &bytes.Buffer{}
+	return &b
+}
+
+// meanwhile runs cmd in a goroutine the moment the first call that starts
+// with prefix is made — before the fake answers it — and returns what cmd
+// did against the service manager while that call was held, and a wait for
+// cmd's end. A command that waits its turn makes no call meanwhile.
+func meanwhile(t *testing.T, run *fakeRunner, prefix string, cmd func() error) (during func() []string, done func() error) {
+	t.Helper()
+	var seen []string
+	fired := false
+	errc := make(chan error, 1)
+	run.onCall = func(call string) {
+		if fired || !strings.HasPrefix(call, prefix) {
+			return
+		}
+		fired = true
+		before := len(run.callsSoFar())
+		go func() { errc <- cmd() }()
+		// Long enough for a command that does not wait its turn to have
+		// asked the service manager something.
+		time.Sleep(300 * time.Millisecond)
+		seen = run.callsSoFar()[before:]
+	}
+	return func() []string {
+			if !fired {
+				t.Fatalf("no call %q was made, so this test tests nothing", prefix)
+			}
+			return seen
+		}, func() error {
+			select {
+			case err := <-errc:
+				return err
+			case <-time.After(60 * time.Second):
+				t.Fatal("the second command did not end")
+				return nil
+			}
+		}
+}
+
+func countCalls(calls []string, prefix string) int {
+	n := 0
+	for _, c := range calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// Two starts after a stop: the second looked while the first loaded the job,
+// found nothing loaded, and loaded it too — and the first's bootstrap then
+// failed with launchd's exit 5 while the service ran. The second now waits
+// for the first's look-and-act and takes what it left: the job runs, and is
+// left alone (#290, point 3).
+func TestIssue290_TwoStartsAtOnceLoadTheServiceOnce(t *testing.T) {
+	a, run := darwinServiceOfThisBuild(t)
+	run.loaded, run.disabled = false, true // vaultsync stop
+	quickAnswerWait(t)
+	holdEngineLock(t, a) // the run that comes up
+	answeringAgent(t, a)
+	b := twin(a)
+	during, done := meanwhile(t, run, "launchctl bootstrap", b.startService)
+	if err := a.startService(); err != nil {
+		t.Fatalf("the first start: %v\n%s", err, startText(a))
+	}
+	bErr := done()
+	if got := during(); len(got) != 0 {
+		t.Fatalf("the second start asked launchd while the first loaded the job: %v", got)
+	}
+	if bErr != nil || !strings.Contains(startText(b), "already running") {
+		t.Fatalf("the second start: %v\n%s", bErr, startText(b))
+	}
+	if n := countCalls(run.callsSoFar(), "launchctl bootstrap"); n != 1 {
+		t.Fatalf("the job was loaded %d times: %v", n, run.callsSoFar())
+	}
+}
+
+// A start in the instant the service's removal takes the service away loaded
+// it again: on a Mac a bootstrap of the file the removal had not yet removed
+// (launchd then keeps the job until logout), under systemd an enable --now
+// between the removal's disable --now and the unit file's removal. The start
+// now waits for the removal's look-and-act and finds the service not
+// installed (#290, point 3).
+func TestIssue290_AStartDuringTheServicesRemovalLoadsNothing(t *testing.T) {
+	for goos, c := range map[string]struct {
+		arrange func(t *testing.T) (*app, *fakeRunner)
+		removal string
+	}{
+		"darwin": {darwinServiceOfThisBuild, "launchctl bootout"},
+		"linux": {func(t *testing.T) (*app, *fakeRunner) {
+			a, run := linuxServiceOfThisBuild(t)
+			run.unitActive, run.unitEnabled = true, true
+			return a, run
+		}, "systemctl --user disable --now"},
+	} {
+		t.Run(goos, func(t *testing.T) {
+			a, run := c.arrange(t)
+			quickAnswerWait(t)
+			b := twin(a)
+			during, done := meanwhile(t, run, c.removal, b.startService)
+			if err := a.uninstall(context.Background(), []string{"--yes"}); err != nil {
+				t.Fatalf("the removal: %v", err)
+			}
+			bErr := done()
+			if got := during(); len(got) != 0 {
+				t.Fatalf("a start asked the service manager while the removal took the service away: %v", got)
+			}
+			if bErr == nil || !strings.Contains(bErr.Error(), "not installed") {
+				t.Fatalf("the start after the removal: %v\n%s", bErr, startText(b))
+			}
+			calls := run.callsSoFar()
+			if n := countCalls(calls, "launchctl bootstrap") + countCalls(calls, "systemctl --user enable"); n != 0 {
+				t.Fatalf("the service was loaded again: %v", calls)
+			}
+			if _, err := os.Stat(mustUnitPath(t, a.svc)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the service's file: %v", err)
+			}
+		})
+	}
+}
+
+// A stop while a start waits for the agent's answer: the stop is the command
+// a person reaches for when a start hangs, so it does not wait behind that
+// answer, and the service stays stopped. The start then says it was stopped
+// meanwhile, not that the service runs, and never loads the stopped job
+// again — where it had left a run alone (decision 085's guard), launchd
+// refused the load of the disabled job with exit 5 (#290, point 3).
+func TestIssue290_AStopWhileAStartWaitsForItsAnswer(t *testing.T) {
+	for name, c := range map[string]struct {
+		arrange func(t *testing.T) (*app, *fakeRunner)
+		stopped func(run *fakeRunner) bool
+	}{
+		"darwin, loaded afresh": {darwinServiceOfThisBuild, func(run *fakeRunner) bool { return run.disabled && !run.loaded }},
+		"darwin, left alone": {func(t *testing.T) (*app, *fakeRunner) {
+			a, run := darwinServiceOfThisBuild(t)
+			holdEngineLock(t, a)
+			return a, run
+		}, func(run *fakeRunner) bool { return run.disabled && !run.loaded }},
+		"linux": {linuxServiceOfThisBuild, func(run *fakeRunner) bool { return !run.unitActive && !run.unitEnabled }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, run := c.arrange(t)
+			quickAnswerWait(t)
+			stop := twin(a)
+			var stopErr error
+			var stopTook time.Duration
+			asked := false
+			a.svc.pause = func(d time.Duration) {
+				if d != startAnswerEvery || asked {
+					return
+				}
+				asked = true
+				began := time.Now()
+				stopErr = stop.stopService()
+				stopTook = time.Since(began)
+			}
+			err := a.startService()
+			if !asked {
+				t.Fatal("the start never waited for an answer, so this test tests nothing")
+			}
+			if stopErr != nil || stopTook > 5*time.Second {
+				t.Fatalf("the stop during the start's wait: %v after %v", stopErr, stopTook)
+			}
+			if !c.stopped(run) {
+				t.Fatalf("the service is not stopped: %v", run.callsSoFar())
+			}
+			out := startText(a)
+			if err == nil || !strings.Contains(err.Error(), "stopped") || strings.Contains(out, "does not answer yet") {
+				t.Fatalf("the start overtaken by a stop: %v\n%s", err, out)
+			}
+			if strings.Contains(err.Error(), "exit status 5") {
+				t.Fatalf("the start tried to load the stopped job again: %v", err)
+			}
+		})
+	}
+}
+
+// Starts and a stop one after another, each while the one before waits for
+// the agent's answer: the service ends as the last of them asked, and an
+// earlier start says nothing the later ones made untrue (#290, point 3).
+func TestIssue290_StartsAndAStopEndAsTheLastAsked(t *testing.T) {
+	for name, c := range map[string]struct {
+		order       []string
+		running     bool
+		firstSaysIt string
+	}{
+		"start, start, stop": {[]string{"start", "stop"}, false, "stopped"},
+		"start, stop, start": {[]string{"stop", "start"}, true, "does not answer yet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, run := darwinServiceOfThisBuild(t)
+			quickAnswerWait(t)
+			others := map[string]*app{"start": twin(a), "stop": twin(a)}
+			ran := false
+			var errs []error
+			a.svc.pause = func(d time.Duration) {
+				if d != startAnswerEvery || ran {
+					return
+				}
+				ran = true
+				for _, cmd := range c.order {
+					if cmd == "start" {
+						errs = append(errs, others[cmd].startService())
+					} else {
+						errs = append(errs, others[cmd].stopService())
+					}
+				}
+			}
+			err := a.startService()
+			if !ran {
+				t.Fatal("the first start never waited for an answer, so this test tests nothing")
+			}
+			for i, e := range errs {
+				if c.order[i] == "stop" && e != nil {
+					t.Fatalf("the stop: %v", e)
+				}
+			}
+			if running := run.loaded && !run.disabled; running != c.running {
+				t.Fatalf("the service runs: %v, after %s: %v", running, name, run.callsSoFar())
+			}
+			said := startText(a)
+			if err != nil {
+				said += err.Error()
+			}
+			if !strings.Contains(said, c.firstSaysIt) {
+				t.Fatalf("the first start, after %s, said: %s", name, said)
+			}
+		})
+	}
+}
+
+// uninstall --remove-data does not take VaultSync's folder apart while a
+// start, stop or removal of the service holds start.lock: its probe names
+// that and changes nothing (#290, point 3).
+func TestIssue290_RemoveDataRefusesBesideAHeldStartLock(t *testing.T) {
+	a, _ := uninstallable(t)
+	unlock, err := lockFile(filepath.Join(a.lay.Base, "start.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	err = a.uninstall(context.Background(), []string{"--remove-data", "--yes"})
+	if err == nil || !strings.Contains(refusalText(err), "start or stop") {
+		t.Fatalf("a removal beside a held start.lock: %v", err)
+	}
+	if _, err := os.Stat(a.lay.State); err != nil {
+		t.Fatalf("the record went: %v", err)
+	}
+}
+
+// start.lock is VaultSync's own file: uninstall --remove-data removes it with
+// the folder (#290, point 3).
+func TestIssue290_RemoveDataTakesTheStartLockFile(t *testing.T) {
+	a, _ := uninstallable(t)
+	writeFile(t, filepath.Join(a.lay.Base, "start.lock"), "")
+	if err := a.uninstall(context.Background(), []string{"--remove-data", "--yes"}); err != nil {
+		t.Fatalf("the removal: %v", err)
+	}
+	if _, err := os.Lstat(a.lay.Base); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("VaultSync's folder stayed (%v): start.lock is not its own to the removal", err)
+	}
+}
+
+// start.lock is never taken through a link (decision 051): something put in
+// its place is refused, and nothing is made where it points (#290, point 3).
+func TestIssue290_TheStartLockIsNeverTakenThroughALink(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			var a *app
+			if goos == "darwin" {
+				a, _ = darwinServiceOfThisBuild(t)
+			} else {
+				a, _ = linuxServiceOfThisBuild(t)
+			}
+			target := filepath.Join(t.TempDir(), "elsewhere")
+			if err := os.Symlink(target, filepath.Join(a.lay.Base, "start.lock")); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.startService(); err == nil {
+				t.Fatalf("start went on beside a link in start.lock's place:\n%s", startText(a))
+			}
+			if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("something was made where the link points: %v", err)
+			}
+		})
+	}
+}
