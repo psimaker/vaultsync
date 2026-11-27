@@ -72,6 +72,23 @@ Two safety nets compensate:
   them; the bridge never enables auto-accept. VaultSync doctrine, not for
   upstreaming; `TestIssue371_TheEnginesOwnWriteMakesNoFolder` fails without
   it.
+- `syncthing/008-a-folders-changes-are-named-after-its-index.patch` — the
+  engine counts this device's changes in a folder under the folder's local
+  index ID instead of the device's short ID (`folder.shortID`, read before
+  the folder's first scan and before every request it runs). A folder that
+  starts a new index — removed and accepted again, a database begun anew —
+  has forgotten every version it wrote: under the device's name its first
+  scan came after all of them, and an earlier copy's older text replaced a
+  newer one on every device without a conflict copy (#331, decision 087).
+  The index ID is still created only by the database's `GetIndexID`; the
+  patch only asks. A folder whose index ID cannot be read stops with its own
+  error (`ErrNoVersionName`) and never falls back to the device's name.
+  `FolderVersionName` is a variable for the tests. The test peer does not
+  carry it (`build-peer-syncthing.sh` applies 001 to 003). VaultSync
+  doctrine, not for upstreaming. On a bump,
+  `TestIssue331_EveryUseOfTheVersionNameWasRead` fails until every new or
+  moved use of the name has been read; `TestIssue331_CombiningAShareWithAnEarlierCopy`
+  fails without the patch.
 - `go-stun/001-nil-safe-host-methods.patch` — nil-safe host methods.
 
 ## Before each release

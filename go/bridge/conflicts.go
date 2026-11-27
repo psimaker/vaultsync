@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/syncthing/syncthing/lib/protocol"
 )
 
 var (
@@ -28,6 +30,13 @@ type ConflictFile struct {
 	ConflictPath  string `json:"conflictPath"`
 	ConflictDate  string `json:"conflictDate"`
 	DeviceShortID string `json:"deviceShortID"`
+	// ThisDevice says that DeviceShortID is one of this device's names: its
+	// own short ID, or the folder's local index ID, under which the engine
+	// counts this device's changes in the folder since decision 087. Any
+	// other name is a device the app shows by DeviceShortID, as before. The
+	// name of an index this device no longer holds — a folder removed and
+	// accepted again — is such another name.
+	ThisDevice bool `json:"thisDevice"`
 }
 
 // conflictPattern matches Syncthing conflict file names.
@@ -99,6 +108,7 @@ func GetConflictFilesJSON(folderID string) string {
 		return "[]"
 	}
 
+	mine := thisDevicesNames(folderID)
 	var conflicts []ConflictFile
 	scanned := 0
 
@@ -140,6 +150,7 @@ func GetConflictFilesJSON(folderID string) string {
 			ConflictPath:  relPath,
 			ConflictDate:  date,
 			DeviceShortID: shortID,
+			ThisDevice:    mine[shortID],
 		})
 
 		return nil
@@ -154,6 +165,25 @@ func GetConflictFilesJSON(folderID string) string {
 		return "[]"
 	}
 	return string(data)
+}
+
+// thisDevicesNames returns the names under which this device's changes in a
+// folder appear in a conflict copy's name: the device's own short ID, which
+// versions written before decision 087 carry, and the folder's local index
+// ID. A read that fails leaves the index's name out, and such a copy is shown
+// as a device the app does not know; nothing is decided by it.
+func thisDevicesNames(folderID string) map[string]bool {
+	mu.Lock()
+	defer mu.Unlock()
+	names := map[string]bool{}
+	if !engineUpLocked() || stDB == nil {
+		return names
+	}
+	names[stMyID.Short().String()] = true
+	if index, err := stDB.GetIndexID(folderID, protocol.LocalDeviceID); err == nil && index != 0 {
+		names[protocol.ShortID(index).String()] = true
+	}
+	return names
 }
 
 // safePath validates that relPath stays within folderRoot after cleaning.

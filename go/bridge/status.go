@@ -9,6 +9,7 @@ import (
 
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/events"
+	"github.com/syncthing/syncthing/lib/model"
 )
 
 // EventInfo is a simplified event for the bridge.
@@ -388,6 +389,11 @@ func parseFolderErrorEntries(raw interface{}) []folderErrorEntry {
 func classifyFolderErrorReason(message string) string {
 	msg := strings.ToLower(message)
 	switch {
+	// The engine's own text for a folder whose index ID cannot be read, so
+	// that its changes have no name (fork patch 008, decision 087). First:
+	// no other reason's words may claim it.
+	case strings.Contains(msg, strings.ToLower(model.ErrNoVersionName.Error())):
+		return "folder_index_unreadable"
 	case strings.Contains(msg, "permission denied"),
 		strings.Contains(msg, "operation not permitted"),
 		strings.Contains(msg, "access denied"):

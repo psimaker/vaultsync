@@ -7,9 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/syncthing/syncthing/lib/config"
 )
 
 // Accepting a share into a directory that already holds files asks first
@@ -278,8 +281,51 @@ func issue331Keeps(t *testing.T, notes map[string]string, name, want string, kee
 	}
 }
 
-// The reported scenario and the cases beside it, against a real peer. Each
-// subtest reads what the peer holds once both devices have settled; the
+// issue331AssessCombined checks, case by case, what a device holds once a
+// share was combined with the earlier copy and every device has settled.
+func issue331AssessCombined(t *testing.T, notes map[string]string) {
+	t.Helper()
+	for _, name := range slices.Sorted(maps.Keys(notes)) {
+		t.Logf("the peer holds %s: %q", name, notes[name])
+	}
+
+	// The reported case: the copy is older than what this device wrote later.
+	t.Run("a note only this device changed keeps the text this device wrote after the copy", func(t *testing.T) {
+		issue331Keeps(t, notes, issue331OnlyHereOlder, issue331HereLater)
+	})
+	t.Run("a note only this device changed, changed in the copy too, keeps both texts", func(t *testing.T) {
+		issue331Keeps(t, notes, issue331OnlyHereBoth, issue331HereLater, issue331InCopy)
+	})
+
+	// Combined as the question says.
+	t.Run("a note the other device changed keeps the text it wrote after the copy", func(t *testing.T) {
+		issue331Keeps(t, notes, issue331OtherOlder, issue315NoteV2)
+	})
+	t.Run("a note the other device changed, changed in the copy too, keeps both texts", func(t *testing.T) {
+		issue331Keeps(t, notes, issue331OtherBoth, issue331OtherLater, issue331InCopy)
+	})
+	t.Run("a note only in the copy arrives on the other device", func(t *testing.T) {
+		issue331Keeps(t, notes, issue331CopyOnly, issue331InCopy)
+	})
+	t.Run("a note only this device wrote, changed in the copy alone, arrives with the copy's text", func(t *testing.T) {
+		issue331Keeps(t, notes, issue331OnlyHereNewer, issue331InCopy)
+	})
+	t.Run("a note never changed stays as it is", func(t *testing.T) {
+		issue331Keeps(t, notes, issue331Kept, "# Kept\n\nnever touched again\n")
+	})
+
+	// Not a loss: a note this device deleted after the copy is in the copy,
+	// and combining can bring it back.
+	if text, ok := notes[issue331OnlyHereDeleted]; ok {
+		t.Logf("%s, deleted on this device after the copy, is back with %q", issue331OnlyHereDeleted, text)
+	}
+	if copies := issue331Conflicts(notes, issue331OnlyHereDeleted); len(copies) > 0 {
+		t.Logf("%s, deleted on this device after the copy, is back as conflict copies %q", issue331OnlyHereDeleted, copies)
+	}
+}
+
+// The reported scenario and the cases beside it, against a real peer. The
+// subtests read what the peer holds once both devices have settled; the
 // directory on this device holds the same.
 func TestIssue331_CombiningAShareWithAnEarlierCopy(t *testing.T) {
 	if testing.Short() {
@@ -287,39 +333,123 @@ func TestIssue331_CombiningAShareWithAnEarlierCopy(t *testing.T) {
 	}
 	s := newIssue331Scenario(t)
 	s.acceptIntoTheCopy(t)
-	peer := issue331Notes(t, s.rig.peerVault)
-	for _, name := range slices.Sorted(maps.Keys(peer)) {
-		t.Logf("the peer holds %s: %q", name, peer[name])
+	issue331AssessCombined(t, issue331Notes(t, s.rig.peerVault))
+
+	// The conflict copy of the peer's older text was caused by a change of
+	// this device's: it is named after the folder's index, and the conflict
+	// list reports it as this device's.
+	t.Run("a conflict copy caused by this device's change is reported as this device's", func(t *testing.T) {
+		index := issue331IndexName(t, issue315FolderID).String()
+		var conflicts []ConflictFile
+		if err := json.Unmarshal([]byte(GetConflictFilesJSON(issue315FolderID)), &conflicts); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, c := range conflicts {
+			t.Logf("conflict copy %s: named %s, this device's: %v", c.ConflictPath, c.DeviceShortID, c.ThisDevice)
+			switch c.OriginalPath {
+			case issue331OnlyHereNewer:
+				found = true
+				if c.DeviceShortID != index || !c.ThisDevice {
+					t.Errorf("the conflict copy of %s is named %s (this device's: %v); want the folder's index %s, reported as this device's", issue331OnlyHereNewer, c.DeviceShortID, c.ThisDevice, index)
+				}
+			case issue331OtherBoth:
+				if c.ThisDevice {
+					t.Errorf("the conflict copy of %s, caused by the other device's change, is reported as this device's", issue331OtherBoth)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no conflict copy of %s, whose older text on the peer the copy's newer one replaced", issue331OnlyHereNewer)
+		}
+	})
+}
+
+// What the engine does with the same copy where no version carries the name
+// the combining device counts its changes under: a second engine, with an
+// identity of its own, combines it. Nothing is lost, and both texts of a note
+// are kept where both sides changed it. Decision 087 rests on this; the test
+// fails if a Syncthing version orders it otherwise.
+func TestIssue331_ADeviceThatNeverWroteTheVaultCombinesWithoutLoss(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real peer process; skipped in -short")
 	}
-
-	// The reported case: the copy is older than what this device wrote later.
-	t.Run("a note only this device changed keeps the text this device wrote after the copy", func(t *testing.T) {
-		issue331Keeps(t, peer, issue331OnlyHereOlder, issue331HereLater)
-	})
-	t.Run("a note only this device changed, changed in the copy too, keeps both texts", func(t *testing.T) {
-		issue331Keeps(t, peer, issue331OnlyHereBoth, issue331HereLater, issue331InCopy)
-	})
-
-	// Combined as the question says.
-	t.Run("a note the other device changed keeps the text it wrote after the copy", func(t *testing.T) {
-		issue331Keeps(t, peer, issue331OtherOlder, issue315NoteV2)
-	})
-	t.Run("a note the other device changed, changed in the copy too, keeps both texts", func(t *testing.T) {
-		issue331Keeps(t, peer, issue331OtherBoth, issue331OtherLater, issue331InCopy)
-	})
-	t.Run("a note only in the copy arrives on the other device", func(t *testing.T) {
-		issue331Keeps(t, peer, issue331CopyOnly, issue331InCopy)
-	})
-	t.Run("a note only this device wrote, changed in the copy alone, arrives with the copy's text", func(t *testing.T) {
-		issue331Keeps(t, peer, issue331OnlyHereNewer, issue331InCopy)
-	})
-	t.Run("a note never changed stays as it is", func(t *testing.T) {
-		issue331Keeps(t, peer, issue331Kept, "# Kept\n\nnever touched again\n")
-	})
-
-	// Not a loss, and not decided by #331: a note this device deleted after
-	// the copy is in the copy, and combining brings it back.
-	if text, ok := peer[issue331OnlyHereDeleted]; ok {
-		t.Logf("%s, deleted on this device after the copy, is back on the peer with %q", issue331OnlyHereDeleted, text)
+	s := newIssue331Scenario(t)
+	if errMsg := StopSyncthing(); errMsg != "" {
+		t.Fatalf("StopSyncthing() = %q", errMsg)
 	}
+	fresh := testConfigDir(t)
+	if errMsg := StartSyncthing(fresh); errMsg != "" {
+		t.Fatalf("StartSyncthing() for a second identity = %q", errMsg)
+	}
+	captureBridgeLog(t, filepath.Join(fresh, "bridge-engine.log"))
+	issue331Join(t, s.rig.peer, issue315FolderID)
+	issue331WaitOffered(t, issue315FolderID)
+	s.acceptIntoTheCopy(t)
+	issue331AssessCombined(t, issue331Notes(t, s.rig.peerVault))
+}
+
+// issue331Join pins this engine to loopback and connects it to peer: each
+// knows the other's address, and the peer shares folderID with it.
+func issue331Join(t *testing.T, peer *peerInstance, folderID string) {
+	t.Helper()
+	listen := "tcp://127.0.0.1:" + strconv.Itoa(freePort(t))
+	mu.Lock()
+	err := commitConfigLocked(func(cfg *config.Configuration) {
+		cfg.Options.RawListenAddresses = []string{listen}
+		cfg.Options.GlobalAnnEnabled = false
+		cfg.Options.LocalAnnEnabled = false
+		cfg.Options.RelaysEnabled = false
+		cfg.Options.NATEnabled = false
+	})
+	mu.Unlock()
+	if err != nil {
+		t.Fatalf("pin this engine to loopback: %v", err)
+	}
+	if errMsg := AddDevice(peer.id, "Peer"); errMsg != "" {
+		t.Fatalf("AddDevice(peer) = %q", errMsg)
+	}
+	mu.Lock()
+	err = commitConfigLocked(func(cfg *config.Configuration) {
+		for i := range cfg.Devices {
+			if cfg.Devices[i].DeviceID.String() == peer.id {
+				cfg.Devices[i].Addresses = []string{peer.listen}
+			}
+		}
+	})
+	mu.Unlock()
+	if err != nil {
+		t.Fatalf("set the peer's address: %v", err)
+	}
+	here := DeviceID()
+	peer.mustDo(t, http.MethodPost, "/rest/config/devices", map[string]any{
+		"deviceID": here, "name": "This device", "addresses": []string{listen},
+	}, nil)
+	issue331ShareWith(t, peer, folderID, here)
+	waitFor(t, "this engine connected to the peer", 60*time.Second, func() bool {
+		return bridgeConnected(peer.id)
+	})
+}
+
+// issue331ShareWith adds device to the devices peer shares folderID with.
+func issue331ShareWith(t *testing.T, peer *peerInstance, folderID, device string) {
+	t.Helper()
+	var folderCfg map[string]any
+	peer.mustDo(t, http.MethodGet, "/rest/config/folders/"+folderID, nil, &folderCfg)
+	devices, _ := folderCfg["devices"].([]any)
+	devices = append(devices, map[string]any{"deviceID": device})
+	folderCfg["devices"] = devices
+	peer.mustDo(t, http.MethodPut, "/rest/config/folders/"+folderID, folderCfg, nil)
+}
+
+// issue331WaitOffered waits until folderID is a pending share here.
+func issue331WaitOffered(t *testing.T, folderID string) {
+	t.Helper()
+	waitFor(t, "the share offered", 90*time.Second, func() bool {
+		var pending []PendingFolderInfo
+		if err := json.Unmarshal([]byte(GetPendingFoldersJSON()), &pending); err != nil {
+			return false
+		}
+		return slices.ContainsFunc(pending, func(p PendingFolderInfo) bool { return p.ID == folderID })
+	})
 }
