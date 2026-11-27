@@ -175,15 +175,20 @@ func (s *issue331Scenario) waitBothHold(t *testing.T, dir string, notes map[stri
 func (s *issue331Scenario) waitSettled(t *testing.T, dir string) {
 	t.Helper()
 	bridgeID := DeviceID()
+	// why says what the last look found unsettled.
+	why := ""
 	settled := func() bool {
 		var st FolderStatus
 		if err := json.Unmarshal([]byte(GetFolderStatusJSON(issue315FolderID)), &st); err != nil {
+			why = "this device's folder status: " + err.Error()
 			return false
 		}
 		if st.State != "idle" || st.NeedFiles != 0 {
+			why = "this device's folder is " + st.State + ", needing " + strconv.Itoa(st.NeedFiles) + " " + st.ErrorMessage
 			return false
 		}
 		if peer := s.rig.peer.dbStatus(t, issue315FolderID); peer.State != "idle" || peer.NeedFiles != 0 {
+			why = "the peer's folder is " + peer.State + ", needing " + strconv.Itoa(peer.NeedFiles)
 			return false
 		}
 		var completion struct {
@@ -191,24 +196,21 @@ func (s *issue331Scenario) waitSettled(t *testing.T, dir string) {
 			NeedItems  int     `json:"needItems"`
 		}
 		if err := s.rig.peer.do(http.MethodGet, "/rest/db/completion?folder="+issue315FolderID+"&device="+bridgeID, nil, &completion); err != nil {
+			why = "the peer's view of this device: " + err.Error()
 			return false
 		}
 		if completion.Completion != 100 || completion.NeedItems != 0 {
+			why = "the peer sees this device " + strconv.FormatFloat(completion.Completion, 'f', 1, 64) + "% complete, needing " + strconv.Itoa(completion.NeedItems)
 			return false
 		}
-		here, there := issue331Notes(t, dir), issue331Notes(t, s.rig.peerVault)
-		if len(here) != len(there) {
+		if here, there := issue331Notes(t, dir), issue331Notes(t, s.rig.peerVault); !maps.Equal(here, there) {
+			why = "the devices hold different notes"
 			return false
-		}
-		for name, text := range here {
-			if there[name] != text {
-				return false
-			}
 		}
 		return true
 	}
 	since := time.Time{}
-	waitFor(t, "both devices to settle on the same notes", 150*time.Second, func() bool {
+	ok := waitForCondition(150*time.Second, func() bool {
 		if !settled() {
 			since = time.Time{}
 			return false
@@ -218,6 +220,30 @@ func (s *issue331Scenario) waitSettled(t *testing.T, dir string) {
 		}
 		return time.Since(since) >= 3*time.Second
 	})
+	if !ok {
+		t.Logf("this device holds %q", issue331Notes(t, dir))
+		t.Logf("the peer holds %q", issue331Notes(t, s.rig.peerVault))
+		var remote struct {
+			Files []struct {
+				Name string `json:"name"`
+			} `json:"files"`
+		}
+		if err := s.rig.peer.do(http.MethodGet, "/rest/db/remoteneed?folder="+issue315FolderID+"&device="+bridgeID, nil, &remote); err == nil {
+			for _, f := range remote.Files {
+				var entry map[string]any
+				if err := s.rig.peer.do(http.MethodGet, "/rest/db/file?folder="+issue315FolderID+"&file="+f.Name, nil, &entry); err == nil {
+					data, _ := json.Marshal(entry)
+					t.Logf("the peer counts %s as still needed here; its entry: %s", f.Name, data)
+				}
+				if internals := getInternals(); internals != nil {
+					if fi, ok, err := internals.GlobalFileInfo(issue315FolderID, f.Name); err == nil && ok {
+						t.Logf("this device's global entry for %s: deleted %v, version %v, by %v", f.Name, fi.IsDeleted(), fi.Version, fi.ModifiedBy)
+					}
+				}
+			}
+		}
+		t.Fatalf("both devices did not settle on the same notes: %s", why)
+	}
 }
 
 // issue331Write writes a note's text into dir.
