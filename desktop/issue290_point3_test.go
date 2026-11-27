@@ -313,3 +313,73 @@ func TestIssue290_TheStartLockIsNeverTakenThroughALink(t *testing.T) {
 		})
 	}
 }
+
+// A start that waited for another start's look-and-act leaves the job that
+// one just loaded alone — also before its run has taken the engine lock,
+// when decision 085's look alone would load it afresh and end the run in its
+// first moment (decision 098).
+func TestIssue290_AStartThatWaitedLeavesTheJustLoadedRunAlone(t *testing.T) {
+	a, run := darwinServiceOfThisBuild(t)
+	run.loaded, run.disabled = false, true // vaultsync stop
+	quickAnswerWait(t)
+	answeringAgent(t, a) // the run answers; it has not taken the engine lock
+	b := twin(a)
+	_, done := meanwhile(t, run, "launchctl bootstrap", b.startService)
+	if err := a.startService(); err != nil {
+		t.Fatalf("the first start: %v\n%s", err, startText(a))
+	}
+	if err := done(); err != nil || !strings.Contains(startText(b), "already running") {
+		t.Fatalf("the second start: %v\n%s", err, startText(b))
+	}
+	calls := run.callsSoFar()
+	if n := countCalls(calls, "launchctl bootstrap"); n != 1 || countCalls(calls, "launchctl bootout") != 0 {
+		t.Fatalf("the run the first start loaded was loaded afresh: %v", calls)
+	}
+}
+
+// A wait for start.lock ends: past startLockWait start, stop and the
+// service's removal refuse, say that another start or stop is at work and to
+// run the command again, and touch nothing of the service (decision 098).
+func TestIssue290_AWaitForTheStartLockEnds(t *testing.T) {
+	saved := startLockWait
+	startLockWait = map[string]time.Duration{"darwin": 50 * time.Millisecond, "linux": 50 * time.Millisecond}
+	t.Cleanup(func() { startLockWait = saved })
+	for name, c := range map[string]struct {
+		goos  string
+		cmd   func(a *app) error
+		again string
+	}{
+		"start on a Mac":     {"darwin", (*app).startService, "Run vaultsync start again"},
+		"stop on a Mac":      {"darwin", (*app).stopService, "Run vaultsync stop again"},
+		"uninstall on a Mac": {"darwin", func(a *app) error { return a.uninstall(context.Background(), []string{"--yes"}) }, "Run vaultsync uninstall again"},
+		"start on Linux":     {"linux", (*app).startService, "Run vaultsync start again"},
+		"stop on Linux":      {"linux", (*app).stopService, "Run vaultsync stop again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var a *app
+			var run *fakeRunner
+			if c.goos == "darwin" {
+				a, run = darwinServiceOfThisBuild(t)
+			} else {
+				a, run = linuxServiceOfThisBuild(t)
+			}
+			unlock, err := lockFile(startLockPath(a.lay))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unlock()
+			err = c.cmd(a)
+			if err == nil || !strings.Contains(refusalText(err), "Another vaultsync start or stop is at work") || !strings.Contains(refusalText(err), c.again) {
+				t.Fatalf("past the wait: %v", err)
+			}
+			for _, call := range run.callsSoFar() {
+				if strings.Contains(call, launchdLabel) || strings.Contains(call, systemdUnit) {
+					t.Fatalf("the service was touched without the lock: %v", run.callsSoFar())
+				}
+			}
+			if _, err := os.Stat(mustUnitPath(t, a.svc)); err != nil {
+				t.Fatalf("the service's file: %v", err)
+			}
+		})
+	}
+}

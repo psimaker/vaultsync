@@ -634,9 +634,11 @@ func (s service) stop() error {
 // start resumes a stopped service. A service whose run is alive and holds
 // the engine lock is left as it is (left): it is on its way up — a pin's
 // download — or syncing, and loading it afresh would start that again from
-// the beginning (#290, decision 085). systemd leaves an active unit alone
-// by itself.
-func (s service) start() (left bool, err error) {
+// the beginning (#290, decision 085). A start that waited for another
+// start's look-and-act (waited, decision 098) leaves a running job alone
+// also before its run has taken the engine lock: that is the run the other
+// start has just loaded. systemd leaves an active unit alone by itself.
+func (s service) start(waited bool) (left bool, err error) {
 	path, err := s.unitPath()
 	if err != nil {
 		return false, err
@@ -655,7 +657,7 @@ func (s service) start() (left bool, err error) {
 			return false, fmt.Errorf("launchctl enable: %v: %s", err, out)
 		}
 		out, err := s.run.run("launchctl", "print", s.launchdTarget())
-		if err == nil && s.livingRun(out, path) {
+		if err == nil && (s.livingRun(out, path) || waited && runsItsDefinition(out, path)) {
 			return true, nil
 		}
 		// Still loaded, and no run of its own that lives: between two
@@ -735,14 +737,36 @@ func (s service) startAgainIfGone() (bool, error) {
 // loads that very job afresh, as it did every running job before. A lock
 // that cannot be looked at is not held.
 func (s service) livingRun(print, plist string) bool {
-	if state, _ := launchdState(print); state != "running" {
-		return false
-	}
-	if have, ok := launchdProgram(print); ok && have != plistProgramOf(plist) {
+	if !runsItsDefinition(print, plist) {
 		return false
 	}
 	held, err := lock.Probe(s.lay.Lock)
 	return err == nil && held
+}
+
+// runsItsDefinition: launchd's print of the service's job shows a run that
+// lives right now, from the definition the file at plist names.
+func runsItsDefinition(print, plist string) bool {
+	if state, _ := launchdState(print); state != "running" {
+		return false
+	}
+	have, ok := launchdProgram(print)
+	return !ok || have == plistProgramOf(plist)
+}
+
+// stopped: the service is as vaultsync stop leaves it — its job disabled
+// on a Mac, its unit disabled under systemd. start reads it where its wait
+// for the agent ends without an answer: a stop came meanwhile, and stands
+// (#290, decision 098). A look that fails is not stopped.
+func (s service) stopped() bool {
+	switch s.goos {
+	case "darwin":
+		return s.launchdDisabled(launchdLabel)
+	case "linux":
+		out, _ := s.run.run("systemctl", "--user", "is-enabled", systemdUnit)
+		return strings.TrimSpace(out) == "disabled"
+	}
+	return false
 }
 
 // launchdState reads a job's own state out of `launchctl print`: the first

@@ -2174,6 +2174,14 @@ func (a *app) startCommand(args []string) error {
 }
 
 func (a *app) stopService() error {
+	// One look-and-act on the service at a time (decision 098). A start
+	// holds the lock only while it loads or leaves the job, never while it
+	// waits for the agent's answer: a stop never queues behind that wait.
+	release, _, err := a.takeStartLock()
+	if err != nil {
+		return a.startLockRefusal("stop", err)
+	}
+	defer release()
 	if !a.svc.installed() {
 		return refuse("The background service is not installed.")
 	}
@@ -2189,7 +2197,19 @@ func (a *app) startService() error {
 	if prog, gone := a.svc.programGone(); gone {
 		return refuse("The background service cannot start: %s.", a.programGoneNote(prog))
 	}
-	left, err := a.svc.start()
+	// One look-and-act on the service at a time: two starts, or a start
+	// and a stop or a removal, each acted on the same look — a second load
+	// of the job the first had just loaded failed (launchd: "Bootstrap
+	// failed: 5"), and a load in the instant a removal took the service
+	// away brought it back (#290, decision 098). A start that waited takes
+	// what the one before it left: a running job is left alone. The lock
+	// is let go before the wait for the agent's answer below.
+	release, waited, err := a.takeStartLock()
+	if err != nil {
+		return a.startLockRefusal("start", err)
+	}
+	left, err := a.svc.start(waited)
+	release()
 	if err != nil {
 		return err
 	}
@@ -2197,7 +2217,16 @@ func (a *app) startService() error {
 	notRunning := func() error {
 		return refuse("VaultSync asked the system to start its background service, but it is not running. See %s, or run vaultsync setup again.", a.logHint())
 	}
+	// A vaultsync stop while this start waited stopped the service: it
+	// stays stopped, and this start says so rather than that it runs or
+	// does not answer, and loads nothing again (decision 098).
+	stoppedMeanwhile := func() error {
+		return refuse("The background service was stopped while this start waited for it (vaultsync stop), and it stays stopped. Run vaultsync start to start it again.")
+	}
 	if !a.svc.waitRunning() {
+		if a.svc.stopped() {
+			return stoppedMeanwhile()
+		}
 		return notRunning()
 	}
 	// Nor "running again" for one that runs but does not sync.
@@ -2213,14 +2242,28 @@ func (a *app) startService() error {
 		// A run left alone that gave no answer is looked at once more: one
 		// that is gone or no longer running is loaded afresh and waited for
 		// once more, so a job launchd was still removing is never left
-		// down until the next login (decision 085's guard).
+		// down until the next login (decision 085's guard). It is a
+		// look-and-act of its own, under the lock; a stop meanwhile is
+		// left to stand.
+		release, _, err := a.takeStartLock()
+		if err != nil {
+			return a.startLockRefusal("start", err)
+		}
+		if a.svc.stopped() {
+			release()
+			return stoppedMeanwhile()
+		}
 		again, err := a.svc.startAgainIfGone()
+		release()
 		if err != nil {
 			return err
 		}
 		if again {
 			left = false
 			if !a.svc.waitRunning() {
+				if a.svc.stopped() {
+					return stoppedMeanwhile()
+				}
 				return notRunning()
 			}
 			answered, build = a.agentAnswers()
@@ -2260,6 +2303,9 @@ func (a *app) startService() error {
 		if answered {
 			fmt.Fprintln(a.out, "✓ The background service is running. vaultsync status says whether it syncs.")
 			break
+		}
+		if a.svc.stopped() {
+			return stoppedMeanwhile()
 		}
 		if older {
 			// A service of this build parks, and a parked run never
