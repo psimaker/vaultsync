@@ -212,7 +212,7 @@ func notThisUsers(what, path string, err error, want ownerOf) error {
 	euid := geteuid()
 	if fi, serr := os.Lstat(path); serr == nil {
 		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != euid {
-			return fmt.Errorf("the Hub's %s %s belongs to uid %d and cannot be opened by this user, uid %d; nothing was changed. %s", what, path, st.Uid, euid, wayBack(euid, want))
+			return fmt.Errorf("the Hub's %s %s belongs to uid %d and cannot be opened by this user, uid %d; nothing was changed. %s", what, path, st.Uid, euid, wayBack(euid, want, path))
 		}
 	}
 	return fmt.Errorf("the Hub's %s %s cannot be opened by this user (%v); nothing was changed. Check the mode of the file and of its folder", what, path, err)

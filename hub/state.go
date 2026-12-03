@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -123,29 +124,42 @@ func decideOwner(path string, euid int, have, want ownerOf) (fileOwner, error) {
 		}
 		return fileOwner{uid: want.uid, gid: gid, change: true}, nil
 	default:
-		return fileOwner{}, fmt.Errorf("the Hub's state %s must belong to uid %d, the user the Hub's service runs as, and this user (uid %d) cannot make it so; nothing was changed. %s", path, want.uid, euid, wayBack(euid, want))
+		return fileOwner{}, fmt.Errorf("the Hub's state %s must belong to uid %d, the user the Hub's service runs as, and this user (uid %d) cannot make it so; nothing was changed. %s", path, want.uid, euid, wayBack(euid, want, path))
 	}
 }
 
-// wayBack says what a user does whom the Hub's state shuts out. The user the
-// state must belong to gets it back from root (handBack); any other user runs
-// the command as that user.
-func wayBack(euid int, want ownerOf) string {
+// wayBack says what a user does whom the Hub's state shuts out; path is the
+// state file or its lock file. The user the state must belong to gets it
+// back from root (handBack); any other user runs the command as that user.
+func wayBack(euid int, want ownerOf, path string) string {
 	if euid != want.uid {
 		return fmt.Sprintf("Run the command as uid %d, the user the Hub's service runs as, as `docker compose exec hub vaultsync-hub …` does.", want.uid)
 	}
-	return handBack(want)
+	return handBack(want, path)
 }
 
-// handBack says how the Hub's state goes back to the service's user, want.
-// The command on the host names the owner by its numbers, which every chown
-// takes, and with -h changes a link it is given, never the link's target.
-func handBack(want ownerOf) string {
+// handBack says how the Hub's state goes back to the service's user, want;
+// path is the state file or its lock file, which is the state file's name
+// plus ".lock". The command on the host names the owner by its numbers,
+// which every chown takes, and with -h changes a link it is given, never the
+// link's target. It names only the files there are: chown fails on one that
+// is not, and a released Hub that left its state to root made no lock file.
+func handBack(want ownerOf, path string) string {
 	owner := fmt.Sprint(want.uid)
 	if want.gid >= 0 {
 		owner += fmt.Sprintf(":%d", want.gid)
 	}
-	return "Hand the Hub's state back to the user its service runs as, once, as root: on the host, in the Hub's folder, `sudo chown -h " + owner + " hub/state.json hub/state.json.lock`; or `docker compose run --rm --no-deps -u 0 hub code`, which as root gives both files to the owner of their folder (and opens a new pairing code)."
+	state := strings.TrimSuffix(path, ".lock")
+	var files []string
+	for _, f := range []string{state, state + ".lock"} {
+		if _, err := os.Lstat(f); err == nil {
+			files = append(files, "hub/"+filepath.Base(f))
+		}
+	}
+	if len(files) == 0 {
+		files = []string{"hub/" + filepath.Base(state)}
+	}
+	return "Hand the Hub's state back to the user its service runs as, once, as root: on the host, in the Hub's folder, `sudo chown -h " + owner + " " + strings.Join(files, " ") + "`; or `docker compose run --rm --no-deps -u 0 hub code`, which as root gives both files to the owner of their folder (and opens a new pairing code)."
 }
 
 func (s *stateStore) load() (*hubState, error) {

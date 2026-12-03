@@ -47,7 +47,13 @@ func TestIssue490_BothFilesBelongToTheServicesUser(t *testing.T) {
 }
 
 func TestIssue490_AWriterHandsOverOrIsRefused(t *testing.T) {
-	const path = "/srv/vaultsync/hub/state.json.lock"
+	state := filepath.Join(t.TempDir(), "state.json")
+	path := state + ".lock"
+	for _, f := range []string{state, path} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	service := ownerOf{uid: 1000, gid: 1000}
 	getsItBack := []string{"sudo chown -h 1000:1000 hub/state.json hub/state.json.lock", "docker compose run --rm --no-deps -u 0 hub code"}
 	runAs := []string{"Run the command as uid 1000", "docker compose exec hub vaultsync-hub"}
@@ -86,8 +92,18 @@ func TestIssue490_AWriterHandsOverOrIsRefused(t *testing.T) {
 		}
 	}
 	// Without a group, the command on the host names the user alone.
-	if got := handBack(ownerOf{uid: 1000, gid: -1}); !strings.Contains(got, "`sudo chown -h 1000 hub/state.json hub/state.json.lock`") {
+	if got := handBack(ownerOf{uid: 1000, gid: -1}, path); !strings.Contains(got, "`sudo chown -h 1000 hub/state.json hub/state.json.lock`") {
 		t.Errorf("no group: %s", got)
+	}
+	// It names only the files there are: chown fails on one that is not, and
+	// a released Hub that left its state to root made no lock file.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{state, path} {
+		if got := handBack(service, p); !strings.Contains(got, "`sudo chown -h 1000:1000 hub/state.json`;") {
+			t.Errorf("no lock file, asked for %s: %s", filepath.Base(p), got)
+		}
 	}
 }
 
