@@ -24,10 +24,13 @@
   - Two starts beside a running service both said "already running".
   - A start, and a stop 0.3 s into it: the service ended stopped. Where the stop took the lock first, the start came after it and the service ended running: launchd's log shows the order.
   - A stop beside a held `start.lock` waited for it, then stopped the service.
+  - Point 3, with `setup.lock` held by a stand-in so that the run waits before its engine lock and gives no answer yet: after a stop, two starts at once. One said "running again", the other waited and said "already running" once the run answered; one run (one pid) throughout, and launchd's log shows no bootout between the two starts' enables.
+  - Point 4, the same stand-in: a start, and a stop 2 s into its answer wait. The stop took 3.2 s and stopped the service; the start said that the service was stopped while it waited, and exited 1.
 - **Linux (systemd), the same three times:** one "running again" and one "already running".
   - A stop beside a held `start.lock` waited, then stopped.
   - An `uninstall` and a start beside a held `start.lock`: the uninstall removed the service, then the start said the service is not installed and exited 1, with no unit and no unit file left.
   - `uninstall --remove-data` over a folder with `start.lock` removed the folder.
+  - Point 4, with `setup.lock` held as above: the stop took 0.16 s; the start said that the service was stopped while it waited, and exited 1 after 9.9 s. Without the stop, the same start said, as before, that the service does not answer yet.
 
 **Why.**
 - Two loads at once fail on launchd, and the failing start's words are false: the service runs.
@@ -47,6 +50,7 @@
 - **A start that comes during another start's answer wait,** after that one's look-and-act. It judges as decision 085 does: a run that has not taken the engine lock yet is loaded afresh.
 - **The order of waiters.** Two commands that wait take their turn in no set order.
 - **The removal's probe.** It holds `start.lock` for an instant (decision 051, point 3). On a Mac, a start in that instant counts as one that waited and leaves a running job alone where it would have loaded it afresh. The removal right behind it takes the service away.
-- **Released builds** take no part. desktop-v0.2.0's and desktop-v0.3.0's `uninstall --remove-data` (run on Linux over a folder where this build's start had made `start.lock`) removed the service, the command link and every file they know. They kept VaultSync's folder with only `start.lock` in it, said "kept … — it holds files VaultSync did not make" and "✓ VaultSync's own files are removed, but its folder stays (see above).", and exited 0. The folder can be removed by hand. Beside a newer setup an older build's removal refuses anyway (decision 091).
+- **Released builds** take no part. desktop-v0.2.0's and desktop-v0.3.0's `uninstall --remove-data` (run on Linux over a folder where this build's start had made `start.lock`) removed the service, the command link and every file they know. They kept VaultSync's folder with only `start.lock` in it, said "kept … — it holds files VaultSync did not make" and "✓ VaultSync's own files are removed, but its folder stays (see above).", and exited 0. The folder can be removed by hand. From the release that carries decision 091 on, an older build's removal refuses beside a newer setup; 0.2.0 and 0.3.0 do not.
+- **The menu's two minutes.** The menu-bar app ends its start after two minutes (decision 057). A start that waits for others at length can pass that: on a Mac where it waits twice, before its own look-and-act and before the guard's, and on Linux where the command before it is a stop whose unit takes its full stop timeout. The menu then says that the start did not finish. Ended inside the guard's load on a Mac, the job stays unloaded until the next start or login, as with any start ended half-way. Every look-and-act measured here took at most a few seconds.
 
 **Links.** #290 (point 3); decisions 051, 057, 085, 091, 093.

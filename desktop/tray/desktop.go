@@ -135,7 +135,10 @@ func AgentProgram(goos, home string, lay layout.Layout) func() string {
 
 // startWait is how long vaultsync start may take: it waits for an old job
 // to go, the new one to run and its agent to answer — under a minute and a
-// half at most since #290 (decision 085), which leaves room.
+// half at most since #290 (decision 085), which leaves room. Since decision
+// 098 it may also wait for another start, stop or removal of the service to
+// finish first, which takes a moment as a rule; a start that waits at
+// length for one can pass this limit, and is then ended as any start is.
 const startWait = 2 * time.Minute
 
 var errStartWaited = errors.New("it did not finish in two minutes — vaultsync status in a terminal tells where it stands")
