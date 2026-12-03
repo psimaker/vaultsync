@@ -224,6 +224,12 @@ final class SyncthingManager {
     /// the list before the removal would take it away again until its next
     /// read. A refresh that read no list leaves the poll's read standing.
     private var pendingFolderRefreshes = 0
+    /// Raised by every removal the engine answered as done: a poll's folder
+    /// list read before one still shows the removed vault, and is not
+    /// applied after it (#341). Shown again until the next poll, the vault
+    /// keeps its folder's name taken, and a tap on its share, which is back
+    /// at once, would place the share beside it under another name.
+    private var folderRemovals = 0
     private var rescanTask: Task<Void, Never>?
     /// Runs once an accept is confirmed, wherever: the app reads the vaults
     /// in the selected folder again (`VaultManager.scanForVaults`). Set where
@@ -1501,6 +1507,7 @@ final class SyncthingManager {
         // stays (#343).
         guard result == nil || result == SyncBridgeService.folderNotFoundError else { return result }
 
+        folderRemovals += 1
         refreshFolders()
         // The share is pending again by now while a device that shares it
         // is connected (#341): list it at once, not at the next poll. The
@@ -2026,6 +2033,7 @@ final class SyncthingManager {
         let awaitedAccepts = acceptsAwaitingConfirmation
         let attachment = engineAttachment
         let refreshesBeforeRead = pendingFolderRefreshes
+        let removalsBeforeRead = folderRemovals
         // The sixth element is the generation of the engine that answered
         // the whole folder read, zero when no one engine did (#477); the
         // seventh the waiting accepts that engine still held (#341).
@@ -2089,7 +2097,9 @@ final class SyncthingManager {
         // Decode on main — lightweight after the bridge calls are done.
         // Folders must be applied before devices so applyDeviceList sees the
         // current required-device set when reconciling disconnectedSince.
-        let folderReadApplied = applyFolderRead(
+        // A removal since the poll began read the list again once the
+        // vault was gone: this older list is not applied (#341).
+        let folderReadApplied = removalsBeforeRead == folderRemovals && applyFolderRead(
             json: snapshot.1,
             readStartedAt: snapshot.4.startedAt,
             engineRunningAcrossRead: snapshot.4.engineRunningAcrossRead

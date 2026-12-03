@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import VaultSync
 
@@ -150,6 +151,57 @@ extension EngineBridgeSuites {
             rig.pendingJSON = rig.offerJSON
             rig.manager._testRefreshPendingFolders()
             #expect(rig.manager._testPendingFolderRefreshes() == pollBegan + 1)
+        }
+
+        @Test("A poll that read the vaults before the removal does not show the removed vault again")
+        func aPollFromBeforeTheRemovalLeavesTheVaultRemoved() async throws {
+            Self.startEngine()
+            defer { TestSupport.resetSyncthingState() }
+            let rig = Rig()
+            defer { rig.tearDown() }
+            let listed = "[{\"id\":\"\(rig.folderID)\",\"label\":\"Vault\",\"path\":\"/issue341/Obsidian/Vault\",\"type\":\"sendreceive\",\"paused\":false,\"deviceIDs\":[]}]"
+            // What the engine lists; the removal's own read finds it gone.
+            let configured = OSAllocatedUnfairLock(initialState: listed)
+            rig.manager._testUseFolderRead { configured.withLock { $0 } }
+            rig.manager._testApplyPolledFolderRead(json: listed, readStartedAt: 0, engineRunningAcrossRead: true)
+            #expect(rig.manager.folders.map(\.id) == [rig.folderID])
+
+            // The poll's folder read stops until the vault is removed, and
+            // then answers the list read before.
+            let reached = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            SyncthingManager._testPollReads.withLock {
+                $0 = SyncthingManager.PollReads(
+                    acceptInFlight: { _ in false },
+                    foldersJSON: {
+                        reached.signal()
+                        release.wait()
+                        return listed
+                    }
+                )
+            }
+            defer { SyncthingManager._testPollReads.withLock { $0 = nil } }
+
+            let poll = Task { await rig.manager._testPollOnce() }
+            let pollRead = await withCheckedContinuation { (read: CheckedContinuation<Bool, Never>) in
+                DispatchQueue.global().async {
+                    read.resume(returning: reached.wait(timeout: .now() + 30) == .success)
+                }
+            }
+            guard pollRead else {
+                Issue.record("the poll did not read the folder list within 30 seconds")
+                release.signal()
+                await poll.value
+                return
+            }
+            configured.withLock { $0 = "[]" }
+            #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
+            #expect(rig.manager.folders.isEmpty)
+            release.signal()
+            await poll.value
+
+            #expect(!rig.manager.folders.contains { $0.id == rig.folderID }, "the vault removed during the poll is not listed again")
+            #expect(rig.manager.pendingFolders.map(\.id) == [rig.folderID], "its share waits for a tap")
         }
 
         @Test("A later start finds the offer waiting for a tap too")
