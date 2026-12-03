@@ -541,14 +541,16 @@ func TestIssue290_AWaitForTheStartLockSaysSoAndEndsWithCtrlC(t *testing.T) {
 			}
 			before := len(run.callsSoFar())
 			cancel(stoppedBy{os.Interrupt})
-			unlock() // the start, stop or removal waited for is done
-			unlock = nil
+			// The wait ends with Ctrl-C, while the lock is still held — not
+			// once it comes free.
 			var err error
 			select {
 			case err = <-errc:
-			case <-time.After(10 * time.Second):
-				t.Fatal("Ctrl-C did not end the wait")
+			case <-time.After(3 * time.Second):
+				t.Fatal("Ctrl-C did not end the wait while the lock was held")
 			}
+			unlock() // the start, stop or removal waited for is done
+			unlock = nil
 			// A command that took the lock after all would act within a
 			// second of its release.
 			time.Sleep(1200 * time.Millisecond)
