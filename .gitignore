@@ -41,6 +41,9 @@ AGENTS.md
 DEVLOG.md
 PHASES.md
 
+# Local review configuration (not tracked)
+.coderabbit*
+
 # App Store metadata (internal)
 appstore/
 appstoremetadata/

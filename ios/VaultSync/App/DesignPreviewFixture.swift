@@ -29,6 +29,10 @@ enum DesignPreviewFixture {
         /// another vault syncs it (#330): the card that says so and names
         /// the way on.
         case overlappingVault = "overlapping-vault"
+        /// The page of a vault whose folder is gone (#378): its "Folder
+        /// Path Missing" card, with the engine's path of the folder in the
+        /// status as on a device, and the Location row under it.
+        case vaultFolderMissing = "vault-folder-missing"
         /// One vault mid-transfer.
         case syncing
         case devices
@@ -44,9 +48,12 @@ enum DesignPreviewFixture {
         /// from the computer is the next step.
         case onboardingShare = "onboarding-share"
         /// The Add Hub sheet (#174) over a first pairing — no device, no
-        /// vault yet. `-design-preview-add-hub-step code|code-found|code-keyboard|vault|done`
+        /// vault yet. `-design-preview-add-hub-step code|code-found|code-keyboard|scan|vault|done`
         /// picks the step (default: code, the search still running;
-        /// code-keyboard focuses the number field to show the number pad).
+        /// code-keyboard focuses the number field to show the number pad;
+        /// scan opens the QR scanner over the code step, in the camera state
+        /// `xcrun simctl privacy` gives the app — granted shows the camera
+        /// unavailable on a simulator, revoked shows the way to Settings).
         case addHub = "add-hub"
     }
 
@@ -62,6 +69,11 @@ enum DesignPreviewFixture {
     /// Done above it.
     static var addHubShowsKeyboard: Bool {
         addHubStep == "code-keyboard"
+    }
+
+    /// The code step with the QR scanner open over it (#353).
+    static var addHubShowsScanner: Bool {
+        addHubStep == "scan"
     }
 
     /// `-design-preview-line-diff YES` opens the resolve screen with the
@@ -142,6 +154,13 @@ enum DesignPreviewFixture {
             workStatus = status(state: "syncing", pct: 63, files: 307, bytes: 9_437_184, need: 3)
         case .earlierCopy, .overlappingVault:
             workStatus = status(state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0, errorReason: "folder_path_missing")
+        case .vaultFolderMissing:
+            workStatus = status(
+                state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0,
+                errorReason: "folder_path_missing",
+                errorMessage: "folder path missing",
+                errorPath: "\(root)/Work"
+            )
         default:
             workStatus = status(state: "idle", pct: 100, files: 310, bytes: 9_437_184, need: 0)
         }
@@ -154,6 +173,9 @@ enum DesignPreviewFixture {
             // ever looked for there, so the card comes with its mapping.
             FolderPathReconciler._previewSetRel([workID: "Work"])
             syncthingManager._testSetFoldersWithoutTheirStorage([workID])
+        }
+        if screen == .vaultFolderMissing {
+            FolderPathReconciler._previewSetRel([workID: "Work"])
         }
         if screen == .overlappingVault {
             FolderPathReconciler._previewSetRel([workID: "Work"])
@@ -251,7 +273,9 @@ enum DesignPreviewFixture {
         files: Int,
         bytes: Int64,
         need: Int,
-        errorReason: String? = nil
+        errorReason: String? = nil,
+        errorMessage: String? = nil,
+        errorPath: String? = nil
     ) -> SyncthingManager.FolderStatusInfo {
         SyncthingManager.FolderStatusInfo(payload: .init(
             state: state,
@@ -265,8 +289,8 @@ enum DesignPreviewFixture {
             needFiles: need,
             inProgressBytes: 0,
             errorReason: errorReason,
-            errorMessage: nil,
-            errorPath: nil,
+            errorMessage: errorMessage,
+            errorPath: errorPath,
             errorChanged: nil
         ))
     }
