@@ -403,16 +403,18 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 }
 
 // route is an API path as the new errors name it: without its query, and
-// without the device ID a device's path ends in. The errors reach the Hub's
+// without the device or folder ID a path ends in. The errors reach the Hub's
 // log and a paired device's screen; the pairing log names a device only as
-// "a paired device".
+// "a paired device", and a device shows the first 300 bytes of an error
+// (#324), which a folder ID of any length would push the advice out of.
 func route(path string) string {
 	if i := strings.IndexByte(path, '?'); i >= 0 {
 		path = path[:i]
 	}
-	const devices = "/rest/config/devices/"
-	if strings.HasPrefix(path, devices) && len(path) > len(devices) {
-		return devices + "…"
+	for _, kind := range []string{"/rest/config/devices/", "/rest/config/folders/"} {
+		if strings.HasPrefix(path, kind) && len(path) > len(kind) {
+			return kind + "…"
+		}
 	}
 	return path
 }

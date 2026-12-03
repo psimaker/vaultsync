@@ -17,7 +17,8 @@ import (
 	"github.com/psimaker/vaultsync/hub/syncthing"
 )
 
-// #448: while Syncthing 2.x converts a 1.x database, a temporary server on
+// #448: while Syncthing migrates its database at a start — 2.x converting a
+// 1.x database, or a 2.x release changing its own — a temporary server on
 // its GUI port answers every request with HTTP 200 and the line below plus
 // the engine's log so far. The Hub's service waits through it and says so;
 // status and vault say so at once; nothing it answers counts as done
@@ -157,7 +158,7 @@ func TestIssue448_TheServiceWaitsThroughAConversionLongerThanItsBudget(t *testin
 	log.noneCarriesTheAnswer(t)
 }
 
-// status and vault ask once: they say at once that Syncthing converts,
+// status and vault ask once: they say at once that Syncthing migrates,
 // instead of a decode error after their 10 s, and print no line that they
 // wait.
 func TestIssue448_AQuestionToAConvertingSyncthingIsAnsweredAtOnce(t *testing.T) {
@@ -183,7 +184,7 @@ func TestIssue448_AQuestionToAConvertingSyncthingIsAnsweredAtOnce(t *testing.T) 
 // What `vaultsync-hub status` prints while Syncthing migrates its database:
 // that it does, and to try again once Syncthing answers — never a log line
 // to wait for, which only one kind of migration prints.
-func TestIssue448_StatusSaysSyncthingIsConverting(t *testing.T) {
+func TestIssue448_StatusSaysSyncthingIsMigrating(t *testing.T) {
 	issue448Fast(t, time.Hour, time.Hour)
 	url := issue448Syncthing(t, issue448Phase{"converting", 0})
 	err := cmdStatus(issue448Ctx(t), config{apiURL: url})
@@ -394,19 +395,19 @@ func TestIssue448_ADeviceIsToldWhatHappenedAndNothingCountsAsDone(t *testing.T) 
 	)
 	for _, tc := range []struct {
 		name, which, answer string
-		want                string // "{id}" stands for the new vault's ID
-		recorded            bool   // the pairing is in the Hub's state
-		registered          bool   // the device is in Syncthing
-		vault               bool   // the folder is in Syncthing
-		dir                 bool   // its directory is in the vaults root
+		want                string
+		recorded            bool // the pairing is in the Hub's state
+		registered          bool // the device is in Syncthing
+		vault               bool // the folder is in Syncthing
+		dir                 bool // its directory is in the vaults root
 	}{
 		{"migration from the first read", "all", issue448Answer, "could not read vaults: GET /rest/config/folders: " + mig, false, false, false, false},
 		{"migration at the registration", "writes", issue448Answer, register + "POST /rest/config/devices: " + mig, true, false, false, false},
 		{"migration from the creation on", "from-create", issue448Answer, create + "POST /rest/config/folders: " + mig, true, true, false, true},
-		{"migration at the share", "share", issue448Answer, share + "PUT /rest/config/folders/{id}: " + mig, true, true, true, true},
+		{"migration at the share", "share", issue448Answer, share + "PUT /rest/config/folders/…: " + mig, true, true, true, true},
 		{"text at the registration", "writes", other, register + "POST /rest/config/devices: " + text + notWrite, true, false, false, false},
 		{"text at the creation", "create", other, create + "POST /rest/config/folders: " + text + notWrite, true, true, false, false},
-		{"text at the share", "share", other, share + "PUT /rest/config/folders/{id}: " + text + notWrite, true, true, true, true},
+		{"text at the share", "share", other, share + "PUT /rest/config/folders/…: " + text + notWrite, true, true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fx, on, root := issue448Pairing(t, tc.which, tc.answer)
@@ -420,12 +421,8 @@ func TestIssue448_ADeviceIsToldWhatHappenedAndNothingCountsAsDone(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := tc.want
-			if f := fx.fake.folderByLabel("Notes"); f != nil {
-				want = strings.ReplaceAll(want, "{id}", f.ID)
-			}
-			if reply.Error != want {
-				t.Errorf("the device was told %q\n                      want %q", reply.Error, want)
+			if reply.Error != tc.want {
+				t.Errorf("the device was told %q\n                      want %q", reply.Error, tc.want)
 			}
 			// A device shows the first 300 bytes of an error (#324): the
 			// whole line fits, and it holds nothing of the answer past its
@@ -482,6 +479,30 @@ func TestIssue448_ADeviceIsToldWhatHappenedAndNothingCountsAsDone(t *testing.T) 
 				t.Errorf("the vaults root holds %v, the vault is at %q", left, fx.fake.folderByLabel("Notes").Path)
 			}
 		})
+	}
+}
+
+// A vault the Hub's owner added in Syncthing itself can have an ID of any
+// length. The line a device is told when its share meets a migration still
+// fits the 300 bytes a device shows (#324), with the advice at its end.
+func TestIssue448_TheAdviceFitsWhateverTheVaultsID(t *testing.T) {
+	fx, on, root := issue448Pairing(t, "share", issue448Answer)
+	id := strings.Repeat("a-vault-added-by-hand-", 12)
+	fx.fake.mu.Lock()
+	fx.fake.folders = append(fx.fake.folders, folderConfig{ID: id, Label: "Shared", Path: filepath.Join(root, "shared")})
+	fx.fake.mu.Unlock()
+	ctx := issue448Ctx(t)
+	c := fx.client()
+	if _, err := c.Handshake(ctx, fx.code); err != nil {
+		t.Fatal(err)
+	}
+	on.Store(true)
+	reply, err := c.Provision(ctx, 1, fakeDeviceID, "Laptop", "Shared", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reply.Error) > 300 || !strings.HasSuffix(reply.Error, "try again once it answers") || strings.Contains(reply.Error, "a-vault-added-by-hand") {
+		t.Errorf("the device was told %d bytes: %q", len(reply.Error), reply.Error)
 	}
 }
 

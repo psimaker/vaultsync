@@ -189,10 +189,11 @@ func TestIssue448_AnErrorStatusStaysAnAPIError(t *testing.T) {
 }
 
 // The errors name the request by its route: without a query, and without
-// the device ID a device's path ends in. The Hub logs them, and a paired
+// the device or folder ID a path ends in. The Hub logs them, and a paired
 // device shows them; the pairing log names a device only as "a paired
-// device".
-func TestIssue448_AnErrorNamesTheRouteWithoutADeviceID(t *testing.T) {
+// device", and a folder ID of any length would push the advice past the
+// 300 bytes a device shows.
+func TestIssue448_AnErrorNamesTheRouteWithoutAnID(t *testing.T) {
 	const device = "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD"
 	for _, tc := range []struct {
 		name, body, want string
@@ -204,6 +205,19 @@ func TestIssue448_AnErrorNamesTheRouteWithoutADeviceID(t *testing.T) {
 		err := c.PatchDevice(context.Background(), device, map[string]any{"name": "Laptop"})
 		if err == nil || !strings.HasPrefix(err.Error(), tc.want) || strings.Contains(err.Error(), device) {
 			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	folder := strings.Repeat("long-folder-id-", 20)
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"migration", issue448Answer, "PUT /rest/config/folders/…: syncthing is migrating"},
+		{"text", "Busy\n", "PUT /rest/config/folders/…: HTTP 200 with the text"},
+	} {
+		c := issue448Server(t, http.StatusOK, "text/plain", tc.body)
+		err := c.PutFolderRaw(context.Background(), folder, map[string]any{"id": folder, "path": "/x"})
+		if err == nil || !strings.HasPrefix(err.Error(), tc.want) || strings.Contains(err.Error(), "long-folder-id") {
+			t.Errorf("folder %s: %v", tc.name, err)
 		}
 	}
 	c := issue448Server(t, http.StatusOK, "text/plain", issue448Answer)

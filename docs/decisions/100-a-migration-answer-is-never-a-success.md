@@ -22,7 +22,7 @@ A config write that Syncthing made answers 200 with an empty body and no content
 1. **The client tells the migration apart.**
    - An answer whose body begins with that line is `syncthing.ErrDatabaseMigration`, for every request and whatever its status.
    - Its log never goes into an error.
-   - The error names the method and the route: the API path without its query and without a device ID. It carries nothing from the answer.
+   - The error names the method and the route: the API path without its query and without a device or folder ID, so that a paired device, which shows the first 300 bytes of an error (decision 062), always gets the advice at its end. It carries nothing from the answer.
 2. **A write needs the answer of a write.**
    - A write whose 2xx answer carries a non-empty `text/plain` body is `syncthing.ErrNotAWriteAnswer`, and it does not count as done.
    - Its error names the status and the answer's first line, so that the log shows at once what answered. Only printable characters of that line are kept, it is cut at 48 bytes, and nothing past it is carried.
