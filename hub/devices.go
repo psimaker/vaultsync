@@ -62,6 +62,11 @@ func cmdDevice(ctx context.Context, cfg config, args []string) error {
 	if fs.NArg() != 0 {
 		return errors.New(deviceUsage)
 	}
+	// A name is refused before the wait for Syncthing, which can take ten
+	// seconds and would hide what was wrong with the argument.
+	if _, _, err := parseDeviceArg(id); err != nil {
+		return err
+	}
 	client, err := connect(ctx, cfg, 10*time.Second)
 	if err != nil {
 		return fmt.Errorf("the Hub's Syncthing did not answer (%v). Nothing was removed", err)
@@ -161,8 +166,13 @@ func removeDevice(ctx context.Context, client *SyncthingClient, arg string, o re
 	seen, known := readLastSeen(ctx, client)[d.DeviceID]
 	describeRemoval(o.out, d, seen, known, vaults, alone)
 
-	if err := confirmRemoval(d, o); err != nil {
+	if err := confirmRemoval(ctx, d, o); err != nil {
 		return err
+	}
+	// Ctrl-C or a termination signal that came with the answer: nothing
+	// after the question runs, not even a read of the Hub's Syncthing.
+	if ctx.Err() != nil {
+		return errRemovalInterrupted
 	}
 	// The question may have waited: a device that connected meanwhile stays.
 	// A device can still connect between this look and the removal; that
@@ -171,10 +181,19 @@ func removeDevice(ctx context.Context, client *SyncthingClient, arg string, o re
 		return err
 	}
 	if err := client.RemoveDevice(ctx, d.DeviceID); err != nil {
-		return fmt.Errorf("the Hub's Syncthing answered the removal of %s with an error (%v). Run `vaultsync-hub status` to see whether it is still listed; if it is not, run this command again with its full ID, %s, to drop its record", deviceLabel(d), err, d.DeviceID)
+		if ctx.Err() != nil {
+			return fmt.Errorf("interrupted while the Hub's Syncthing removed %s, so whether it is removed is not known. Its record in the Hub's state file is kept. Run this command again with its full ID, %s: it removes the device if the Hub's Syncthing still lists it, and drops the record if not", deviceLabel(d), d.DeviceID)
+		}
+		// Syncthing applies a change before it saves it, and answers an
+		// error when the save fails (a full or read-only disk): the device is
+		// then gone until Syncthing's next start, which reads the old
+		// configuration back. A run in that window would find no device and
+		// drop the record, so the text sends the operator through a restart
+		// first.
+		return fmt.Errorf("the Hub's Syncthing answered the removal of %s with an error (%v), so it is not removed for good: it may still be on the Hub, or be taken off without the change saved and be back on its vaults after Syncthing's next start. Its record in the Hub's state file is kept. Once the cause is fixed, restart the Hub's Syncthing (with the compose setup, `docker compose restart syncthing`), then run this command again with its full ID, %s", deviceLabel(d), err, d.DeviceID)
 	}
-	if err := checkRemoved(ctx, client, d.DeviceID); err != nil {
-		return fmt.Errorf("after the removal of %s: %v", deviceLabel(d), err)
+	if err := checkRemoved(ctx, client, d); err != nil {
+		return err
 	}
 	if _, err := o.forget(d.DeviceID); err != nil {
 		return fmt.Errorf("%s is removed from the Hub's Syncthing and from its vaults, but its record in the Hub's state file could not be dropped (%v). No file was touched. Run `vaultsync-hub device remove %s` again to drop the record", deviceLabel(d), err, d.DeviceID)
@@ -292,17 +311,31 @@ func describeRemoval(out io.Writer, d deviceConfig, seen time.Time, seenKnown bo
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Removing it takes this device off the Hub and out of every vault above.")
 	fmt.Fprintln(out, "No file is touched, on the Hub or on the device.")
-	fmt.Fprintln(out, "It will not sync with this Hub again by itself, and pairing it again does")
-	fmt.Fprintln(out, "not bring it back. What does (decision 094):")
-	fmt.Fprintln(out, "  - in the Hub's Syncthing Web UI: add the device, then share its vaults with it again;")
-	fmt.Fprintln(out, "  - on an iPhone: remove the vault in VaultSync, then add the Hub with a new code;")
-	fmt.Fprintln(out, "  - on a computer: vaultsync uninstall --remove-data, then set it up again into an")
-	fmt.Fprintln(out, "    empty folder.")
+	fmt.Fprintln(out, "It will not sync with this Hub again by itself. With a new pairing code it can")
+	fmt.Fprintln(out, "pair again, and then it gets only the vaults that pairing names.")
+	fmt.Fprintln(out, "To bring it back to its vaults:")
+	fmt.Fprintln(out, "  - in the Hub's Syncthing Web UI: add the device, then share its vaults with it")
+	fmt.Fprintln(out, "    again;")
+	fmt.Fprintln(out, "  - on an iPhone: remove the vault in VaultSync (its files stay), then add the")
+	fmt.Fprintln(out, "    Hub with a new code;")
+	fmt.Fprintln(out, "  - on a computer with VaultSync: vaultsync uninstall --remove-data, then set it")
+	fmt.Fprintln(out, "    up again into an empty folder, and copy notes written in the old folder")
+	fmt.Fprintln(out, "    meanwhile over by hand;")
+	fmt.Fprintln(out, "  - on a computer that runs its own Syncthing: vaultsync-hub pair with a new")
+	fmt.Fprintln(out, "    code and --vault for each vault.")
+	fmt.Fprintln(out, "In the first and the last way, what changed on it meanwhile syncs: a note")
+	fmt.Fprintln(out, "deleted on it is then deleted on the Hub too.")
 }
 
+// errRemovalInterrupted: Ctrl-C or a termination signal before the removal
+// was sent. The command's context ends on either (run).
+var errRemovalInterrupted = errors.New("interrupted before the removal. Nothing was removed")
+
 // confirmRemoval is the operator's word for this device: --confirm with its
-// full ID, or its short ID typed on the terminal. There is no --yes.
-func confirmRemoval(d deviceConfig, o removeOptions) error {
+// full ID, or its short ID typed on the terminal. There is no --yes. The
+// question ends as soon as ctx does — a read of the terminal does not look
+// at ctx, so it waits in a goroutine (as the desktop agent's ask, #380).
+func confirmRemoval(ctx context.Context, d deviceConfig, o removeOptions) error {
 	short := shortDeviceID(d.DeviceID)
 	if c := strings.TrimSpace(o.confirm); c != "" {
 		if strings.EqualFold(c, d.DeviceID) {
@@ -315,8 +348,32 @@ func confirmRemoval(d deviceConfig, o removeOptions) error {
 		return errors.New("there is no terminal to ask on: to remove it from a script, add --confirm with its full device ID, shown above. Nothing was removed")
 	}
 	defer tty.Close()
+	if ctx.Err() != nil {
+		return errRemovalInterrupted
+	}
 	fmt.Fprintf(o.out, "Type %s to remove it; anything else keeps it: ", short)
-	line, err := bufio.NewReader(tty).ReadString('\n')
+	type answer struct {
+		line string
+		err  error
+	}
+	read := make(chan answer, 1)
+	go func() {
+		line, err := bufio.NewReader(tty).ReadString('\n')
+		read <- answer{line, err}
+	}()
+	var a answer
+	select {
+	case a = <-read:
+	case <-ctx.Done():
+	}
+	// An answer and the end of ctx that come together: the end wins.
+	if ctx.Err() != nil {
+		// The terminal shows ^C after the prompt; the refusal starts on a
+		// line of its own.
+		fmt.Fprintln(o.out)
+		return errRemovalInterrupted
+	}
+	line, err := a.line, a.err
 	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("reading the answer: %v. Nothing was removed", err)
 	}
@@ -329,26 +386,38 @@ func confirmRemoval(d deviceConfig, o removeOptions) error {
 	return nil
 }
 
-// checkRemoved reads back what the engine holds: the device is gone, and no
-// vault is shared with it.
-func checkRemoved(ctx context.Context, client *SyncthingClient, deviceID string) error {
+// checkRemoved reads back what the engine holds after it answered the
+// removal without an error: the device is gone, and no vault is shared with
+// it. Every failure keeps the record and says how a second run finishes the
+// removal (decision 094 (2)): an answer without an error is not yet a
+// removal — a Syncthing that has begun a database migration answers every
+// request so.
+func checkRemoved(ctx context.Context, client *SyncthingClient, d deviceConfig) error {
+	answered := fmt.Sprintf("the Hub's Syncthing answered the removal of %s without an error", deviceLabel(d))
+	again := fmt.Sprintf("Its record in the Hub's state file is kept. Run this command again with its full ID, %s, to finish: it removes the device if the Hub's Syncthing still lists it, and drops the record if not", d.DeviceID)
+	unread := func(what string, err error) error {
+		if ctx.Err() != nil {
+			return fmt.Errorf("%s, and the command was interrupted before it read back %s. %s", answered, what, again)
+		}
+		return fmt.Errorf("%s, but did not answer when asked for %s (%v). %s", answered, what, err, again)
+	}
 	devices, err := client.Devices(ctx)
 	if err != nil {
-		return fmt.Errorf("the Hub's Syncthing did not answer when asked whether the device is gone (%v); run `vaultsync-hub status`", err)
+		return unread("its devices", err)
 	}
-	for _, d := range devices {
-		if d.DeviceID == deviceID {
-			return errors.New("the Hub's Syncthing still lists the device")
+	for _, x := range devices {
+		if x.DeviceID == d.DeviceID {
+			return fmt.Errorf("%s but still lists the device, so it is not removed. Its record in the Hub's state file is kept. Run this command again with its full ID, %s", answered, d.DeviceID)
 		}
 	}
 	folders, err := client.Folders(ctx)
 	if err != nil {
-		return fmt.Errorf("the Hub's Syncthing did not answer when asked for its vaults (%v); run `vaultsync-hub status`", err)
+		return unread("its vaults", err)
 	}
 	for _, f := range folders {
 		for _, fd := range f.Devices {
-			if fd.DeviceID == deviceID {
-				return fmt.Errorf("the Hub's Syncthing still shares %s with the device", vaultRowName(vaultInfo{ID: f.ID, Label: f.Label}))
+			if fd.DeviceID == d.DeviceID {
+				return fmt.Errorf("%s and no longer lists the device, but still shares %s with it. Its record in the Hub's state file is kept. Take the device off that vault in the Hub's Syncthing Web UI, then run this command again with its full ID, %s, to drop the record", answered, vaultRowName(vaultInfo{ID: f.ID, Label: f.Label}), d.DeviceID)
 			}
 		}
 	}

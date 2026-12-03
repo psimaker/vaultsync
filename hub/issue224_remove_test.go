@@ -182,8 +182,12 @@ func TestIssue224_RemoveTakesTheDeviceOffTheHubAndOutOfEveryVault(t *testing.T) 
 		"  Vaults:     Notes, Old Notes\n",
 		"  Old Notes is then shared with no device. It stays on the Hub with all its files.\n",
 		"No file is touched, on the Hub or on the device.\n",
-		"It will not sync with this Hub again by itself, and pairing it again does\nnot bring it back.",
-		"  - in the Hub's Syncthing Web UI: add the device, then share its vaults with it again;\n",
+		"It will not sync with this Hub again by itself. With a new pairing code it can\npair again, and then it gets only the vaults that pairing names.\n",
+		"  - in the Hub's Syncthing Web UI: add the device, then share its vaults with it\n    again;\n",
+		"  - on an iPhone: remove the vault in VaultSync (its files stay), then add the\n    Hub with a new code;\n",
+		"and copy notes written in the old folder\n    meanwhile over by hand;\n",
+		"  - on a computer that runs its own Syncthing: vaultsync-hub pair with a new\n    code and --vault for each vault.\n",
+		"deleted on it is then deleted on the Hub too.\n",
 		"Type BBBBBBB to remove it; anything else keeps it: ",
 		"✓ BBBBBBB (hermes) is removed from the Hub and from Notes, Old Notes.\n",
 	} {
@@ -193,6 +197,9 @@ func TestIssue224_RemoveTakesTheDeviceOffTheHubAndOutOfEveryVault(t *testing.T) 
 	}
 	if warn, ask := strings.Index(out, "It will not sync with this Hub again by itself"), strings.Index(out, "Type BBBBBBB"); warn < 0 || ask < 0 || warn > ask {
 		t.Errorf("the device's way back is not said before the question:\n%s", out)
+	}
+	if strings.Contains(out, "decision") || strings.Contains(out, "does\nnot bring it back") {
+		t.Errorf("the operator is sent to a decision record, or told pairing never brings it back:\n%s", out)
 	}
 	if strings.Contains(out, "Notes is then shared with no device") && !strings.Contains(out, "Old Notes is then") {
 		t.Errorf("Notes keeps the new hermes:\n%s", out)

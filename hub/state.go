@@ -326,28 +326,28 @@ func (st *hubState) forgetDevice(deviceID string) *pairedDevice {
 	return dropped
 }
 
+// errNothingToForget ends forgetDevice's update before the write: the file
+// holds no record of the device.
+var errNothingToForget = errors.New("no record of the device")
+
 // forgetDevice drops the record of a device the Hub no longer has (decision
 // 094) and returns it, or nil when the file holds none — then the file is
-// not written at all. The format and its version stay as they are. Like
-// every read-modify-write of the file, it holds the lock all writers share
-// from its read to its rename (decision 097).
+// not written at all. The format and its version stay as they are. It goes
+// through update, so it holds the lock all writers share from its read to
+// its rename (decision 097).
 func (s *stateStore) forgetDevice(deviceID string) (*pairedDevice, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	unlock, err := lockStateFile(s.path)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
-	st, err := s.load()
-	if err != nil {
-		return nil, err
-	}
-	dropped := st.forgetDevice(deviceID)
-	if dropped == nil {
+	var dropped *pairedDevice
+	_, err := s.update(func(st *hubState) error {
+		dropped = st.forgetDevice(deviceID)
+		if dropped == nil {
+			return errNothingToForget
+		}
+		return nil
+	})
+	if errors.Is(err, errNothingToForget) {
 		return nil, nil
 	}
-	if err := s.save(st); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	return dropped, nil

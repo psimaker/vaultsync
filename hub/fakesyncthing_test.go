@@ -45,6 +45,12 @@ type fakeSyncthing struct {
 	deviceDeletes  []string             // IDs of every DELETE /rest/config/devices/ID
 	failDeviceDel  bool                 // DELETE /rest/config/devices/ID answers 500 and changes nothing
 	folderWrites   int                  // POST, PUT and PATCH of folders
+	// What a DELETE of a device can meet besides a plain removal:
+	delUnsaved     bool            // the change is applied, then the save fails and the answer is 500, as Syncthing does
+	delIgnored     bool            // the answer is 200 and nothing changes, as from a Syncthing that has begun a migration
+	delKeepsShares bool            // the device leaves the list but stays on its folders (no real engine does)
+	readBackFails  map[string]bool // once a device was deleted, a GET of this path answers 500
+	connReads      int             // reads of /rest/system/connections
 }
 
 const (
@@ -112,12 +118,17 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	path := r.URL.Path
+	if len(f.deviceDeletes) > 0 && r.Method == http.MethodGet && f.readBackFails[path] {
+		http.Error(w, "busy", http.StatusInternalServerError)
+		return
+	}
 	switch {
 	case path == "/rest/system/ping":
 		write(map[string]string{"ping": "pong"})
 	case path == "/rest/system/status":
 		write(map[string]string{"myID": f.myID})
 	case path == "/rest/system/connections":
+		f.connReads++
 		conns := map[string]any{}
 		for id, c := range f.connected {
 			conns[id] = map[string]any{"connected": c}
@@ -168,27 +179,37 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "config locked", http.StatusInternalServerError)
 			return
 		}
+		if f.delIgnored {
+			return
+		}
 		// Like Syncthing: an unknown ID changes nothing and answers 200, the
 		// instance's own device comes back (ensureMyDevice), and only
 		// configured devices stay on a folder (ensureExistingDevices).
-		if id == f.myID {
-			return
-		}
-		var devices []deviceConfig
-		for _, d := range f.devices {
-			if d.DeviceID != id {
-				devices = append(devices, d)
-			}
-		}
-		f.devices = devices
-		for i := range f.folders {
-			var kept []folderDevice
-			for _, fd := range f.folders[i].Devices {
-				if fd.DeviceID != id {
-					kept = append(kept, fd)
+		if id != f.myID {
+			var devices []deviceConfig
+			for _, d := range f.devices {
+				if d.DeviceID != id {
+					devices = append(devices, d)
 				}
 			}
-			f.folders[i].Devices = kept
+			f.devices = devices
+			for i := range f.folders {
+				if f.delKeepsShares {
+					break
+				}
+				var kept []folderDevice
+				for _, fd := range f.folders[i].Devices {
+					if fd.DeviceID != id {
+						kept = append(kept, fd)
+					}
+				}
+				f.folders[i].Devices = kept
+			}
+		}
+		// Syncthing applies a change in memory, then saves it, and answers
+		// 500 when the save fails (lib/api/confighandler.go, finish).
+		if f.delUnsaved {
+			http.Error(w, "saving the configuration: read-only file system", http.StatusInternalServerError)
 		}
 	case path == "/rest/config/folders" && r.Method == http.MethodGet:
 		write(f.folders)
