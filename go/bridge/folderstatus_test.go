@@ -6,7 +6,28 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+// waitForFolderMarker waits until the folder's directory holds its marker:
+// the state in which the bridge writes the folder's filters (#371). The
+// engine's model takes configuration changes only once it runs, a moment
+// after StartSyncthing has returned. A folder added before that is started,
+// and gets its marker, only after AddFolder has returned. A test that adds a
+// folder right after a start waits for this before it acts on the folder
+// (#481).
+func waitForFolderMarker(t *testing.T, folderID string) {
+	t.Helper()
+	waitFor(t, "the marker of folder "+folderID, 30*time.Second, func() bool {
+		return folderMarkerThere(folderID)
+	})
+}
+
+// folderMarkerThere is the check SetFolderIgnores makes before it writes.
+func folderMarkerThere(folderID string) bool {
+	folder, running, exists := getFolderConfig(folderID)
+	return running && exists && folder.CheckPath() == nil
+}
 
 func TestDiagnosticsUploadPathAvailableIsExactAndReadOnly(t *testing.T) {
 	configDir := testConfigDir(t)
@@ -19,6 +40,7 @@ func TestDiagnosticsUploadPathAvailableIsExactAndReadOnly(t *testing.T) {
 	if errMsg := AddFolder("diagnostics-folder", "Diagnostics Folder", folderPath); errMsg != "" {
 		t.Fatalf("AddFolder failed: %s", errMsg)
 	}
+	waitForFolderMarker(t, "diagnostics-folder")
 	installation := strings.Repeat("a", 52)
 	operation := strings.Repeat("b", 52)
 	operationsPath := filepath.Join(
