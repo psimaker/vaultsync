@@ -158,9 +158,12 @@ func TestIssue341_AnAcceptQueuedBehindAnotherChangeIsToldApartAndNotSentTwice(t 
 	if n := countFolders(t, id); n != 1 {
 		t.Fatalf("the share is configured %d times, want once", n)
 	}
-	if AcceptInFlight(id) {
-		t.Fatal("the share still counts as in flight after its accept landed")
-	}
+	// The engine clears the entry on the accept's own commit goroutine, after
+	// its change is in; draining the queue with a later change does not wait
+	// for that goroutine.
+	waitFor(t, "the landed accept to leave the queue", 10*time.Second, func() bool {
+		return !AcceptInFlight(id)
+	})
 	if answer := AcceptPendingFolder(id, "Vault", first, root, false); answer != "folder already exists" {
 		t.Fatalf("AcceptPendingFolder() once it landed = %q, want %q", answer, "folder already exists")
 	}
@@ -294,7 +297,10 @@ func TestIssue341_ADuplicateTheEngineRefusedIsNotTakenForTheAccept(t *testing.T)
 
 	first := filepath.Join(root, "Vault")
 	queueAnAccept(t, id, first, root)
-	clearAcceptInFlight(id)
+	acceptsInFlightMu.Lock()
+	engine := acceptsInFlightEngine
+	acceptsInFlightMu.Unlock()
+	clearAcceptInFlight(id, engine)
 
 	savedMarked, savedReads := acceptMarkedInFlight, acceptReadsMade
 	t.Cleanup(func() { acceptMarkedInFlight, acceptReadsMade = savedMarked, savedReads })
@@ -586,5 +592,35 @@ func TestIssue341_AnAcceptAStopNeverTookIsGoneWithThatEngine(t *testing.T) {
 func TestIssue341_TheAcceptsAnswerIsTheExportedText(t *testing.T) {
 	if FolderAcceptNotConfirmedError() != folderAcceptNotConfirmed || folderAcceptNotConfirmed == "" {
 		t.Fatalf("FolderAcceptNotConfirmedError() = %q", FolderAcceptNotConfirmedError())
+	}
+}
+
+// An accept's entry is cleared only by the engine it was queued in (#341).
+// The commit's goroutine reports the accept taken after Modify returns, also
+// after the bridge's wait ended, and a stop does not join it: run only after
+// a stop, a start and a later accept of the same share, it would clear that
+// later accept's entry, and the overlap floors would let another folder into
+// the directory the later accept is still queued for.
+func TestIssue341_AnEarlierEngineClearsNoLaterAcceptOfTheShare(t *testing.T) {
+	const id = "issue341-later-engine"
+	t.Cleanup(forgetAcceptsInFlight)
+	earlier := markAcceptInFlight(id, "/earlier/Vault")
+	forgetAcceptsInFlight() // the next start
+	later := markAcceptInFlight(id, "/later/Vault")
+	if later == earlier {
+		t.Fatal("a start did not make the next engine another one")
+	}
+
+	clearAcceptInFlight(id, earlier)
+	if path, ok := copyQueuedAccepts()[id]; !ok || path != "/later/Vault" {
+		t.Fatalf("after the earlier engine took its accept, the queue holds %q (%v) for the share, want the later accept's %q", path, ok, "/later/Vault")
+	}
+	if !AcceptInFlight(id) {
+		t.Fatal("the later accept no longer counts as queued after the earlier engine took its own")
+	}
+
+	clearAcceptInFlight(id, later)
+	if AcceptInFlight(id) {
+		t.Fatal("the accept still counts as queued after the engine it was queued in took it")
 	}
 }

@@ -289,7 +289,7 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	// before the removal (#329, decision 084). Every refusal, the accept
 	// still in flight among them, comes before this.
 	forgetEarlierIndexLocked(folderID)
-	markAcceptInFlight(folderID, path)
+	engine := markAcceptInFlight(folderID, path)
 	acceptMarkedInFlight(folderID)
 	err = commitConfigLockedTaken(func(cfg *config.Configuration) {
 		cfg.Folders = append(cfg.Folders, newFolder)
@@ -298,7 +298,7 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 		// configuration now, or the engine refused it — a second folder of
 		// one ID among the refusals. Only from here on does the floor above
 		// see the folder itself instead of the queued accept.
-		clearAcceptInFlight(folderID)
+		clearAcceptInFlight(folderID, engine)
 	})
 	// After a wait that ended first, whether the accept is still queued is
 	// read before the configuration: the engine clears the entry only once
@@ -381,6 +381,9 @@ func AcceptInFlight(folderID string) bool {
 var (
 	acceptsInFlightMu sync.Mutex
 	acceptsInFlight   = map[string]string{}
+	// acceptsInFlightEngine counts the engines started, so that an entry is
+	// cleared only by the engine its accept was queued in.
+	acceptsInFlightEngine uint64
 )
 
 func acceptInFlight(folderID string) bool {
@@ -390,10 +393,13 @@ func acceptInFlight(folderID string) bool {
 	return ok
 }
 
-func markAcceptInFlight(folderID, path string) {
+// markAcceptInFlight enters the accept and returns the engine it is queued
+// in, which alone may clear it.
+func markAcceptInFlight(folderID, path string) uint64 {
 	acceptsInFlightMu.Lock()
+	defer acceptsInFlightMu.Unlock()
 	acceptsInFlight[folderID] = path
-	acceptsInFlightMu.Unlock()
+	return acceptsInFlightEngine
 }
 
 // queuedAccepts is a copy of the accepts still queued in the engine, by
@@ -445,17 +451,28 @@ func (q queuedAccepts) overlapError(candidate *place, except string) string {
 	return ""
 }
 
-func clearAcceptInFlight(folderID string) {
+// clearAcceptInFlight drops the entry of folderID once engine, the engine its
+// accept was queued in, has taken the accept from its queue — unless another
+// engine was started since. The commit's goroutine is not joined at a stop,
+// so an earlier engine can report its accept taken after a start, when the
+// entry of folderID is a later accept of the share, still queued; cleared,
+// its path would leave the overlap floors while it waits (#341).
+func clearAcceptInFlight(folderID string, engine uint64) {
 	acceptsInFlightMu.Lock()
+	defer acceptsInFlightMu.Unlock()
+	if engine != acceptsInFlightEngine {
+		return
+	}
 	delete(acceptsInFlight, folderID)
-	acceptsInFlightMu.Unlock()
 }
 
 // forgetAcceptsInFlight drops every entry: a new engine has an empty queue,
-// and an accept the last one never took is gone with it.
+// and an accept the last one never took is gone with it. It runs at every
+// start, which makes the started engine a new one for clearAcceptInFlight.
 func forgetAcceptsInFlight() {
 	acceptsInFlightMu.Lock()
 	acceptsInFlight = map[string]string{}
+	acceptsInFlightEngine++
 	acceptsInFlightMu.Unlock()
 }
 
