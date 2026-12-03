@@ -1814,7 +1814,9 @@ final class SyncthingManager {
     private func pollBridgeState() async {
         let currentEventCursor = lastBridgeEventID
         let attachment = engineAttachment
-        let snapshot: (String, String, PendingFolderRead, String, FolderRead)? = await Task.detached {
+        // The last element is the generation of the engine that answered the
+        // whole folder read, zero when no one engine did (#477).
+        let snapshot: (String, String, PendingFolderRead, String, FolderRead, Int64)? = await Task.detached {
             // Taken before anything is read: a background outcome seen
             // after this moment is not answered by this poll (#210).
             let readStartedAt = SyncthingManager.monotonicNow()
@@ -1827,8 +1829,10 @@ final class SyncthingManager {
             #if DEBUG
             SyncthingManager._testAfterPollCheck.withLock { $0 }?()
             #endif
-            let devicesJSON = SyncBridgeService.getDevicesJSON()
+            // The bracket holds the device list too: it is applied only
+            // with the folder list (#477).
             let generationBeforeFolders = SyncBridgeService.eventStreamGeneration()
+            let devicesJSON = SyncBridgeService.getDevicesJSON()
             let foldersJSON = SyncBridgeService.getFoldersJSON()
             let generationAfterFolders = SyncBridgeService.eventStreamGeneration()
             // The engine can stop between the check above and this read —
@@ -1847,7 +1851,10 @@ final class SyncthingManager {
                 engineRunningAcrossRead: generationBeforeFolders != 0
                     && generationBeforeFolders == generationAfterFolders
             )
-            return (devicesJSON, foldersJSON, pendingRead, eventsJSON, folderRead)
+            return (
+                devicesJSON, foldersJSON, pendingRead, eventsJSON, folderRead,
+                folderRead.engineRunningAcrossRead ? generationBeforeFolders : 0
+            )
         }.value
 
         guard let snapshot else {
@@ -1857,6 +1864,10 @@ final class SyncthingManager {
             handleEngineDeath(exitReason: exitReason)
             return
         }
+        // A stop or a reset since this poll began cleared what the manager
+        // shows; what the poll read describes the engine before it and
+        // applies nothing (#477, decision 039).
+        guard attachment == engineAttachment else { return }
 
         // Decode on main — lightweight after the bridge calls are done.
         // Folders must be applied before devices so applyDeviceList sees the
@@ -1868,7 +1879,11 @@ final class SyncthingManager {
         ) {
             refreshObsidianVisibilityIfInputsChanged()
         }
-        if let data = snapshot.0.data(using: .utf8),
+        // A stopped engine lists no devices; beside the vaults kept above,
+        // every device they sync with would read as gone from the
+        // configuration (`disconnectedRequiredDeviceIDs`) (#477).
+        if snapshot.4.engineRunningAcrossRead,
+           let data = snapshot.0.data(using: .utf8),
            let decoded = try? JSONDecoder().decode([DeviceInfo].self, from: data) {
             applyDeviceList(decoded)
         }
@@ -1910,9 +1925,19 @@ final class SyncthingManager {
             deviceNamesByID: deviceNameByID
         )
 
-        // Folder statuses + conflicts need the current folder list.
+        // Folder statuses + conflicts need the current folder list. They
+        // count only when the engine that answered the folder list answered
+        // them too, start to end: a stopped engine answers no status and no
+        // conflicts, and the saved last sync of each vault, the conflict
+        // baseline and the widget would follow that (#477, decision 039).
         let currentFolders = folders
-        let statusSnapshot = await Task.detached {
+        let folderGeneration = snapshot.5
+        let statusSnapshot: ([String: FolderStatusInfo], [String: Data])? = await Task.detached {
+            let generationBefore = SyncBridgeService.eventStreamGeneration()
+            guard generationBefore != 0, generationBefore == folderGeneration else { return nil }
+            #if DEBUG
+            SyncthingManager._testInPollStatusRead.withLock { $0 }?()
+            #endif
             var statuses: [String: FolderStatusInfo] = [:]
             var conflicts: [String: Data] = [:]
             for folder in currentFolders {
@@ -1924,8 +1949,18 @@ final class SyncthingManager {
                     conflicts[folder.id] = d
                 }
             }
+            guard SyncBridgeService.eventStreamGeneration() == generationBefore else { return nil }
             return (statuses, conflicts)
         }.value
+        guard attachment == engineAttachment else { return }
+        guard let statusSnapshot else {
+            // The folder list applied above may have retired the background
+            // warning (#210): the widget follows it in this pass, beside the
+            // states and conflicts last read, which the app shows too
+            // (decision 012).
+            writeWidgetSnapshotIfNeeded()
+            return
+        }
 
         let previousStatuses = folderStatuses
         let newStatuses = statusSnapshot.0
@@ -2086,13 +2121,19 @@ final class SyncthingManager {
     }
 
     /// Apply a folder list just read from the bridge — by the poll or by
-    /// `refreshFolders`. An unreadable list changes nothing, neither the
-    /// folders nor the background warning; returns whether the list was
-    /// applied. In the poll it runs before the widget write, so the widget
-    /// follows a retired warning in the same pass (decision 012).
+    /// `refreshFolders`. A list that no one engine answered for the whole
+    /// read changes nothing: a stopped engine answers `[]`, and the poll
+    /// would cut every vault's saved last sync to it (#477, decision 039).
+    /// Nor does an unreadable list — neither the folders nor the background
+    /// warning; returns whether the list was applied. In the poll it runs
+    /// before the widget write, so the widget follows a retired warning in
+    /// the same pass (decision 012) — also when the poll's read of the
+    /// states and conflicts is not applied, which writes the widget from
+    /// the states last read.
     @discardableResult
     private func applyFolderRead(json: String, readStartedAt: TimeInterval, engineRunningAcrossRead: Bool) -> Bool {
-        guard let data = json.data(using: .utf8),
+        guard engineRunningAcrossRead,
+              let data = json.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([FolderInfo].self, from: data) else {
             return false
         }
@@ -2132,8 +2173,15 @@ final class SyncthingManager {
     }
 
     /// The conflict cache for the given folders, read through the bridge.
-    /// Pure bridge work, callable off the main actor (#184).
-    private nonisolated static func conflictSnapshot(folderIDs: [String]) -> [String: [ConflictInfo]] {
+    /// Pure bridge work, callable off the main actor (#184). Nil unless one
+    /// engine ran for the whole read: a stopped engine answers every folder
+    /// with no conflicts (#477, decision 039).
+    private nonisolated static func conflictSnapshot(folderIDs: [String]) -> [String: [ConflictInfo]]? {
+        let generationBefore = SyncBridgeService.eventStreamGeneration()
+        guard generationBefore != 0 else { return nil }
+        #if DEBUG
+        SyncthingManager._testInConflictRead.withLock { $0 }?()
+        #endif
         var allConflicts: [String: [ConflictInfo]] = [:]
         for folderID in folderIDs {
             let json = SyncBridgeService.getConflictFilesJSON(folderID: folderID)
@@ -2145,10 +2193,14 @@ final class SyncthingManager {
                 allConflicts[folderID] = decoded
             }
         }
+        guard SyncBridgeService.eventStreamGeneration() == generationBefore else { return nil }
         return allConflicts
     }
 
-    private func applyConflictSnapshot(_ snapshot: [String: [ConflictInfo]]) {
+    /// A read no one engine answered changes neither the cache nor the
+    /// conflict baseline (#477).
+    private func applyConflictSnapshot(_ snapshot: [String: [ConflictInfo]]?) {
+        guard let snapshot else { return }
         conflictFiles = snapshot
         BackgroundSyncService.reconcileConflictNotificationBaseline(currentCount: unresolvedConflictCount)
     }
@@ -2838,19 +2890,25 @@ final class SyncthingManager {
         return nil
     }
 
+    /// The vaults a sync request asks the engine to rescan; none while no
+    /// engine runs. The vaults shown stay through a read a stopped engine
+    /// answered (#477), but a request has nothing to ask of a stopped
+    /// engine: it ends before any rescan, error or widget write, as it did
+    /// when that answer emptied the list.
     private func waitForFoldersForSyncRequest(maxWait: TimeInterval) async -> [FolderInfo] {
         let deadline = Date(timeIntervalSinceNow: maxWait)
 
         while Date() < deadline {
             refreshFolders()
-            if !folders.isEmpty || !SyncBridgeService.isRunning() {
+            guard SyncBridgeService.isRunning() else { return [] }
+            if !folders.isEmpty {
                 return folders
             }
             try? await Task.sleep(for: .milliseconds(250))
         }
 
         refreshFolders()
-        return folders
+        return SyncBridgeService.isRunning() ? folders : []
     }
 
     private func updateWidgetSyncMetrics(
@@ -3654,6 +3712,17 @@ final class SyncthingManager {
     /// there, as the end of a background run can (#464). Compiled for tests
     /// only.
     nonisolated static let _testAfterPollCheck = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// Runs in the poll's read of the vaults' states and conflicts, after
+    /// its leading generation check and before the first read, on the
+    /// poll's own thread: a test stops the engine there, or resets the
+    /// manager meanwhile (#477). Compiled for tests only.
+    nonisolated static let _testInPollStatusRead = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// Runs in a conflict read (`conflictSnapshot`) after its leading
+    /// generation check and before the first read: a test stops the engine
+    /// there (#477). Compiled for tests only.
+    nonisolated static let _testInConflictRead = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
 
     /// Applies `read` the way the poll does (#464); `attachment` stands for
     /// a read that began under an earlier attachment.
