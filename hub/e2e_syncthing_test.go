@@ -27,14 +27,21 @@ import (
 // it into an empty directory, and a file written on either side arrives on the
 // other.
 
-func freePort(t *testing.T) int {
+// holdPort picks a free loopback port and keeps it bound until release is
+// called (#427). A pick that closes its listener at once can return the same
+// port as the next pick: Linux hands out one of a few thousand ports at
+// random. While a port is held, no other pick returns it: not another
+// holdPort and not an httptest server. A test releases each port right
+// before the process that binds it starts; t.Cleanup releases what is left.
+func holdPort(t *testing.T) (int, func()) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	release := func() { _ = l.Close() }
+	t.Cleanup(release)
+	return l.Addr().(*net.TCPAddr).Port, release
 }
 
 type stInstance struct {
@@ -70,8 +77,10 @@ func startSyncthing(t *testing.T, bin, name string) *stInstance {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	guiPort := freePort(t)
-	listenPort := freePort(t)
+	// Both ports are held from here until the engine starts, so they cannot
+	// be the same (#427).
+	guiPort, releaseGUI := holdPort(t)
+	listenPort, releaseListen := holdPort(t)
 	inst := &stInstance{
 		home:   home,
 		gui:    "127.0.0.1:" + strconv.Itoa(guiPort),
@@ -129,6 +138,8 @@ func startSyncthing(t *testing.T, bin, name string) *stInstance {
 		t.Fatal(err)
 	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
+	releaseGUI()
+	releaseListen()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
