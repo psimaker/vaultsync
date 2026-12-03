@@ -127,9 +127,10 @@ func TestIssue292_CreateFindsAnExistingVaultByTheCleanedName(t *testing.T) {
 		want := "Your Hub already has a vault named “" + label + "”."
 		if label == long {
 			// Since #320 nothing is cut, so the name is not the vault's own;
-			// the vault is the one an earlier VaultSync made from it, under
-			// the cut name, and the refusal says so (decision 089).
-			want = "Your Hub already has this vault, under the name “" + long + "” an earlier VaultSync made from yours."
+			// the vault under the cut name is taken as the one an earlier
+			// VaultSync would have made from it, and the refusal says which
+			// name the Hub has it under (decision 089).
+			want = "Your Hub already has a vault named “" + long + "”, which is how an earlier VaultSync would have shortened this name."
 		}
 		if !strings.Contains(refusalText(err), want) {
 			t.Errorf("--vault %+q --create: %v\n%s", typed, err, out)

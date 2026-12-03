@@ -156,7 +156,7 @@ func TestIssue320_ARunAgainFindsTheVaultAnEarlierVaultSyncMadeUnderTheCutName(t 
 	if pairing.SanitizeName(issue320Whole) != issue320Earlier {
 		t.Fatalf("the cut form: %q", pairing.SanitizeName(issue320Whole))
 	}
-	has := "Your Hub already has this vault, under the name “" + issue320Earlier + "” an earlier VaultSync made from yours"
+	has := "Your Hub already has a vault named “" + issue320Earlier + "”, which is how an earlier VaultSync would have shortened this name"
 	session := func(t *testing.T, path string) (*fakeEngine, *fakeHub, *pairSession, *bytes.Buffer) {
 		eng := newFakeEngine(t)
 		hub := newFakeHub(t, eng, pairing.VaultInfo{ID: id, Label: issue320Earlier, Files: 3, SharedWith: []string{testMyID}})

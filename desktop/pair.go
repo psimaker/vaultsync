@@ -1002,8 +1002,10 @@ func (s *pairSession) askHubName(ctx context.Context, def string, hasFiles bool)
 		name := pairing.CleanLabel(a)
 		taken := name
 		if e := earlierName(a); s.catalogueMatches(name) == 0 && e != "" && s.catalogueMatches(e) > 0 {
-			// The vault an earlier VaultSync started from this name, under
-			// the name it cut it to (chooseFromFlags).
+			// The name an earlier VaultSync would have cut this one to is
+			// taken: most likely by the vault it started from this name,
+			// possibly by one started under the shorter name on purpose.
+			// Either way the name is refused as taken (chooseFromFlags).
 			taken = e
 		}
 		switch {
@@ -1013,7 +1015,7 @@ func (s *pairSession) askHubName(ctx context.Context, def string, hasFiles bool)
 		case s.catalogueMatches(taken) > 0:
 			has := fmt.Sprintf("Your Hub already has a vault named %s", quoted(taken))
 			if taken != name {
-				has = fmt.Sprintf("Your Hub already has this vault, under the name %s an earlier VaultSync made from yours", quoted(taken))
+				has = fmt.Sprintf("Your Hub already has a vault named %s, which is how an earlier VaultSync would have shortened this name", quoted(taken))
 			}
 			if hasFiles {
 				s.t.say("  %s. Both folders may contain files, so VaultSync cannot connect them. Choose a different name on your Hub — or, to download your Hub’s %s, choose it under On your Hub with a new, empty folder.", has, quoted(taken))
@@ -1182,9 +1184,12 @@ func (s *pairSession) chooseFromFlags(ctx context.Context) (plan, error) {
 	}
 	n := catalogueCount(s.hello.Vaults, named)
 	// A vault an earlier VaultSync started from this very name has it on
-	// the Hub cut to 64 bytes. Where no vault has the whole name, that
-	// vault is the one the same flags made: a command run again gets the
-	// vault it already has, never a second one beside it.
+	// the Hub cut to 64 bytes. Where no vault has the whole name, a vault
+	// under that cut form is taken as the one the same flags made: a
+	// command run again gets the vault it already has, never a second one
+	// beside it. It may also be a vault started under the shorter name on
+	// purpose, which nothing tells apart; then the new name is refused as
+	// taken, and nothing is downloaded or set up below (decision 089).
 	earlier := ""
 	if e := earlierName(s.opts.vault); n == 0 && s.opts.create && e != "" {
 		named = func(v pairing.VaultInfo) bool { return matchesSelector(v, e) }
@@ -1219,7 +1224,7 @@ func (s *pairSession) chooseFromFlags(ctx context.Context) (plan, error) {
 				// vault from one under a shorter name.
 				has := fmt.Sprintf("Your Hub already has a vault named %s", quoted(pairing.CleanLabel(v.Label)))
 				if earlier != "" {
-					has = fmt.Sprintf("Your Hub already has this vault, under the name %s an earlier VaultSync made from yours", quoted(pairing.CleanLabel(v.Label)))
+					has = fmt.Sprintf("Your Hub already has a vault named %s, which is how an earlier VaultSync would have shortened this name", quoted(pairing.CleanLabel(v.Label)))
 				}
 				download := "Download it as the vault on your Hub (in a terminal: without --create)"
 				if earlier != "" {
