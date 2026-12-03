@@ -196,15 +196,22 @@ func TestIssue320_ARunAgainFindsTheVaultAnEarlierVaultSyncMadeUnderTheCutName(t 
 			t.Fatalf("the Hub was asked to start %q, or a folder was added", got)
 		}
 	})
-	t.Run("set up at another folder: refused, with where", func(t *testing.T) {
+	t.Run("set up at another folder, run with an empty one: refused, with where", func(t *testing.T) {
 		eng, hub, s, out := session(t, "~/Vaults/New")
 		configure(t, eng, filepath.Join(s.env.home, "Vaults", "Other"))
+		fresh := filepath.Join(s.env.home, "Vaults", "New")
+		if err := os.Mkdir(fresh, 0o755); err != nil {
+			t.Fatal(err)
+		}
 		err := s.run(ctx)
 		if !strings.Contains(refusalText(err), has+", and it is set up to sync at ~/Vaults/Other on this computer.") {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		if got := createsAsked(hub); len(got) != 0 || eng.folderCount() != 1 {
+		if got := createsAsked(hub); len(got) != 0 || hub.provisionCount(id) != 0 || eng.folderCount() != 1 {
 			t.Fatalf("the Hub was asked to start %q, or a folder was added", got)
+		}
+		if entries, err := os.ReadDir(fresh); err != nil || len(entries) != 0 {
+			t.Fatalf("the empty folder now holds %v (%v)", entries, err)
 		}
 	})
 	t.Run("without --create the name selects only a vault of that name", func(t *testing.T) {
@@ -235,6 +242,130 @@ func TestIssue320_ARunAgainFindsTheVaultAnEarlierVaultSyncMadeUnderTheCutName(t 
 		if !strings.Contains(out.String(), "  "+has+". To download it, choose it under On your Hub") {
 			t.Fatalf("output:\n%s", out)
 		}
+	})
+	t.Run("the terminal's question, the name typed", func(t *testing.T) {
+		eng := newFakeEngine(t)
+		s, out := testSession(t, eng, nil, pairOptions{}, issue320Whole, "Short")
+		s.hello.Vaults = []pairing.VaultInfo{{ID: id, Label: issue320Earlier, Files: 3}}
+		name, err := s.askHubName(ctx, "Notes", false)
+		if err != nil || name != "Short" {
+			t.Fatalf("got %q, %v\n%s", name, err, out)
+		}
+		if !strings.Contains(out.String(), "  "+has+". To download it, choose it under On your Hub") {
+			t.Fatalf("output:\n%s", out)
+		}
+	})
+	t.Run("the terminal's question, for a folder with files", func(t *testing.T) {
+		eng := newFakeEngine(t)
+		s, out := testSession(t, eng, nil, pairOptions{}, "", "Short")
+		s.hello.Vaults = []pairing.VaultInfo{{ID: id, Label: issue320Earlier, Files: 3}}
+		name, err := s.askHubName(ctx, issue320Whole, true)
+		if err != nil || name != "Short" {
+			t.Fatalf("got %q, %v\n%s", name, err, out)
+		}
+		if !strings.Contains(out.String(), "  "+has+". Both folders may contain files, so VaultSync cannot connect them. Choose a different name on your Hub — or, to download your Hub’s “"+issue320Earlier+"”, choose it under On your Hub with a new, empty folder.") {
+			t.Fatalf("output:\n%s", out)
+		}
+	})
+}
+
+// The vault under the cut form may also be one started under that shorter
+// name on purpose: nothing tells the two apart. Whichever it is, a run with
+// --create for a new vault never downloads it into the folder named, nor
+// syncs a folder that holds files with it: the new name is refused as taken,
+// as desktop-v0.3.0 refused it, and where that vault already syncs at the
+// very folder named, nothing changes (#228; decision 007).
+func TestIssue320_AVaultUnderTheShorterNameIsNeverSetUpForANewOne(t *testing.T) {
+	ctx := context.Background()
+	const id = "vs-aaaaaaaaaaaa"
+	short := strings.Repeat("я", 32) // 32 characters, 64 bytes: a name of its own
+	typed := short + " 2027"         // a new vault's name; its first 64 bytes are short
+	if earlierName(typed) != short {
+		t.Fatalf("the cut form of the new name: %q", earlierName(typed))
+	}
+	session := func(t *testing.T, path string, yes bool) (*fakeEngine, *fakeHub, *pairSession, *bytes.Buffer) {
+		eng := newFakeEngine(t)
+		hub := newFakeHub(t, eng, pairing.VaultInfo{ID: id, Label: short, Files: 3})
+		s, out := testSession(t, eng, hub, pairOptions{vault: typed, create: true, yes: yes, path: path})
+		s.opts.code = hub.code
+		if err := os.MkdirAll(filepath.Join(s.env.home, "Vaults"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return eng, hub, s, out
+	}
+	// Not asked for anything: neither the new vault nor the one it has.
+	askedNothing := func(t *testing.T, hub *fakeHub, eng *fakeEngine, folders int) {
+		t.Helper()
+		hub.mu.Lock()
+		asked := len(hub.provisions)
+		hub.mu.Unlock()
+		if asked != 0 || eng.folderCount() != folders {
+			t.Fatalf("the Hub was asked %d times, and the engine has %d folders (want %d)", asked, eng.folderCount(), folders)
+		}
+	}
+	refused := func(t *testing.T, err error, out *bytes.Buffer) {
+		t.Helper()
+		if msg := refusalText(err); !strings.Contains(msg, "“"+short+"”") || !strings.Contains(msg, "another name for a new vault.") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	t.Run("a folder with files, with --yes", func(t *testing.T) {
+		eng, hub, s, out := session(t, "~/Vaults/Mine", true)
+		mine := filepath.Join(s.env.home, "Vaults", "Mine")
+		mkVault(t, mine)
+		refused(t, s.run(ctx), out)
+		askedNothing(t, hub, eng, 0)
+		var names []string
+		if err := filepath.WalkDir(mine, func(p string, d os.DirEntry, err error) error {
+			if err == nil && p != mine {
+				names = append(names, strings.TrimPrefix(p, mine))
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"/.obsidian", "/.obsidian/app.json", "/Welcome.md"}
+		if strings.Join(names, " ") != strings.Join(want, " ") {
+			t.Fatalf("the folder now holds %q, want %q", names, want)
+		}
+		if b, err := os.ReadFile(filepath.Join(mine, "Welcome.md")); err != nil || string(b) != "# hello\n" {
+			t.Fatalf("a note changed: %q, %v", b, err)
+		}
+	})
+	t.Run("an empty folder", func(t *testing.T) {
+		eng, hub, s, out := session(t, "~/Vaults/New", false)
+		fresh := filepath.Join(s.env.home, "Vaults", "New")
+		if err := os.Mkdir(fresh, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, s.run(ctx), out)
+		askedNothing(t, hub, eng, 0)
+		if entries, err := os.ReadDir(fresh); err != nil || len(entries) != 0 {
+			t.Fatalf("the empty folder now holds %v (%v)", entries, err)
+		}
+	})
+	t.Run("set up at another folder", func(t *testing.T) {
+		eng, hub, s, out := session(t, "~/Vaults/New", false)
+		eng.mu.Lock()
+		eng.folders = append(eng.folders, syncthing.FolderConfig{ID: id, Label: short, Path: filepath.Join(s.env.home, "Vaults", "Other")})
+		eng.mu.Unlock()
+		refused(t, s.run(ctx), out)
+		askedNothing(t, hub, eng, 1)
+	})
+	t.Run("it syncs at the very folder named: nothing changes", func(t *testing.T) {
+		eng, hub, s, out := session(t, "~/Vaults/N", false)
+		local := filepath.Join(s.env.home, "Vaults", "N")
+		mkVault(t, local)
+		eng.mu.Lock()
+		eng.folders = append(eng.folders, syncthing.FolderConfig{ID: id, Label: short, Path: local})
+		eng.mu.Unlock()
+		if err := s.run(ctx); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if !strings.Contains(out.String(), "✓ “"+short+"” is already set up to sync at ~/Vaults/N.") {
+			t.Fatalf("output:\n%s", out)
+		}
+		askedNothing(t, hub, eng, 1)
 	})
 }
 
