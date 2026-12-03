@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"runtime"
 	"sync"
 	"sync/atomic"
 
@@ -41,7 +42,8 @@ type menu struct {
 	mu       sync.Mutex
 	headline *systray.MenuItem
 	// detail and notice are a few lines each: a menu item is one line, and
-	// a long one is cut in its middle (tray.MenuLines, #291).
+	// a long one is cut in its middle (tray.MenuLines, #291). How many is
+	// tray.MenuLinesOn this system.
 	detail   []item
 	notice   []item
 	hubs     []item
@@ -82,8 +84,8 @@ func (m *menu) build() {
 	systray.SetTemplateIcon(tray.Icon(tray.GlyphOffline, true), tray.Icon(tray.GlyphOffline, false))
 	systray.SetTooltip("VaultSync")
 	m.headline = disabledItem("VaultSync")
-	m.detail = m.pool(tray.MenuLinesMost, nil)
-	m.notice = m.pool(tray.MenuLinesMost, nil)
+	m.detail = m.pool(tray.MenuLinesOn(runtime.GOOS), nil)
+	m.notice = m.pool(tray.MenuLinesOn(runtime.GOOS), nil)
 	m.hubs = m.pool(hubSlots, nil)
 	systray.AddSeparator()
 	m.noVault = disabledItem("")
@@ -248,11 +250,10 @@ func setLine(it item, force bool, was, now tray.Line) {
 	it.Show()
 }
 
-// fillText shows a text on the pool's lines as tray.MenuLines breaks it, which
-// never gives more lines than the pool has (tray.MenuLinesMost), and hides the
-// rest.
+// fillText shows a text on the pool's lines as tray.MenuLines breaks it for
+// as many lines as the pool has, and hides the rest.
 func fillText(pool []item, force bool, was, now string) {
-	fillPool(pool, force, tray.MenuLines(was), tray.MenuLines(now), false)
+	fillPool(pool, force, tray.MenuLines(was, len(pool)), tray.MenuLines(now, len(pool)), false)
 }
 
 // moreLine stands in the last slot when there are more lines than slots.

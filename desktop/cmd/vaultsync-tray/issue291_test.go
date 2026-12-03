@@ -38,4 +38,24 @@ func TestIssue291_ATextTakesAFewLinesOfTheMenu(t *testing.T) {
 			t.Fatalf("slot %d shown for no text: %+v", i, r)
 		}
 	}
+
+	// On Linux no tooltip reaches the panel: the pool has
+	// tray.MenuLinesWhole lines, and the same text is shown whole on them.
+	if tray.MenuLinesOn("linux") != tray.MenuLinesWhole {
+		t.Fatalf("Linux: %d lines", tray.MenuLinesOn("linux"))
+	}
+	pool, recs = recorders(tray.MenuLinesWhole)
+	fillText(pool, true, "", long)
+	var shown []string
+	for i, r := range recs {
+		if r.shown {
+			if r.tooltip != "" || len([]rune(r.title)) > tray.MenuLineWidth {
+				t.Fatalf("slot %d: %+v", i, r)
+			}
+			shown = append(shown, r.title)
+		}
+	}
+	if got := strings.Join(shown, " "); got != long {
+		t.Fatalf("not whole:\n%q", shown)
+	}
 }

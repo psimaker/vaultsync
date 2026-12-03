@@ -67,7 +67,7 @@ func TestIssue291_ALongNoticeKeepsItsEnd(t *testing.T) {
 			"2.1.7. Run the setup link to get the current VaultSync.",
 		}},
 	} {
-		got := MenuLines(c.text)
+		got := MenuLines(c.text, MenuLinesMost)
 		if !reflect.DeepEqual(texts(got), c.want) {
 			t.Errorf("%s:\n%q", name, texts(got))
 		}
@@ -100,7 +100,7 @@ func TestIssue291_ATextThatFitsIsShownWhole(t *testing.T) {
 		"short":          {"Nothing was changed.", []string{"Nothing was changed."}},
 		"empty":          {" \n\t", nil},
 	} {
-		got := MenuLines(c.text)
+		got := MenuLines(c.text, MenuLinesMost)
 		if !reflect.DeepEqual(texts(got), c.want) && !(len(got) == 0 && c.want == nil) {
 			t.Errorf("%s: %q", name, texts(got))
 		}
@@ -125,7 +125,7 @@ func TestIssue291_ALineIsNeverBrokenInsideACharacter(t *testing.T) {
 		// One plain letter first: a break counted in runes then falls inside
 		// a character of two runes.
 		word := "y" + strings.Repeat(unit, 150)
-		lines := MenuLines(word)
+		lines := MenuLines(word, MenuLinesMost)
 		if len(lines) == 0 || len(lines) > MenuLinesMost {
 			t.Fatalf("%s: %d lines", name, len(lines))
 		}
@@ -142,7 +142,7 @@ func TestIssue291_ALineIsNeverBrokenInsideACharacter(t *testing.T) {
 	// A path in a sentence: the sentence's words stay whole, the path is
 	// broken where it must.
 	path := "/home/me/" + strings.Repeat("a-rather-long-folder-name/", 4) + "Notes"
-	lines := texts(MenuLines("Could not open " + path + " here."))
+	lines := texts(MenuLines("Could not open "+path+" here.", MenuLinesMost))
 	if len(lines) != 4 || lines[0] != "Could not open" || strings.Join(lines[1:3], "") != path || lines[3] != "here." {
 		t.Errorf("a path: %q", lines)
 	}
@@ -151,7 +151,7 @@ func TestIssue291_ALineIsNeverBrokenInsideACharacter(t *testing.T) {
 // A text from outside is cleaned as part 1's lines are: escape sequences
 // whole, white space that breaks a line one space, what hides out.
 func TestIssue291_MenuLinesAreCleaned(t *testing.T) {
-	got := texts(MenuLines("bad\x1b[31m\tname\u202e here\r\nnext\x07 line"))
+	got := texts(MenuLines("bad\x1b[31m\tname\u202e here\r\nnext\x07 line", MenuLinesMost))
 	if !reflect.DeepEqual(got, []string{"bad name here", "next line"}) {
 		t.Fatalf("%q", got)
 	}
