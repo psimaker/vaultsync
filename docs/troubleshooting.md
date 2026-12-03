@@ -133,7 +133,7 @@ In the app: **Plus** tab (**Relay** before 3.0.1) → **Relay health & diagnosti
 2. On desktop Syncthing, open the folder → **Sharing**, and confirm the iOS Device ID is listed.
 3. Confirm that Device ID matches the one VaultSync shows.
 4. Ensure desktop Syncthing is online and the folder isn't paused.
-5. In VaultSync, pull to refresh (or close VaultSync in the app switcher and open it again) and check **Pending Shares**; accept manually if shown.
+5. In VaultSync, pull to refresh (or close VaultSync in the app switcher and open it again) and check **Pending Shares**; accept manually if shown. If it says that VaultSync could not read the shares offered to this iPhone, wait a moment: it reads them again by itself, and a share you set aside with **Ignore for Now** stays set aside meanwhile.
 6. Still empty? Unshare and re-share the folder from the desktop.
 
 ---
@@ -222,7 +222,7 @@ If you keep things where they are on purpose, tap **Keep It This Way**: the noti
 **Looks like:** a vault shows "Vault Folder Was Moved or Deleted", or "Folder Path Missing" with the message that the folder path no longer exists, and its syncing has stopped. (If the message says instead that VaultSync cannot access the folder, see [Bookmark Access Expired](#bookmark-access-expired).) The vault's folder was moved, renamed, replaced, or deleted outside VaultSync (in the Files app, by Obsidian, or by another app), so VaultSync can no longer verify that the folder still holds this vault's data.
 
 **Fix:**
-1. If you moved or renamed the folder: move it back to its original place and name — syncing resumes on its own. If a folder of the vault's name that looks empty is in that place — an earlier version of VaultSync could make one after the vault's folder was gone — move that folder out of the way first, for example to the top of "On My iPhone", then move the vault's folder back. Delete the moved-aside folder only once you have checked that it holds nothing you need.
+1. If you moved or renamed the folder: move it back to its original place and name — syncing resumes on its own. The original place is shown under **Location** on the vault's page: Obsidian's folder reads "On My iPhone › App Folder" there, a folder you made yourself reads by its own name, and the full path is below. If a folder of the vault's name that looks empty is in that place — an earlier version of VaultSync could make one after the vault's folder was gone — move that folder out of the way first, for example to the top of "On My iPhone", then move the vault's folder back. Delete the moved-aside folder only once you have checked that it holds nothing you need.
 2. If the folder is gone or was replaced: remove the vault in VaultSync on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, then accept its share again under **Pending Shares** once it shows there — it syncs into a fresh folder.
 3. If notes are missing on this iPhone, they are still on your other synced devices — re-accepting the share in step 2 brings them back.
 

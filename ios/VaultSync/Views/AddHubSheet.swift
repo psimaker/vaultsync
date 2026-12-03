@@ -91,6 +91,15 @@ struct AddHubSheet: View {
         .onAppear { model.start(link: link) }
         .onDisappear { model.stop() }
         .onChange(of: model.path) { _, _ in model.returnedToCode() }
+        #if DEBUG
+        .task {
+            // LAB: the design preview's scan step (#353).
+            guard UIAuditFixture.active == UIAuditFixture.designPreview,
+                  DesignPreviewFixture.addHubShowsScanner else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            showScanner = true
+        }
+        #endif
         .sheet(isPresented: $showScanner, onDismiss: applyScan) {
             QRScannerView(
                 title: L10n.tr("Scan Hub QR Code"),
@@ -671,7 +680,8 @@ private struct HubDoneStep: View {
             pendingFolderIDs: Set(syncthingManager.pendingFolders.map(\.id)),
             autoAcceptEligibleIDs: Set(syncthingManager.autoAcceptEligiblePendingFolders.map(\.id)),
             recordedFailureIDs: Set(shareAccept.pendingShareFailures.keys),
-            obsidianConnected: vaultManager.isAccessible
+            obsidianConnected: vaultManager.isAccessible,
+            offersUnreadable: syncthingManager.pendingFoldersUnreadable
         )
     }
 
@@ -693,9 +703,10 @@ private struct HubDoneStep: View {
                 .padding(.vertical, VaultSpacing.s)
                 .accessibilityElement(children: .combine)
             } else {
+                let needsAttention = state == .needsDecision || state == .waitingForObsidian || state == .offersUnreadable
                 VaultHeroHeader(
-                    tone: state == .syncing ? .success : (state == .needsDecision || state == .waitingForObsidian ? .attention : .accent),
-                    systemImage: state == .syncing ? "checkmark" : (state == .needsDecision || state == .waitingForObsidian ? "exclamationmark" : "arrow.down"),
+                    tone: state == .syncing ? .success : (needsAttention ? .attention : .accent),
+                    systemImage: state == .syncing ? "checkmark" : (needsAttention ? "exclamationmark" : "arrow.down"),
                     title: title(state, label: label),
                     subtitle: subtitle(state, label: label),
                     busy: state == .waitingForShare || state == .accepting
@@ -718,7 +729,7 @@ private struct HubDoneStep: View {
             return L10n.fmt("“%@” is on this iPhone", label)
         }
         // A lost answer is never reported as a share.
-        if model.provisionUncertain, state == .waitingForShare {
+        if !state.confirmsSharing(provisionUncertain: model.provisionUncertain) {
             return L10n.fmt("Your Hub may be sharing “%@”", label)
         }
         return L10n.fmt("Your Hub is sharing “%@”", label)
@@ -741,6 +752,8 @@ private struct HubDoneStep: View {
                 : L10n.tr("It needs your decision — review it under Pending Shares on the Sync tab.")
         case .syncing:
             return L10n.tr("It syncs with your Hub from now on.")
+        case .offersUnreadable:
+            return SyncthingManager.pendingFoldersUnreadableNote
         }
     }
 }

@@ -297,6 +297,13 @@ struct ContentView: View {
                 shareAccept.runAutomaticPass()
             }
         }
+        .onChange(of: syncthingManager.pendingFoldersUnreadable) { _, unreadable in
+            // The offers are read again: run the pass that was held while
+            // they could not be (#464) — the list may be the same as before.
+            if !unreadable {
+                shareAccept.runAutomaticPass()
+            }
+        }
         .onChange(of: shareAccept.alertMessage) { _, message in
             // The coordinator is host-agnostic (#92): whichever view is
             // mounted routes its one-shot messages into its own alert.
@@ -574,7 +581,7 @@ struct ContentView: View {
             hasSyncFolders: !syncthingManager.folders.isEmpty,
             hasUnresolvedIssues: !syncthingManager.unresolvedIssues.isEmpty,
             hasUnreachableFolders: !syncthingManager.unreachableFolders.isEmpty,
-            hasPendingShares: !syncthingManager.pendingFolders.isEmpty,
+            hasPendingShares: syncthingManager.pendingSharesNeedAttention,
             isSyncing: isSyncing,
             allVaultsUpToDate: !rows.isEmpty && rows.allSatisfy {
                 vaultState($0, unreachableIDs: unreachableIDs).label == .upToDate
@@ -771,6 +778,8 @@ struct ContentView: View {
             devicesPath = [.device(id: DesignPreviewFixture.serverID)]
         case .vault:
             syncPath = [.vault(id: notes)]
+        case .vaultFolderMissing:
+            syncPath = [.vault(id: DesignPreviewFixture.workID)]
         case .conflicts:
             syncPath = [.vault(id: notes), .conflicts(folderID: notes, pathPrefix: nil)]
         case .conflict:
@@ -1273,7 +1282,10 @@ struct ContentView: View {
         for id in uniqueIDs {
             if let err = syncthingManager.rescanFolder(id: id) {
                 let folderName = syncthingManager.folders.first(where: { $0.id == id })?.label ?? id
-                let userError = mappedError(err, fallbackTitle: L10n.tr("Rescan Failed"))
+                let userError = SyncUserError.forRefusedRescan(
+                    rawMessage: err,
+                    vaultCard: syncthingManager.folderUserError(folderID: id)
+                )
                 failures.append(L10n.fmt("%@: %@", folderName, userError.message))
             }
         }
@@ -1392,7 +1404,7 @@ struct ContentView: View {
     private var pendingSharesSection: some View {
         let pendingFolders = syncthingManager.actionablePendingFolders
         let ignoredFolders = syncthingManager.ignoredPendingFolders
-        if !pendingFolders.isEmpty || !ignoredFolders.isEmpty {
+        if !pendingFolders.isEmpty || !ignoredFolders.isEmpty || syncthingManager.pendingFoldersUnreadable {
             VaultSectionHeader(L10n.tr("Pending Shares"))
             PendingSharesView(
                 pendingFolders: pendingFolders,
@@ -1401,6 +1413,7 @@ struct ContentView: View {
                 destinationByFolderID: pendingShareDestinationLines,
                 inFlightFolderIDs: shareAccept.pendingShareInFlight,
                 obsidianAccessible: vaultManager.isAccessible,
+                listUnreadable: syncthingManager.pendingFoldersUnreadable,
                 onAccept: { folder in
                     shareAccept.accept(folder, source: .manual)
                 },
@@ -1936,7 +1949,10 @@ struct ContentView: View {
             // scan state from the engine, not a fixed timer.
             Button {
                 if let err = syncthingManager.rescanFolder(id: folder.id) {
-                    alertMessage = mappedError(err, fallbackTitle: L10n.tr("Rescan Failed")).userVisibleDescription
+                    alertMessage = SyncUserError.forRefusedRescan(
+                        rawMessage: err,
+                        vaultCard: syncthingManager.folderUserError(folderID: folder.id)
+                    ).userVisibleDescription
                     showAlert = true
                 }
             } label: {

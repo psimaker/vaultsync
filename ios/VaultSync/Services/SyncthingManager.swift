@@ -166,6 +166,13 @@ final class SyncthingManager {
     /// seconds; the findings are read again when either changes.
     private var obsidianVisibilityInputs: [String] = []
     private(set) var hasSeenPendingFolderOffer = false
+    /// The last read of the offered shares failed while the engine ran and
+    /// this manager polls it (#464, decision 039): the list and the shares
+    /// set aside stay as they were, nothing is accepted from the rows last
+    /// read, and every place that shows the list says it could not be read
+    /// and that the poll reads it again. Cleared by the next list, and by a
+    /// stop or a reset — an engine known not to run has its own card.
+    private(set) var pendingFoldersUnreadable = false
     private(set) var lastSyncTime: Date?
     private(set) var lastSyncTimeByFolder: [String: Date] = [:]
     private(set) var syncActivity: [SyncEventItem] = []
@@ -195,6 +202,11 @@ final class SyncthingManager {
     }
 
     private var pollTask: Task<Void, Never>?
+    /// Raised by every stop and every reset of this manager's engine: a
+    /// poll's read of the offered shares that began before one is not
+    /// applied after it (#464). The manager's own count, so the poll's apply
+    /// on the main actor compares without asking the bridge.
+    private var engineAttachment = 0
     private var rescanTask: Task<Void, Never>?
     /// True once this externally initiated engine generation has used its one
     /// automatic restart after a detected engine death (#61). Reset by every
@@ -432,6 +444,13 @@ final class SyncthingManager {
         userRemoved: Set<String>
     ) -> [PendingFolderInfo] {
         actionable.filter { !userRemoved.contains($0.id) }
+    }
+
+    /// A share waits for a decision — one set aside too — or whether one
+    /// does is not known, because the offers could not be read (#464): the
+    /// rating prompt waits either way (decision 067).
+    var pendingSharesNeedAttention: Bool {
+        !pendingFolders.isEmpty || pendingFoldersUnreadable
     }
 
     var ignoredPendingFolders: [PendingFolderInfo] {
@@ -1179,6 +1198,7 @@ final class SyncthingManager {
     /// Stop the running Syncthing instance.
     func stop() {
         stopPolling()
+        engineAttachment += 1
         if let stopError = SyncBridgeService.stopSyncthing() {
             // The engine finishes stopping in the background and the bridge
             // refuses a new start until it has (#181). Bridge-constant text,
@@ -1195,6 +1215,7 @@ final class SyncthingManager {
         folderStatuses = [:]
         conflictFiles = [:]
         pendingFolders = []
+        pendingFoldersUnreadable = false
         // New generation: accepts hold until the next start's reconcile
         // completes, and a still-running reconcile's late outcome is ignored
         // (#56).
@@ -1317,6 +1338,18 @@ final class SyncthingManager {
         return nil
     }
 
+    /// What every place that lists the offered shares says while they could
+    /// not be read (#464) — never that nothing is offered.
+    static var pendingFoldersUnreadableNote: String {
+        L10n.tr("VaultSync could not read the shares offered to this iPhone just now. It tries again in a moment.")
+    }
+
+    /// What a tap on a share gets while the offers cannot be read (#464):
+    /// nothing is accepted from the rows last read, and it is no failure.
+    static var pendingFoldersUnreadableTapNote: String {
+        L10n.tr("VaultSync could not read the shares offered to this iPhone just now. Try again in a moment.")
+    }
+
     /// The note shown for a removal the engine has not confirmed yet, or nil
     /// for every other answer of `removeFolder` (#343). It is no failure: the
     /// removal may still land, and the vault is already recorded as removed.
@@ -1333,7 +1366,9 @@ final class SyncthingManager {
         return SyncBridgeService.removeFolder(id: id)
     }
 
-    /// The bridge's pending shares, or what a test put in their place (#341).
+    /// The bridge's list of offered shares for `refreshPendingFolders`, which
+    /// runs after an accept (#464) and after a removal (#341), or what a test
+    /// put in its place.
     private func bridgePendingFoldersJSON() -> String {
         #if DEBUG
         if let read = _testPendingRead { return read() }
@@ -1477,6 +1512,7 @@ final class SyncthingManager {
     /// (e.g., by a BGTask expiration handler). Does NOT call the bridge.
     func resetForRestart() {
         stopPolling()
+        engineAttachment += 1
         BackgroundSyncService.lifecycleLock.withLock { $0.releaseForeground() }
         isRunning = false
         deviceID = ""
@@ -1487,6 +1523,7 @@ final class SyncthingManager {
         folderStatuses = [:]
         conflictFiles = [:]
         pendingFolders = []
+        pendingFoldersUnreadable = false
         // New generation, same as stop(): the restarted engine's paths count
         // as unsettled until its own reconcile completes (#56).
         pathSettlement.reset()
@@ -1604,7 +1641,8 @@ final class SyncthingManager {
     /// Run bridge calls off the main thread, then update @MainActor properties.
     private func pollBridgeState() async {
         let currentEventCursor = lastBridgeEventID
-        let snapshot: (String, String, String, String, FolderRead)? = await Task.detached {
+        let attachment = engineAttachment
+        let snapshot: (String, String, PendingFolderRead, String, FolderRead)? = await Task.detached {
             // Taken before anything is read: a background outcome seen
             // after this moment is not answered by this poll (#210).
             let readStartedAt = SyncthingManager.monotonicNow()
@@ -1614,11 +1652,21 @@ final class SyncthingManager {
             // never poll empty JSON into a healthy-looking "Ready" display
             // (#61). Detect it here, before decoding.
             guard SyncBridgeService.isRunning() else { return nil }
+            #if DEBUG
+            SyncthingManager._testAfterPollCheck.withLock { $0 }?()
+            #endif
             let devicesJSON = SyncBridgeService.getDevicesJSON()
             let generationBeforeFolders = SyncBridgeService.eventStreamGeneration()
             let foldersJSON = SyncBridgeService.getFoldersJSON()
             let generationAfterFolders = SyncBridgeService.eventStreamGeneration()
+            // The engine can stop between the check above and this read —
+            // a background run ends, or the engine exits (#464).
             let pendingJSON = SyncBridgeService.getPendingFoldersJSON()
+            let pendingRead = SyncthingManager.pendingFolderRead(
+                generationBefore: generationAfterFolders,
+                json: pendingJSON,
+                generationAfter: SyncBridgeService.eventStreamGeneration()
+            )
             let eventsJSON = SyncBridgeService.getEventsSince(lastID: currentEventCursor)
             let folderRead = FolderRead(
                 startedAt: readStartedAt,
@@ -1627,7 +1675,7 @@ final class SyncthingManager {
                 engineRunningAcrossRead: generationBeforeFolders != 0
                     && generationBeforeFolders == generationAfterFolders
             )
-            return (devicesJSON, foldersJSON, pendingJSON, eventsJSON, folderRead)
+            return (devicesJSON, foldersJSON, pendingRead, eventsJSON, folderRead)
         }.value
 
         guard let snapshot else {
@@ -1665,14 +1713,7 @@ final class SyncthingManager {
             }
         }
 
-        if let data = snapshot.2.data(using: .utf8),
-           let decoded = try? JSONDecoder().decode([PendingFolderInfo].self, from: data) {
-            pendingFolders = Self.pendingFoldersInDisplayOrder(decoded)
-            if !decoded.isEmpty {
-                markPendingShareSeen()
-            }
-            pruneIgnoredPendingFolders(availableFolderIDs: Set(decoded.map(\.id)))
-        }
+        applyPendingFolderRead(snapshot.2, attachment: attachment)
 
         let bridgeEvents = decodeBridgeEvents(snapshot.3)
         if let latestEventID = bridgeEvents.map(\.id).max() {
@@ -1941,16 +1982,78 @@ final class SyncthingManager {
     }
 
     private func refreshPendingFolders() {
+        let generationBefore = SyncBridgeService.eventStreamGeneration()
         let json = bridgePendingFoldersJSON()
+        let generationAfter = SyncBridgeService.eventStreamGeneration()
+        applyPendingFolderRead(
+            Self.pendingFolderRead(generationBefore: generationBefore, json: json, generationAfter: generationAfter),
+            attachment: engineAttachment
+        )
+    }
+
+    /// What one read of the offered shares found (#464, decision 039).
+    enum PendingFolderRead: Equatable, Sendable {
+        /// The list, read in full by one engine that ran for the whole read.
+        case list([PendingFolderInfo])
+        /// That engine could not read its offers.
+        case unreadable
+        /// No one engine ran for the whole read: nothing is known.
+        case noEngine
+    }
+
+    /// What a read of the offered shares found, from the engine's
+    /// generation read before and after it (#464). Only an answer of one
+    /// engine that ran for the whole read counts — the same generation, not
+    /// zero, on both sides — and of that only a list is the list: the bridge
+    /// answers a stopped engine and a failed read with an error. The check
+    /// also holds an empty list apart that was read while an engine stopped
+    /// or started. Pure, so the rule is pinned by tests.
+    nonisolated static func pendingFolderRead(
+        generationBefore: Int64,
+        json: String,
+        generationAfter: Int64
+    ) -> PendingFolderRead {
+        guard generationBefore != 0, generationBefore == generationAfter else { return .noEngine }
         guard let data = json.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([PendingFolderInfo].self, from: data) else {
-            return
+            return .unreadable
         }
-        pendingFolders = Self.pendingFoldersInDisplayOrder(decoded)
-        if !decoded.isEmpty {
-            markPendingShareSeen()
+        return .list(decoded)
+    }
+
+    /// Apply a read of the offered shares — the poll's or
+    /// `refreshPendingFolders` — taken while `attachment` was this manager's
+    /// engine attachment (#464, decision 039). Only a list changes the list,
+    /// and only a list cuts the record of shares set aside with "Ignore for
+    /// Now": a share no longer in it is taken by the automatic accept once
+    /// it is listed again. An unreadable list keeps both and says so; a read
+    /// no one engine answered changes nothing; and a poll's read that began
+    /// before a stop or a reset is not applied after it, whatever it found.
+    /// The refresh reads and applies in one step on the main actor, so no
+    /// stop or reset comes between.
+    private func applyPendingFolderRead(_ read: PendingFolderRead, attachment: Int) {
+        guard attachment == engineAttachment else { return }
+        switch read {
+        case .list(let decoded):
+            if pendingFoldersUnreadable {
+                pendingFoldersUnreadable = false
+                logger.info("The offered shares can be read again (#464)")
+            }
+            pendingFolders = Self.pendingFoldersInDisplayOrder(decoded)
+            if !decoded.isEmpty {
+                markPendingShareSeen()
+            }
+            pruneIgnoredPendingFolders(availableFolderIDs: Set(decoded.map(\.id)))
+        case .unreadable:
+            // Said only while the poll runs and reads again: a manager that
+            // does not poll has nothing that would end the notice.
+            if isRunning, !pendingFoldersUnreadable {
+                pendingFoldersUnreadable = true
+                logger.warning("The offered shares could not be read: the list and the shares set aside stay as they were (#464)")
+            }
+        case .noEngine:
+            break
         }
-        pruneIgnoredPendingFolders(availableFolderIDs: Set(decoded.map(\.id)))
     }
 
     private func decodeBridgeEvents(_ json: String) -> [BridgeEventInfo] {
@@ -2409,10 +2512,21 @@ final class SyncthingManager {
         let normalizedFolderID = folderID?.trimmingCharacters(in: .whitespacesAndNewlines)
         let availableFolders = await waitForFoldersForSyncRequest(maxWait: 3)
 
+        // The engine refuses to scan a paused vault ("folder is paused"),
+        // and that refusal became an app-wide "unexpected error" whenever
+        // no other vault was asked (#473). The app has no control to pause
+        // a vault: one is paused by the launch shield for vaults that
+        // overlap (safety rule 1), or was by an earlier version, and its row
+        // says so. Asking it to rescan cannot help, so a sync request leaves
+        // paused vaults alone.
         let targetFolderIDs: [String]
         if let normalizedFolderID, !normalizedFolderID.isEmpty {
-            guard availableFolders.contains(where: { $0.id == normalizedFolderID }) else {
+            guard let folder = availableFolders.first(where: { $0.id == normalizedFolderID }) else {
                 logger.warning("Ignoring sync request for an unknown folder")
+                return
+            }
+            guard !folder.paused else {
+                logger.info("Ignoring sync request for a paused folder")
                 return
             }
             targetFolderIDs = [normalizedFolderID]
@@ -2421,7 +2535,12 @@ final class SyncthingManager {
                 logger.info("Ignoring sync request because no folders are configured")
                 return
             }
-            targetFolderIDs = availableFolders.map(\.id)
+            let unpaused = availableFolders.filter { !$0.paused }
+            guard !unpaused.isEmpty else {
+                logger.info("Ignoring sync request because every folder is paused")
+                return
+            }
+            targetFolderIDs = unpaused.map(\.id)
         }
 
         guard !isAnySyncing else {
@@ -2433,37 +2552,118 @@ final class SyncthingManager {
 
         // Rescans block on the bridge lock — off the main actor (#184).
         let requestedIDs = Array(Set(targetFolderIDs)).sorted()
-        let trigger = await Task.detached(priority: .userInitiated) { () -> (didTriggerSync: Bool, lastTriggerError: String?) in
+        let trigger = await Task.detached(priority: .userInitiated) { () -> (didTriggerSync: Bool, refusals: [ForegroundSyncRefusal]) in
             var didTriggerSync = false
-            var lastTriggerError: String?
+            var refusals: [ForegroundSyncRefusal] = []
             for id in requestedIDs {
                 if let err = SyncBridgeService.rescanFolder(folderID: id) {
-                    lastTriggerError = err
+                    refusals.append(ForegroundSyncRefusal(folderID: id, message: err, folderErrorReason: nil))
                     logger.error("Foreground sync trigger failed")
                 } else {
                     didTriggerSync = true
                 }
             }
-            return (didTriggerSync, lastTriggerError)
+            // Only a request that every rescan failed raises anything, so
+            // only then is each refused vault's own state read.
+            if !didTriggerSync {
+                for index in refusals.indices {
+                    refusals[index].folderErrorReason = await SyncthingManager.folderErrorReason(
+                        afterRefusalOf: refusals[index].folderID
+                    )
+                }
+            }
+            return (didTriggerSync, refusals)
         }.value
-        let didTriggerSync = trigger.didTriggerSync
-        let lastTriggerError = trigger.lastTriggerError
 
-        if didTriggerSync {
+        if trigger.didTriggerSync {
             error = nil
             userError = nil
             writeWidgetSnapshotIfNeeded(statusOverride: .syncing)
             return
         }
 
-        if let lastTriggerError {
-            error = lastTriggerError
+        if let raised = Self.foregroundSyncError(refusals: trigger.refusals) {
+            error = raised
             userError = SyncUserError.from(
-                rawMessage: lastTriggerError,
+                rawMessage: raised,
                 fallbackTitle: L10n.tr("Could Not Start Sync")
             )
+        } else if !trigger.refusals.isEmpty {
+            // The request reached the engine, and every vault it asked
+            // answered for itself: its own card says what is wrong with its
+            // folder and the way on. Nothing app-wide is wrong, and an error
+            // an earlier request raised is out of date (#374).
+            error = nil
+            userError = nil
         }
         completeWidgetSyncSession(status: .error, completedAt: Date())
+    }
+
+    /// One rescan the engine refused during a foreground sync, with the
+    /// reason the folder's own status gave for it right after.
+    struct ForegroundSyncRefusal: Equatable, Sendable {
+        let folderID: String
+        let message: String
+        var folderErrorReason: String?
+    }
+
+    /// What a foreground sync whose every rescan was refused raises as the
+    /// app's error, nil when nothing (#374). A rescan the engine refused
+    /// for a vault whose status gives a reason of
+    /// `reasonsLeftToTheVaultsCard` is that vault's state, and the vault's
+    /// own card says it with the way on. Raised app-wide, the engine's "folder
+    /// path missing" read as "Configuration Error" beside that card, and it
+    /// stayed after the vault was reconnected and synced again. Any other
+    /// refusal is raised as before, the last one asked.
+    nonisolated static func foregroundSyncError(refusals: [ForegroundSyncRefusal]) -> String? {
+        refusals.last { refusal in
+            guard let reason = refusal.folderErrorReason else { return true }
+            return !reasonsLeftToTheVaultsCard.contains(reason)
+        }?.message
+    }
+
+    /// The folder errors whose vault has a card of its own under Sync Issues
+    /// that says what happened and the way on, so a foreground sync leaves a
+    /// refused rescan of that vault to the card (#374): the dead-path errors
+    /// of `pathErrorReasons`, and the engine's two refusals of a folder's
+    /// directory (#329, decision 084) — a directory that is not the one the
+    /// folder synced in, and a check that could not be made. Both go on by
+    /// themselves once the folder is right, so an error raised app-wide for
+    /// them would outlive its cause. A new reason goes into this set when its
+    /// vault's own card speaks for it; into `pathErrorReasons` only when the
+    /// vault's directory cannot be reached, because that set also gives the
+    /// "storage no longer exists" card with Reconnect, the #315 and #330
+    /// overrides and the widget's floor.
+    nonisolated static let reasonsLeftToTheVaultsCard: Set<String> = pathErrorReasons.union([
+        "folder_not_its_directory",
+        "folder_directory_unchecked",
+    ])
+
+    /// The reason a folder's status gives right after the engine refused to
+    /// rescan it; nil without one. The engine answers the request before it
+    /// records the refusal as the folder's error, so a status without an
+    /// error is read again, `attempts` times `pause` apart — about a quarter
+    /// of a second in the app. One that never shows an error, or no status at
+    /// all (no engine), gives nil, and the refusal is raised app-wide as
+    /// before #374. The reads are injectable so the loop is tested.
+    nonisolated static func folderErrorReason(
+        afterRefusalOf folderID: String,
+        attempts: Int = 25,
+        pause: Duration = .milliseconds(10),
+        readStatus: (String) -> SyncBridgeService.FolderStatusPayload? = {
+            SyncBridgeService.getFolderStatus(folderID: $0)
+        }
+    ) async -> String? {
+        for attempt in 0..<attempts {
+            guard let status = readStatus(folderID) else { return nil }
+            if status.state == "error" {
+                return status.errorReason
+            }
+            if attempt < attempts - 1 {
+                try? await Task.sleep(for: pause)
+            }
+        }
+        return nil
     }
 
     private func waitForFoldersForSyncRequest(maxWait: TimeInterval) async -> [FolderInfo] {
@@ -2625,8 +2825,7 @@ final class SyncthingManager {
         }
         return SyncUserError.fromFolderStatus(
             reason: status.errorReason,
-            message: status.errorMessage,
-            path: status.errorPath
+            message: status.errorMessage
         )
     }
 
@@ -2730,8 +2929,13 @@ final class SyncthingManager {
         }
     }
 
-    /// The folder errors that say a folder's directory cannot be reached.
-    private static let pathErrorReasons: Set<String> = [
+    /// The folder errors that say a folder's directory cannot be reached:
+    /// the set of the "storage no longer exists" card (`unreachableFolders`,
+    /// with Reconnect and Remove), of the #315 and #330 overrides and of the
+    /// widget's floor. A reason whose vault's directory is there does not
+    /// belong here; what a foreground sync leaves to a vault's own card is
+    /// `reasonsLeftToTheVaultsCard` (#374).
+    private nonisolated static let pathErrorReasons: Set<String> = [
         "folder_path_missing",
         "permission_denied",
         "folder_path_invalid",
@@ -3152,10 +3356,27 @@ final class SyncthingManager {
     /// pending shares. Compiled for tests only.
     @ObservationIgnored private var _testPendingRead: (() -> String)?
 
-    /// Reads the pending shares from `read` instead of the engine when the
-    /// manager refreshes them itself, as after a removal (#341).
+    /// Reads the offered shares from `read` instead of the engine when the
+    /// manager refreshes them itself, after an accept (#464) or a removal
+    /// (#341).
     func _testUsePendingRead(_ read: @escaping () -> String) {
         _testPendingRead = read
+    }
+
+    /// Runs in the poll right after it found the engine running and before
+    /// it reads anything, on the poll's own thread: a test stops the engine
+    /// there, as the end of a background run can (#464). Compiled for tests
+    /// only.
+    nonisolated static let _testAfterPollCheck = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// Applies `read` the way the poll does (#464); `attachment` stands for
+    /// a read that began under an earlier attachment.
+    func _testApplyPolledPendingRead(_ read: PendingFolderRead, attachment: Int? = nil) {
+        applyPendingFolderRead(read, attachment: attachment ?? engineAttachment)
+    }
+
+    func _testEngineAttachment() -> Int {
+        engineAttachment
     }
 
     func _testApplyDeviceList(_ newDevices: [DeviceInfo]) {

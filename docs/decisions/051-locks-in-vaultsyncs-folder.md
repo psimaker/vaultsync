@@ -8,4 +8,6 @@
 
 **Rejected alternatives.** Judging the engine's lock by the unit file (an installed but stopped service hid a terminal run; a loaded job without its file was read as one). A non-holding probe with fcntl `F_GETLK` (does not see flock holders). Retrying at the next poll instead of after a moment (the app would run unlocked beside a real second instance meanwhile). Renaming the folder away before taking it apart, so that nobody finds it by name meanwhile (files the person kept in it, which the removal must leave, would travel into a renamed folder; the folder is where they look for them).
 
+**Amended.** By decision 086 (#419): `engine-started.lock` is one of the own lock files. Only a holder of the engine lock (`agent.lock`) takes it, so `uninstall --remove-data` does not probe it: it removes it with VaultSync's other files while it holds the engine lock.
+
 **Links.** #176, PR #246; decisions 046, 050.

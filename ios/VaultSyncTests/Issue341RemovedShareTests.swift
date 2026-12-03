@@ -9,91 +9,107 @@ import Testing
 /// the app does with that offer is shown here: it is listed when the removal
 /// returns, and only an explicit accept takes it — the automatic pass never
 /// does, in this session or a later one (doctrine 002, decision 006). The
-/// bridge is replaced, never the engine run; the record lives in defaults of
-/// the test's own.
-@MainActor
-@Suite("A removed vault's share that is back at once waits for a tap (#341)")
-struct Issue341RemovedShareTests {
-
+/// bridge's removal and its list are replaced; the record lives in defaults
+/// of the test's own. An engine runs all the same: since #464 the manager
+/// takes a read of the offered shares as the list only when one running
+/// engine answered it, so these tests start one and add nothing to it.
+extension EngineBridgeSuites {
     @MainActor
-    private final class Rig {
-        let suiteName = "issue341-\(UUID().uuidString)"
-        let defaults: UserDefaults
-        let folderID = "issue341-\(UUID().uuidString)"
-        let manager = SyncthingManager()
-        /// What the engine lists as pending; empty until the removal lands.
-        var pendingJSON = "[]"
+    @Suite("A removed vault's share that is back at once waits for a tap (#341)")
+    struct Issue341RemovedShareTests {
 
-        init() {
-            defaults = UserDefaults(suiteName: suiteName)!
-            manager._testUseRemoval(bridge: { [unowned self] _ in
-                // The removal lands, and inside its commit the engine makes
-                // the share pending again from the peer's announcement.
-                self.pendingJSON = self.offerJSON
-                return nil
-            }, defaults: defaults)
-            manager._testUsePendingRead { [unowned self] in self.pendingJSON }
+        @MainActor
+        private final class Rig {
+            let suiteName = "issue341-\(UUID().uuidString)"
+            let defaults: UserDefaults
+            let folderID = "issue341-\(UUID().uuidString)"
+            let manager = SyncthingManager()
+            /// What the engine lists as pending; empty until the removal lands.
+            var pendingJSON = "[]"
+
+            init() {
+                defaults = UserDefaults(suiteName: suiteName)!
+                manager._testUseRemoval(bridge: { [unowned self] _ in
+                    // The removal lands, and inside its commit the engine makes
+                    // the share pending again from the peer's announcement.
+                    self.pendingJSON = self.offerJSON
+                    return nil
+                }, defaults: defaults)
+                manager._testUsePendingRead { [unowned self] in self.pendingJSON }
+            }
+
+            var offerJSON: String {
+                "[{\"id\":\"\(folderID)\",\"label\":\"Vault\",\"offeredBy\":[{\"deviceID\":\"PEER\",\"name\":\"Hub\",\"time\":\"2026-11-27T12:00:00Z\"}]}]"
+            }
+
+            /// The shares the automatic pass accepts while `manager` holds them.
+            func automaticallyAccepted(by manager: SyncthingManager) -> [String] {
+                var accepted: [String] = []
+                let coordinator = ShareAcceptCoordinator(environment: ShareAcceptCoordinator.Environment(
+                    settled: { true },
+                    vaultAccessible: { true },
+                    pendingFolders: { manager.pendingFolders },
+                    autoAcceptEligible: { manager.autoAcceptEligiblePendingFolders },
+                    accept: { folder, _ in
+                        accepted.append(folder.id)
+                        return .accepted
+                    },
+                    acceptIntoTarget: { _, _ in nil },
+                    unignorePendingFolder: { _ in },
+                    ignorePendingFolder: { _ in }
+                ))
+                coordinator.runAutomaticPass()
+                return accepted
+            }
+
+            func tearDown() {
+                FolderPathReconciler.removeRel(forFolder: folderID)
+                ManualShareTargetStore.forgetConsent(forFolder: folderID)
+                defaults.removePersistentDomain(forName: suiteName)
+            }
         }
 
-        var offerJSON: String {
-            "[{\"id\":\"\(folderID)\",\"label\":\"Vault\",\"offeredBy\":[{\"deviceID\":\"PEER\",\"name\":\"Hub\",\"time\":\"2026-11-27T12:00:00Z\"}]}]"
+        /// A running engine, so that a read of the offered shares counts as
+        /// the list (#464). Nothing is configured in it.
+        private static func startEngine() {
+            TestSupport.resetSyncthingState()
+            BackgroundSyncService.lifecycleLock.withLock { $0.releaseForeground() }
+            #expect(SyncBridgeService.startSyncthing(configDir: TestSupport.syncthingConfigPath()) == nil)
         }
 
-        /// The shares the automatic pass accepts while `manager` holds them.
-        func automaticallyAccepted(by manager: SyncthingManager) -> [String] {
-            var accepted: [String] = []
-            let coordinator = ShareAcceptCoordinator(environment: ShareAcceptCoordinator.Environment(
-                settled: { true },
-                vaultAccessible: { true },
-                pendingFolders: { manager.pendingFolders },
-                autoAcceptEligible: { manager.autoAcceptEligiblePendingFolders },
-                accept: { folder, _ in
-                    accepted.append(folder.id)
-                    return .accepted
-                },
-                acceptIntoTarget: { _, _ in nil },
-                unignorePendingFolder: { _ in },
-                ignorePendingFolder: { _ in }
-            ))
-            coordinator.runAutomaticPass()
-            return accepted
+        @Test("The offer is listed when the removal returns, and the automatic pass leaves it")
+        func listedAtOnceAndLeftAlone() {
+            Self.startEngine()
+            defer { TestSupport.resetSyncthingState() }
+            let rig = Rig()
+            defer { rig.tearDown() }
+
+            #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
+            // Listed without waiting for a poll: the manager read the pending
+            // shares again once the removal had returned.
+            #expect(rig.manager.pendingFolders.map(\.id) == [rig.folderID])
+            #expect(rig.manager.actionablePendingFolders.map(\.id) == [rig.folderID])
+            #expect(rig.manager.autoAcceptEligiblePendingFolders.isEmpty)
+            #expect(rig.automaticallyAccepted(by: rig.manager).isEmpty)
         }
 
-        func tearDown() {
-            FolderPathReconciler.removeRel(forFolder: folderID)
-            ManualShareTargetStore.forgetConsent(forFolder: folderID)
-            defaults.removePersistentDomain(forName: suiteName)
+        @Test("A later start finds the offer waiting for a tap too")
+        func laterStartLeavesItAlone() {
+            Self.startEngine()
+            defer { TestSupport.resetSyncthingState() }
+            let rig = Rig()
+            defer { rig.tearDown() }
+
+            #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
+            // The app is ended and opened again: the record is read from the
+            // defaults, and the engine lists the offer as before.
+            let later = SyncthingManager()
+            later._testUseRemoval(bridge: { _ in nil }, defaults: rig.defaults)
+            later._testSetPendingFolders(rig.manager.pendingFolders)
+            #expect(later.pendingFolders.map(\.id) == [rig.folderID])
+            #expect(later.userRemovedFolderIDs.contains(rig.folderID))
+            #expect(later.autoAcceptEligiblePendingFolders.isEmpty)
+            #expect(rig.automaticallyAccepted(by: later).isEmpty)
         }
-    }
-
-    @Test("The offer is listed when the removal returns, and the automatic pass leaves it")
-    func listedAtOnceAndLeftAlone() {
-        let rig = Rig()
-        defer { rig.tearDown() }
-
-        #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
-        // Listed without waiting for a poll: the manager read the pending
-        // shares again once the removal had returned.
-        #expect(rig.manager.pendingFolders.map(\.id) == [rig.folderID])
-        #expect(rig.manager.actionablePendingFolders.map(\.id) == [rig.folderID])
-        #expect(rig.manager.autoAcceptEligiblePendingFolders.isEmpty)
-        #expect(rig.automaticallyAccepted(by: rig.manager).isEmpty)
-    }
-
-    @Test("A later start finds the offer waiting for a tap too")
-    func laterStartLeavesItAlone() {
-        let rig = Rig()
-        defer { rig.tearDown() }
-
-        #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
-        // The app is ended and opened again: the record is read from the
-        // defaults, and the engine lists the offer as before.
-        let later = SyncthingManager()
-        later._testUseRemoval(bridge: { _ in nil }, defaults: rig.defaults)
-        later._testSetPendingFolders(rig.manager.pendingFolders)
-        #expect(later.pendingFolders.map(\.id) == [rig.folderID])
-        #expect(later.userRemovedFolderIDs.contains(rig.folderID))
-        #expect(later.autoAcceptEligiblePendingFolders.isEmpty)
-        #expect(rig.automaticallyAccepted(by: later).isEmpty)
     }
 }

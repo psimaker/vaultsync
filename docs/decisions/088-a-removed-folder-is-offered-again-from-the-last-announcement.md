@@ -54,7 +54,7 @@
 **Not covered.**
 - **A device that is not connected at the removal** offers the folder when it next connects, as before. If the vault was accepted again before then, it is shared only with the devices that were connected. The later offer then fails in the automatic pass with "folder already exists". That chain predates this change.
 - **A label the device changed without sending a cluster configuration** comes back with the label of the last one, as the engine's own pending entry already does.
-- **A removal still waiting for the five-second save** is lost if the app ends within those seconds (075, #151). Once the texts no longer ask anyone to close the app, only iOS ends it there.
+- **A removal and the file the next start reads** are decision 096's. Since #492 a removal is in `config.xml` when `RemoveFolder` answers, and one answered "not confirmed" once the engine takes it; what 096 leaves open (a kill between the model's removal and the write, a disk that cannot be written) stays open here.
 - **The engine's test hooks.** Two hooks, nil in the app, let a test put a newer announcement into the gap between the replay's read and its write (`TestHookReplayRead`, `TestHookAnnouncementsLocking`). They carry no behaviour of their own.
 
-**Links.** #341, #316, #339, #340, #343, #185, #151; decisions 002, 006, 007, 008, 042, 075; `go/patches/syncthing/009-…`, `TestIssue341_…` in `go/bridge`, `Issue341RemovedShareTests`.
+**Links.** #341, #316, #339, #340, #343, #185, #151; decisions 002, 006, 007, 008, 042, 075, 096; `go/patches/syncthing/009-…`, `TestIssue341_…` in `go/bridge`, `Issue341RemovedShareTests`.
