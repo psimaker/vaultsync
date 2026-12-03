@@ -3,6 +3,10 @@ package bridge
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/url"
 	"os"
@@ -857,6 +861,12 @@ func TestIssue341_AnAnnouncementInTheReplaysGapIsTheOneThatCounts(t *testing.T) 
 			return
 		}
 		folderCfg["devices"] = []map[string]any{{"deviceID": r.peer.id}}
+		// Only the cluster config this change sends counts: a signal left
+		// from an earlier one would let the replay write before the new one
+		// has reached the lock, and a build without the lock would pass.
+		for len(atLock) > 0 {
+			<-atLock
+		}
 		if unshareErr = r.peer.do(http.MethodPut, "/rest/config/folders/"+removedID, folderCfg, nil); unshareErr != nil {
 			return
 		}
@@ -928,6 +938,67 @@ func TestIssue341_TheRemovedFoldersDatabaseIsNotMadeAgain(t *testing.T) {
 	if !slices.Contains(folders, issue341ID("kept")) {
 		t.Fatalf("the database lists %v, without the kept vault: the check reads the wrong thing", folders)
 	}
+}
+
+// The removal stops the folder's index handler and forgets its start info
+// and its state in one hold of the registry's lock (patch 009, decision 088
+// point 2): a cluster config handled between the stop and the removal of the
+// state would find the state and start a handler that nothing stops. No test
+// can put a cluster config into that instant without a hook inside the hold,
+// so this reads the engine the bridge is built from, and fails when a bump
+// splits the hold or the model's removal no longer calls it.
+func TestIssue341_TheRemovalForgetsTheFoldersStateInOneHold(t *testing.T) {
+	dir := filepath.Join("..", "_syncthing_patched", "lib", "model")
+	forget := issue341FuncStatements(t, filepath.Join(dir, "indexhandler.go"), "indexHandlerRegistry", "forgetFolder")
+	want := []string{
+		"r.mut.Lock()",
+		"defer r.mut.Unlock()",
+		"r.indexHandlers.RemoveAndWait(folder, 0)",
+		"delete(r.startInfos, folder)",
+		"delete(r.folderStates, folder)",
+	}
+	if !slices.Equal(forget, want) {
+		t.Fatalf("forgetFolder is no longer one hold of the registry's lock around the handler's stop and both deletes:\n  got:  %q\n  want: %q", forget, want)
+	}
+	removal := strings.Join(issue341FuncStatements(t, filepath.Join(dir, "model.go"), "model", "removeFolder"), "\n")
+	if !strings.Contains(removal, "r.forgetFolder(cfg.ID)") || strings.Contains(removal, "r.Remove(cfg.ID)") {
+		t.Fatalf("the model's removal no longer forgets the folder in every registry with forgetFolder:\n%s", removal)
+	}
+}
+
+// issue341FuncStatements returns the statements of the method name of type
+// recv in file, each as gofmt prints it, without comments.
+func issue341FuncStatements(t *testing.T, file, recv, name string) []string {
+	t.Helper()
+	fset := token.NewFileSet()
+	parsed, err := parser.ParseFile(fset, file, nil, 0)
+	if err != nil {
+		t.Fatalf("parse %s: %v", file, err)
+	}
+	for _, decl := range parsed.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != name || fn.Recv == nil || len(fn.Recv.List) != 1 || fn.Body == nil {
+			continue
+		}
+		star, ok := fn.Recv.List[0].Type.(*ast.StarExpr)
+		if !ok {
+			continue
+		}
+		if ident, ok := star.X.(*ast.Ident); !ok || ident.Name != recv {
+			continue
+		}
+		var statements []string
+		for _, stmt := range fn.Body.List {
+			var b strings.Builder
+			if err := format.Node(&b, fset, stmt); err != nil {
+				t.Fatal(err)
+			}
+			statements = append(statements, b.String())
+		}
+		return statements
+	}
+	t.Fatalf("%s has no method %s on *%s: the engine changed, read it again", file, name, recv)
+	return nil
 }
 
 // commitRemovingTheVault removes the vault and applies change in the same

@@ -118,12 +118,17 @@ Two safety nets compensate:
   Nothing is closed and nothing is written to the configuration. One lock
   per connection covers the cluster config handler from its listing of the
   device's pending entries to their expiry and the replay from its read to
-  its write, so a newer announcement in between always wins. Carry all of it
-  across a bump: `TestIssue341_ARemovedVaultsShareIsOfferedAgain` fails
+  its write, so a newer announcement on that connection in between always
+  wins; the lock is taken before every other one its holder takes. Carry all
+  of it across a bump: `TestIssue341_ARemovedVaultsShareIsOfferedAgain` fails
   without the replay, `TestIssue341_TheRemovedFoldersDatabaseIsNotMadeAgain`
-  without the removal forgetting the folder's state, and
+  without the removal forgetting the folder's state,
+  `TestIssue341_TheRemovalForgetsTheFoldersStateInOneHold` (it reads the
+  generated engine) when that is split from the handler's stop, and
   `TestIssue341_AnAnnouncementInTheReplaysGapIsTheOneThatCounts` without the
-  lock. Worth reporting upstream.
+  lock. A bump also re-reads `CommitConfiguration`'s skip of a folder paused
+  before and after a change, which decision 088 names under *Not covered*.
+  Worth reporting upstream.
 - `syncthing/010-natpmp-result-after-cancel.patch` — the NAT-PMP device runs
   its blocking requests (`AddPortMapping`, `GetExternalIPv4Address`) through
   `svcutil.CallWithContext` too, and upstream read the request's result after
