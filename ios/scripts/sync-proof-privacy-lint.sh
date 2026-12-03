@@ -16,8 +16,11 @@
 #      every value interpolated into a call of theirs is checked the same way.
 #   4. The bridge silences embedded Syncthing's own logging.
 #   5. The helper's logs (notify/*.go) carry no identifier, path, marker or
-#      raw error field.
-#   6. The helper's dependency errors keep no raw endpoint or response body.
+#      raw error field. Each `slog` call is read to its closing parenthesis.
+#   6. The helper's dependency errors keep no raw endpoint or response body:
+#      no `io.ReadAll` call of a response body and no `HTTPStatusError`
+#      literal or type with a URL or body field, each read to its closing
+#      bracket.
 #   7. PRIVACY.md carries no stale diagnostics release-status wording (#149).
 #
 # Every rule runs, so one finding does not hide the next. A tool or file the
@@ -159,6 +162,79 @@ text_hits() {
       my $line = 1 + (substr($_, 0, $-[0]) =~ tr/\n//);
       my ($first) = $& =~ /^([^\n]*)/;
       print "$ARGV:$line:$first\n";
+      $found = 1;
+    }
+    END { exit($found ? 0 : 1) }
+  ' -- "$@" || status=$?
+  case "$status" in
+    0 | 1) return "$status" ;;
+    *) cannot_run "perl exited $status on $*" ;;
+  esac
+}
+
+# go_call_hits START INSIDE FILE…: for each match of the Perl regex START,
+# which ends at an opening bracket, reads Go source to the bracket that
+# closes it and prints file:line:text of the match's line when the Perl
+# regex INSIDE matches that span. Strings, runes and comments count for no
+# bracket, and comments for no match. Returns 0 on a hit, 1 on none.
+go_call_hits() {
+  local start=$1 inside=$2 status=0
+  shift 2
+  LINT_START=$start LINT_INSIDE=$inside perl -0777 -ne '
+    BEGIN { $start = qr/$ENV{LINT_START}/; $inside = qr/$ENV{LINT_INSIDE}/; $found = 0 }
+    my $src = $_;
+    my $n = length $src;
+    # The index after the string or rune literal that opens at $i.
+    my $literal_end = sub {
+      my ($i) = @_;
+      my $quote = substr($src, $i, 1);
+      if ($quote eq "`") {
+        my $j = index($src, "`", $i + 1);
+        return $j < 0 ? $n : $j + 1;
+      }
+      for ($i++; $i < $n; $i++) {
+        my $c = substr($src, $i, 1);
+        if ($c eq "\\") { $i++; next }
+        return $i + 1 if $c eq $quote || $c eq "\n";
+      }
+      return $n;
+    };
+    # The source with every comment blanked, line breaks kept.
+    my $code = "";
+    for (my $i = 0; $i < $n;) {
+      my $c = substr($src, $i, 1);
+      my $two = substr($src, $i, 2);
+      if ($two eq "//" || $two eq "/*") {
+        my $j = $two eq "//" ? index($src, "\n", $i) : index($src, "*/", $i + 2);
+        $j = $j < 0 ? $n : ($two eq "//" ? $j : $j + 2);
+        (my $blank = substr($src, $i, $j - $i)) =~ s/[^\n]/ /g;
+        $code .= $blank;
+        $i = $j;
+      } elsif ($c eq "\"" || $c eq "\x27" || $c eq "`") {
+        my $j = $literal_end->($i);
+        $code .= substr($src, $i, $j - $i);
+        $i = $j;
+      } else {
+        $code .= $c;
+        $i++;
+      }
+    }
+    while ($code =~ /$start/g) {
+      my ($at, $i, $depth) = ($-[0], pos($code) - 1, 0);
+      my $close = $n;
+      while ($i < $n) {
+        my $c = substr($code, $i, 1);
+        if ($c eq "\"" || $c eq "\x27" || $c eq "`") { $i = $literal_end->($i); next }
+        if ($c =~ /[(\[{]/) { $depth++ }
+        elsif ($c =~ /[)\]}]/) { $depth--; if ($depth == 0) { $close = $i; last } }
+        $i++;
+      }
+      my $open = pos($code) - 1;
+      next unless substr($code, $open, $close - $open + 1) =~ $inside;
+      my $line = 1 + (substr($src, 0, $at) =~ tr/\n//);
+      my $line_start = rindex($src, "\n", $at) + 1;
+      my ($text) = substr($src, $line_start) =~ /^([^\n]*)/;
+      print "$ARGV:$line:$text\n";
       $found = 1;
     }
     END { exit($found ? 0 : 1) }
@@ -381,14 +457,18 @@ if ! grep_hits 'log\.SetOutput\(io\.Discard' "$BRIDGE_ENGINE" >/dev/null; then
 fi
 
 # --- 5. The helper's logs carry no identifier field --------------------------
-if text_hits 'slog\.(?:Debug|Info|Warn|Error)\([^\n]*(?:\n[^\n]*){0,12}"(?:device_id|device|folder|marker|syncthing_url|relay_url|source|error|warning)"[[:space:]]*,' \
+if go_call_hits 'slog\.(?:Debug|Info|Warn|Error)\(' \
+  '"(?:device_id|device|folder|marker|syncthing_url|relay_url|source|error|warning)"\s*,' \
   "${NOTIFY_SOURCES[@]}"; then
   fail "Notify logs contain a forbidden identifier, path, marker, or raw error field."
 fi
 
 # --- 6. The helper's dependency errors keep no raw endpoint or body ----------
-if grep_hits 'io\.ReadAll\(.*resp\.Body|readBodySnippet|HTTPStatusError.*(URL|Body)' \
-  "${NOTIFY_SOURCES[@]}"; then
+raw_dependency=0
+go_call_hits 'io\.ReadAll\(' 'resp\.Body' "${NOTIFY_SOURCES[@]}" && raw_dependency=1
+go_call_hits '\bHTTPStatusError(?:\s+struct)?\s*\{' 'URL|Body' "${NOTIFY_SOURCES[@]}" && raw_dependency=1
+grep_hits 'readBodySnippet' "${NOTIFY_SOURCES[@]}" && raw_dependency=1
+if [ "$raw_dependency" = 1 ]; then
   fail "Notify dependency errors can retain a raw endpoint or response body."
 fi
 
