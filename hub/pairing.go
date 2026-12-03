@@ -316,7 +316,7 @@ func (s *pairingServer) provision(ctx context.Context, sess *pairingSession, p p
 		if !p.Create {
 			return nil, fmt.Sprintf("no vault named %q on this hub", p.Vault)
 		}
-		if _, err := slugify(p.Vault); err != nil {
+		if err := checkVaultName(p.Vault); err != nil {
 			return nil, "could not create the vault: " + err.Error()
 		}
 	} else {

@@ -272,7 +272,7 @@ jobs:
       # this agent with a Hub on the pin (#267).
       - name: Prove install, pairing and sync through two loopback instances
         working-directory: desktop
-        run: go test . -run '^TestIssue175_(E2E|RealArchive)|^TestIssue267_E2E|^TestIssue413_E2E' -count=1 -v -timeout 10m
+        run: go test . -run '^TestIssue175_(E2E|RealArchive)|^TestIssue267_E2E|^TestIssue413_E2E|^TestIssue419_E2E' -count=1 -v -timeout 10m
 
   m4-docker-confinement:
     name: M4 Docker Confinement
@@ -429,6 +429,20 @@ jobs:
         # Fails if views reintroduce raw status colors instead of Theme.swift
         # tokens — keeps the redesign's single source of truth from eroding.
         run: ios/scripts/design-token-lint.sh
+
+  privacy-lint:
+    name: Privacy Lint
+    runs-on: ubuntu-latest # bash, grep and perl; no Xcode needed
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check logs and diagnostics for user data
+        # The app's log lines mark every value private unless it is reviewed
+        # in the script, relay bodies never become text, the helper logs no
+        # identifier (#482). Not a required check, and never in Build &
+        # Test's needs (#218).
+        run: ios/scripts/sync-proof-privacy-lint.sh
 
   strings-parity:
     name: Strings Key Parity
