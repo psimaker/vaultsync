@@ -165,6 +165,21 @@ final class SetupChecklistViewModel {
             )
         }
 
+        // While the offers cannot be read, whether a share is offered is not
+        // known, and nothing is accepted from the rows the last read left
+        // (#464): the advice to accept one, to restore one set aside so it
+        // is accepted, or that none is offered would each be wrong.
+        if syncthingManager.pendingFoldersUnreadable {
+            return ChecklistItem(
+                requirement: .firstShareDetectedOrAccepted,
+                title: L10n.tr("Vault syncing"),
+                description: SyncthingManager.pendingFoldersUnreadableNote,
+                remediation: "",
+                isOptional: false,
+                isComplete: false
+            )
+        }
+
         if !syncthingManager.actionablePendingFolders.isEmpty {
             return ChecklistItem(
                 requirement: .firstShareDetectedOrAccepted,
