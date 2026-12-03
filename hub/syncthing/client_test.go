@@ -58,3 +58,22 @@ func TestClientSendsTheKeyAndNeverFollowsRedirects(t *testing.T) {
 		t.Fatalf("expected a 403 APIError, got %v", err)
 	}
 }
+
+// #224: a removal is one DELETE of the device, its ID escaped as a path
+// segment, and nothing else is sent.
+func TestIssue224_RemoveDeviceIsOneDeleteOfTheDevice(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.EscapedPath())
+		if r.ContentLength > 0 {
+			t.Errorf("the DELETE carried a body of %d bytes", r.ContentLength)
+		}
+	}))
+	defer srv.Close()
+	if err := NewClient(srv.URL, "k").RemoveDevice(context.Background(), "AAAAAAA-BBBBBBB/x"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "DELETE /rest/config/devices/AAAAAAA-BBBBBBB%2Fx" {
+		t.Fatalf("requests: %q", got)
+	}
+}

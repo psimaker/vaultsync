@@ -42,6 +42,9 @@ type fakeSyncthing struct {
 	lastSeen       map[string]time.Time // device → /rest/stats/device lastSeen; absent: not listed
 	statsFail      bool                 // /rest/stats/device answers 500
 	statsDelay     time.Duration        // /rest/stats/device answers this late (or when the request ends)
+	deviceDeletes  []string             // IDs of every DELETE /rest/config/devices/ID
+	failDeviceDel  bool                 // DELETE /rest/config/devices/ID answers 500 and changes nothing
+	folderWrites   int                  // POST, PUT and PATCH of folders
 }
 
 const (
@@ -158,9 +161,39 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		http.NotFound(w, r)
+	case strings.HasPrefix(path, "/rest/config/devices/") && r.Method == http.MethodDelete:
+		id := strings.TrimPrefix(path, "/rest/config/devices/")
+		f.deviceDeletes = append(f.deviceDeletes, id)
+		if f.failDeviceDel {
+			http.Error(w, "config locked", http.StatusInternalServerError)
+			return
+		}
+		// Like Syncthing: an unknown ID changes nothing and answers 200, the
+		// instance's own device comes back (ensureMyDevice), and only
+		// configured devices stay on a folder (ensureExistingDevices).
+		if id == f.myID {
+			return
+		}
+		var devices []deviceConfig
+		for _, d := range f.devices {
+			if d.DeviceID != id {
+				devices = append(devices, d)
+			}
+		}
+		f.devices = devices
+		for i := range f.folders {
+			var kept []folderDevice
+			for _, fd := range f.folders[i].Devices {
+				if fd.DeviceID != id {
+					kept = append(kept, fd)
+				}
+			}
+			f.folders[i].Devices = kept
+		}
 	case path == "/rest/config/folders" && r.Method == http.MethodGet:
 		write(f.folders)
 	case path == "/rest/config/folders" && r.Method == http.MethodPost:
+		f.folderWrites++
 		var fc folderConfig
 		if !decode(&fc) {
 			return
@@ -182,6 +215,7 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		http.NotFound(w, r)
 	case strings.HasPrefix(path, "/rest/config/folders/") && r.Method == http.MethodPut:
+		f.folderWrites++
 		id := strings.TrimPrefix(path, "/rest/config/folders/")
 		var fc folderConfig
 		if !decode(&fc) {
@@ -202,6 +236,7 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 		// PATCH (FolderConfiguration.UnmarshalJSON → structutil.SetDefaults),
 		// so maxConflicts silently becomes 10 again. Emulate that so a test
 		// catches any future use of PATCH on folders.
+		f.folderWrites++
 		id := strings.TrimPrefix(path, "/rest/config/folders/")
 		for i := range f.folders {
 			if f.folders[i].ID == id {

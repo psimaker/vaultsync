@@ -308,6 +308,51 @@ func (st *hubState) recordDevice(d pairedDevice) {
 	st.Devices = append(st.Devices, d)
 }
 
+// forgetDevice drops the records of deviceID and returns the first one, or
+// nil when there was none.
+func (st *hubState) forgetDevice(deviceID string) *pairedDevice {
+	var dropped *pairedDevice
+	kept := st.Devices[:0]
+	for _, d := range st.Devices {
+		if d.DeviceID == deviceID {
+			if dropped == nil {
+				dropped = &d
+			}
+			continue
+		}
+		kept = append(kept, d)
+	}
+	st.Devices = kept
+	return dropped
+}
+
+// forgetDevice drops the record of a device the Hub no longer has (decision
+// 094) and returns it, or nil when the file holds none — then the file is
+// not written at all. The format and its version stay as they are. Like
+// every read-modify-write of the file, it holds the lock all writers share
+// from its read to its rename (decision 097).
+func (s *stateStore) forgetDevice(deviceID string) (*pairedDevice, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := lockStateFile(s.path)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	st, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	dropped := st.forgetDevice(deviceID)
+	if dropped == nil {
+		return nil, nil
+	}
+	if err := s.save(st); err != nil {
+		return nil, err
+	}
+	return dropped, nil
+}
+
 func mergeStrings(a, b []string) []string {
 	seen := map[string]bool{}
 	var out []string
