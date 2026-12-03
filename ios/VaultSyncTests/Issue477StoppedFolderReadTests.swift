@@ -257,6 +257,95 @@ extension EngineBridgeSuites {
             #expect(manager.conflictFiles[folderID]?.count == 1)
             #expect(UserDefaults.standard.integer(forKey: Self.baselineKey) == 1)
         }
+
+        /// Starts `manager` with one vault in `vault` holding a note and one
+        /// conflict copy, and waits until a poll has read the vault's state
+        /// and its conflict.
+        private func startWithAVaultAndAConflict(
+            _ manager: SyncthingManager,
+            folderID: String,
+            vault: URL
+        ) async throws {
+            await manager.start()
+            try #require(manager.isRunning)
+            #expect(manager.addFolder(id: folderID, label: "Vault", path: vault.path) == nil)
+            try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: vault))
+            try Data("note".utf8).write(to: vault.appendingPathComponent("Note.md"))
+            try Data("other".utf8).write(to: vault.appendingPathComponent("Note.sync-conflict-20261127-120000-ABCDEFG.md"))
+            try #require(await waitUntil {
+                manager.folderStatuses[folderID] != nil && manager.conflictFiles[folderID]?.count == 1
+            })
+        }
+
+        @Test("A sync request over an engine that stopped before the poll noticed ends quietly: no rescan, no error, no widget write")
+        func syncRequestOverAnEngineThatStoppedUnnoticed() async throws {
+            TestSupport.resetSyncthingState()
+            let folderID = "issue477-request-\(UUID().uuidString)"
+            let sandbox = FileManager.default.temporaryDirectory
+                .appendingPathComponent("issue477-request-\(UUID().uuidString)", isDirectory: true)
+            let vault = sandbox.appendingPathComponent("Vault", isDirectory: true)
+            let savedBaseline = UserDefaults.standard.object(forKey: Self.baselineKey)
+            let manager = SyncthingManager(
+                syncHistoryStore: SyncHistoryStore(defaults: TestSupport.makeIsolatedDefaults(label: "issue477-request"))
+            )
+            let release = DispatchSemaphore(value: 0)
+            defer {
+                SyncthingManager._testAfterPollCheck.withLock { $0 = nil }
+                release.signal()
+                manager.stop()
+                UserDefaults.standard.set(savedBaseline, forKey: Self.baselineKey)
+                TestSupport.resetSyncthingState()
+                try? FileManager.default.removeItem(at: sandbox)
+            }
+
+            try await startWithAVaultAndAConflict(manager, folderID: folderID, vault: vault)
+            try #require(await waitUntil {
+                manager.folderStatuses[folderID]?.state == "idle" && manager._testLastWrittenWidgetSnapshot() != nil
+            })
+
+            // The next poll waits after its check, so nothing notices the
+            // stop below: the manager stays attached and keeps its vaults,
+            // as in the moment between an engine's exit and the poll that
+            // finds it gone.
+            let armed = OSAllocatedUnfairLock(initialState: true)
+            let reached = OSAllocatedUnfairLock(initialState: false)
+            SyncthingManager._testAfterPollCheck.withLock {
+                $0 = {
+                    let first = armed.withLock { isArmed in
+                        defer { isArmed = false }
+                        return isArmed
+                    }
+                    guard first else { return }
+                    reached.withLock { $0 = true }
+                    _ = release.wait(timeout: .now() + 30)
+                }
+            }
+            try #require(await waitUntil { reached.withLock { $0 } })
+            _ = SyncBridgeService.stopSyncthing()
+            try #require(!SyncBridgeService.isRunning())
+            try #require(manager.isRunning && manager.folders.contains { $0.id == folderID })
+            let widgetBefore = manager._testLastWrittenWidgetSnapshot()
+
+            // A request for every vault, and one that names the vault: as when
+            // the list was emptied by the stopped engine's answer, both end
+            // before any rescan.
+            await manager.performForegroundSync()
+            await manager.performForegroundSync(folderID: folderID)
+
+            #expect(manager.error == nil, "the request raised \(manager.error ?? "")")
+            #expect(manager.userError == nil)
+            #expect(manager._testLastWrittenWidgetSnapshot() == widgetBefore, "the request wrote the widget")
+
+            // Released, the poll goes on and finds the engine gone; the
+            // restart reads the vault again.
+            release.signal()
+            SyncthingManager._testAfterPollCheck.withLock { $0 = nil }
+            try #require(await waitUntil(seconds: 30) {
+                manager._testEngineDeathAutoRestartConsumed()
+                    && manager.isRunning
+                    && manager.folders.contains { $0.id == folderID }
+            })
+        }
     }
 }
 
