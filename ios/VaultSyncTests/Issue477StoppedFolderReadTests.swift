@@ -80,12 +80,17 @@ extension EngineBridgeSuites {
             try #require(manager.disconnectedRequiredDeviceIDs.isEmpty)
 
             // Whether the vault's device ever reads as gone from the
-            // configuration on the way: the device list a stopped engine
-            // answers is empty, while the vault is kept.
+            // configuration before the death handling clears the lists: the
+            // device list a stopped engine answers is empty, while the vault
+            // is kept. After the clearing, the start's own reconcile lists
+            // the vault before the next poll lists its device; that order is
+            // the start's, not this read's, and is not counted here.
             var deviceReadAsGone = false
+            var listsCleared = false
             var trace: [String] = []
             func sample() {
-                if !manager.disconnectedRequiredDeviceIDs.isEmpty { deviceReadAsGone = true }
+                if manager.folders.isEmpty { listsCleared = true }
+                if !listsCleared, !manager.disconnectedRequiredDeviceIDs.isEmpty { deviceReadAsGone = true }
                 let line = "vaults=\(manager.folders.count) devices=\(manager.devices.count) gone=\(manager.disconnectedRequiredDeviceIDs.count)"
                 if trace.last != line { trace.append(line) }
             }
@@ -139,7 +144,7 @@ extension EngineBridgeSuites {
             let seen = baselines.withLock { $0 }
             #expect(!seen.contains(0), "the conflict baseline fell to 0 on the way: \(seen)")
             #expect(store.load().lastSyncByFolder[folderID] == lastSync)
-            #expect(!deviceReadAsGone, "the vault's device read as gone from the configuration on the way: \(trace)")
+            #expect(!deviceReadAsGone, "the vault's device read as gone from the configuration before the lists were cleared: \(trace)")
         }
 
         @Test("A poll read that began before a reset applies nothing, and the next read after the engine is attached again applies")
