@@ -208,7 +208,7 @@ func FuzzIssue320_CutFolderName(f *testing.F) {
 		strings.Repeat("n", 130) + scotland, strings.Repeat("n", 115) + scotland + "x", strings.Repeat(r(0x200d), 48) + "x",
 		strings.Repeat(scotland, 6), strings.Repeat("😀", 40) + r(0x202e), "a\xffb",
 		strings.Repeat("n", 142) + "e" + r(0x301), strings.Repeat("n", 140) + "e" + r(0x301) + r(0x302),
-		strings.Repeat("e"+r(0x301), 80),
+		strings.Repeat("e"+r(0x301), 80), strings.Repeat(r(0x301), 72),
 	} {
 		f.Add(s)
 	}
@@ -235,7 +235,8 @@ func FuzzIssue320_CutFolderName(f *testing.F) {
 				t.Fatalf("CutFolderName(%+q) = %+q ends in what draws nothing", c, got)
 			}
 		}
-		if len(c) > MaxFolderNameBytes {
+		// An empty result is the ID's turn, whatever came first.
+		if len(c) > MaxFolderNameBytes && got != "" {
 			if next, _ := utf8.DecodeRuneInString(c[len(got):]); unicode.Is(unicode.M, next) {
 				t.Fatalf("CutFolderName(%+q) = %+q ends right before a mark, %+q", c, got, next)
 			}
