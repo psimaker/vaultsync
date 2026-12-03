@@ -10,7 +10,7 @@ import Testing
 /// `folder_directory_unchecked`. Until the app knew both, the vault showed
 /// "Folder Sync Error" with the engine's English text, and a failed rescan
 /// or filter write "VaultSync reported an unexpected error."
-@Suite("A vault with a copy in its own place says so, and a check that could not be made says that (#329)")
+@Suite("Another folder in a vault's place says so, and a check that could not be made says that (#329)")
 struct Issue329CopyInItsOwnPlaceTests {
 
     static let titleKey = "A Different Folder Is in the Vault's Place"
@@ -78,7 +78,7 @@ struct Issue329CopyInItsOwnPlaceTests {
         #expect(SyncUserError.troubleshootingURL(for: found)?.fragment == "the-folder-found-is-a-copy")
     }
 
-    @Test("A check that could not be made gets a card of its own, never the copy's, whatever the read said", arguments: uncheckedVariants)
+    @Test("A check that could not be made gets a card of its own, never the other folder's, whatever the read said", arguments: uncheckedVariants)
     func uncheckedIsACardOfItsOwn(message: String) {
         let card = SyncUserError.fromFolderStatus(reason: "folder_directory_unchecked", message: message)
         #expect(card.category == .folderUnchecked)
@@ -292,7 +292,7 @@ struct Issue329CopyInItsOwnPlaceTests {
         Language(code: "zh-Hans", copy: "副本", selected: "你选择"),
     ]
 
-    @Test("Every language has the texts; none names a path or the marker; the check's never says copy; the copy's names Choose Vault… and no selection")
+    @Test("Every language has the texts; none names a path or the marker; the check's and the title never say copy; the other folder's names Choose Vault… and no selection")
     func textsInEveryLanguage() throws {
         let keys = [Self.titleKey, Self.copyKey, Self.uncheckedTitleKey, Self.uncheckedKey, Self.uncheckedRemediationKey]
         for language in Self.languages {
@@ -427,7 +427,7 @@ extension EngineBridgeSuites {
         }
 
         @MainActor
-        @Test("Another .stfolder in the vault's place: its status, a rescan and a filter write give the copy card; with its own back, the card goes")
+        @Test("Another .stfolder in the vault's place: its status, a rescan and a filter write give the card for another folder in its place; with its own back, the card goes")
         func copyInItsOwnPlace() async throws {
             let rig = try await Rig()
             defer { rig.tearDown() }
