@@ -35,18 +35,20 @@
  type folder struct {
  	stateTracker
  	config.FolderConfiguration
-@@ -90,6 +118,10 @@
+@@ -90,6 +118,12 @@
  	versioner versioner.Versioner
  
  	warnedKqueue bool
 +
 +	// VaultSync: a failure to read the folder's index ID is logged once,
-+	// not at every health check (decision 087).
++	// not at every health check (decision 087). Read and written only by
++	// ensureVersionName, in the folder's own goroutine (Serve and the
++	// health checks, scans, pulls and requests it runs), as shortID is.
 +	warnedVersionName bool
  }
  
  type syncRequest struct {
-@@ -108,8 +140,9 @@
+@@ -108,8 +142,9 @@
  		FolderStatisticsReference: stats.NewFolderStatisticsReference(db.NewTyped(model.sdb, "folderstats/"+cfg.ID)),
  		ioLimiter:                 ioLimiter,
  
@@ -58,7 +60,7 @@
  		db:            model.sdb,
  		ignores:       ignores,
  		mtimefs:       cfg.Filesystem(fs.NewMtimeOption(model.sdb, cfg.ID)),
-@@ -223,7 +256,10 @@
+@@ -223,7 +258,10 @@
  
  		case req := <-f.doInSyncChan:
  			f.sl.DebugContext(ctx, "Running something due to request")
@@ -70,7 +72,7 @@
  			req.err <- err
  
  		case next := <-f.scanDelay:
-@@ -348,6 +384,10 @@
+@@ -348,6 +386,10 @@
  	// Check for folder errors, with the most serious and specific first and
  	// generic ones like out of space on the home disk later.
  
@@ -81,7 +83,7 @@
  	if err := f.CheckPath(); err != nil {
  		return err
  	}
-@@ -364,6 +404,36 @@
+@@ -364,6 +406,36 @@
  	return nil
  }
  
