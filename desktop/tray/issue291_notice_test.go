@@ -150,6 +150,21 @@ func TestIssue291_OnlyTheAgentsWordsGoWithIt(t *testing.T) {
 	if v := ui.view(t, "not running", notRunning); v.Notice != same {
 		t.Fatalf("an open's failure went with the agent: %q", v.Notice)
 	}
+
+	// A pause whose request reached no agent: what failed is the desktop's
+	// to say, and stays. One that the agent answered goes with it
+	// (TestIssue291_APausesAnswerGoesWithTheAgent).
+	agent = syncingAgent(t)
+	ui = newFakeUI(t)
+	controllerFor(t, agent, ui, &Controller{})
+	ui.view(t, "up to date", func(v View) bool { return upToDate(v) && v.Pause.Enabled })
+	agent.stop()
+	ui.send(Event{Kind: EventPause, Pause: true})
+	v = ui.view(t, "not running, with the pause's failure", func(v View) bool { return notRunning(v) && v.Notice != "" })
+	ui.click(EventOpened, 0)
+	if v2 := ui.view(t, "not running", notRunning); v2.Notice != v.Notice {
+		t.Fatalf("a pause's failure went with the agent: %q became %q", v.Notice, v2.Notice)
+	}
 }
 
 // What vaultsync start notes after it worked — a note on a VaultSync newer
