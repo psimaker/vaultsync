@@ -348,3 +348,55 @@ func TestIssue448_ADeviceIsToldWhatHappenedAndNothingCountsAsDone(t *testing.T) 
 		})
 	}
 }
+
+// A conversion that begins at the moment a vault is created: the create gets
+// the conversion's answer, and so does the read of Syncthing's folder list
+// after it. Nothing shows that Syncthing has no such folder, so the
+// directory the call made stays — #438's one rule (decision 099 point 5), on
+// a real file system. A write answered with other text is not done either;
+// while the list can be read and holds no such folder, the empty directory
+// the call made goes, as after any other failed create.
+func TestIssue448_AConversionThatBeginsAtTheCreateKeepsTheDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		converts bool // every request from the create on gets the conversion's answer
+		want     error
+		stays    bool
+	}{
+		{"the conversion begins", true, syncthing.ErrDatabaseMigration, true},
+		{"a text answer to the create", false, syncthing.ErrNotAWriteAnswer, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			var converting atomic.Bool
+			client := issue438Syncthing(t, func(w http.ResponseWriter, r *http.Request, _ *fakeSyncthing) bool {
+				create := r.Method == http.MethodPost && r.URL.Path == "/rest/config/folders"
+				if create && tc.converts {
+					converting.Store(true)
+				}
+				switch {
+				case converting.Load():
+					w.Header().Set("Content-Type", "text/plain")
+					_, _ = w.Write([]byte(issue448Answer))
+				case create:
+					w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+					_, _ = w.Write([]byte("Not Found from another program\n"))
+				default:
+					return false
+				}
+				return true
+			})
+			p := newProvisioner(client, root, root)
+			if _, err := p.createVault(issue448Ctx(t), "Notes", false); !errors.Is(err, tc.want) {
+				t.Fatalf("createVault: %v, want %v", err, tc.want)
+			}
+			left := issue438Entries(t, root)
+			if tc.stays && (len(left) != 1 || left[0] != "notes") {
+				t.Fatalf("the directory the create made did not stay: %v", left)
+			}
+			if !tc.stays && len(left) != 0 {
+				t.Fatalf("left in the vaults root: %v", left)
+			}
+		})
+	}
+}

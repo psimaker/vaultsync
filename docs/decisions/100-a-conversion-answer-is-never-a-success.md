@@ -10,7 +10,7 @@ A config write that Syncthing made answers 200 with an empty body and no content
 **Decision.**
 
 1. **The client tells the conversion apart.** An answer whose body begins with that line is `syncthing.ErrDatabaseMigration`, whatever its status, for every request. Its log never goes into an error. The error names the method and the API path, nothing from the answer.
-2. **A write needs the answer of a write.** A write whose 2xx answer carries a non-empty `text/plain` body is `syncthing.ErrNotAWriteAnswer` and does not count as done. Its error names the status and the body's length, not its text. An empty answer, and a JSON one, stay a success. An error status stays an `APIError` as before.
+2. **A write needs the answer of a write.** A write whose 2xx answer carries a non-empty `text/plain` body is `syncthing.ErrNotAWriteAnswer` and does not count as done. Its error names the status and the body's length, not its text. An empty answer, and a JSON one, stay a success. An error status stays an `APIError` as before. A vault creation that fails either way is a failed creation under decision 099 point 5: its directory goes only when Syncthing's folder list, read again, holds no such folder. During a conversion that read gets the conversion's answer too, so the directory stays.
 3. **Who waits.**
    - `serve` and `init` wait through a conversion. They say once that Syncthing converts its database and that the Hub waits for it, note every 5 minutes how many minutes the Hub has waited, and say "Syncthing has finished converting its database." at the first answer from Syncthing itself, never when the conversion's answers merely stop. Their 120 s budget for reaching Syncthing counts from the last conversion answer.
    - The wait ends:
@@ -41,6 +41,6 @@ A config write that Syncthing made answers 200 with an empty body and no content
 
 - A conversion that begins while the service already serves. Its requests fail with the conversion's error instead of counting as done, but the service does not go back into a wait.
 - The helper (`notify/`), which has a client of its own. In #363 it retried with backoff and never restarted.
-- The setup link's waits (decision 090, #364). Its readiness loop asks `vaultsync-hub status` up to 45 times, 2 s apart; with `status` answering at once during a conversion it gives up after about 2 minutes instead of about 9. The setup link runs a released Hub image, so a Hub release that ships this record needs the setup's own wait for a conversion (#494) first.
+- The setup link's waits, which are decision 090's (point 6, #364). Its readiness loop asks `vaultsync-hub status`, and while Syncthing's health endpoint answers with the conversion's line a look is not one of its 45 tries. With this record `status` fails at once during a conversion instead of after its 10 s, and the loop goes on by Syncthing's answer: it follows the conversion for its hour as before.
 
 **Links.** #448, #363, #364, #438; decisions 001, 062, 068, 090, 099; `hub/syncthing/client.go` (`ErrDatabaseMigration`, `ErrNotAWriteAnswer`), `hub/syncthing.go` (`waitForSyncthing`), `hub/main.go` (`connect`); `TestIssue448_*` in `hub` and `hub/syncthing`, and `TestE2EIssue448_ASuccessfulWriteAnswersWithAnEmptyBody`.
