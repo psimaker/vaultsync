@@ -374,6 +374,7 @@ func TestEnsureDefaultIgnores(t *testing.T) {
 	if errMsg := AddFolder("ensuretest", "Ensure Test", folderPath); errMsg != "" {
 		t.Fatalf("AddFolder failed: %s", errMsg)
 	}
+	waitForFolderMarker(t, "ensuretest")
 
 	defaults := []string{".Trash", ".obsidian/workspace.json"}
 	defaultsJSON, _ := json.Marshal(defaults)
@@ -516,6 +517,7 @@ func TestFolderIgnores(t *testing.T) {
 	if errMsg := AddFolder("ignoretest", "Ignore Test", folderPath); errMsg != "" {
 		t.Fatalf("AddFolder failed: %s", errMsg)
 	}
+	waitForFolderMarker(t, "ignoretest")
 
 	// Set ignores.
 	ignores := []string{"*.tmp", ".DS_Store", "*.sync-conflict-*"}
@@ -563,6 +565,7 @@ func TestRescanFolder(t *testing.T) {
 	if errMsg := AddFolder("rescantest", "Rescan Test", folderPath); errMsg != "" {
 		t.Fatalf("AddFolder failed: %s", errMsg)
 	}
+	waitForFolderMarker(t, "rescantest")
 
 	// Rescan should succeed.
 	if errMsg := RescanFolder("rescantest"); errMsg != "" {
