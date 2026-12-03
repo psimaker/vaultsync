@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,10 +26,11 @@ const (
 	issue441Same   = "another folder already syncs to this path"
 	issue441Inside = "this path is inside a directory another folder already syncs"
 	issue441Around = "another folder already syncs a directory inside this path"
+
+	issue441NotDirect = "the folder must be a direct subfolder of the selected folder"
 )
 
-// issue441Link makes link a symbolic link to target, as another app with
-// access to the folder could.
+// issue441Link makes link a symbolic link to target.
 func issue441Link(t *testing.T, target, link string) {
 	t.Helper()
 	if err := os.Symlink(target, link); err != nil {
@@ -63,7 +65,7 @@ func issue441Configured(folderID string) bool {
 func issue441WantAddRefused(t *testing.T, folderID, path, want string) {
 	t.Helper()
 	if errMsg := AddFolder(folderID, folderID, path); errMsg != want {
-		t.Errorf("AddFolder(%q) onto a spelling of another folder's directory = %q, want %q", folderID, errMsg, want)
+		t.Errorf("AddFolder(%q) = %q, want %q", folderID, errMsg, want)
 	}
 	if issue441Configured(folderID) {
 		t.Errorf("the refused folder %q is configured", folderID)
@@ -75,7 +77,7 @@ func issue441WantAddRefused(t *testing.T, folderID, path, want string) {
 func issue441WantAcceptRefused(t *testing.T, folderID, path, root string, allowNonEmpty bool, want string) {
 	t.Helper()
 	if errMsg := AcceptPendingFolder(folderID, folderID, path, root, allowNonEmpty); errMsg != want {
-		t.Errorf("AcceptPendingFolder(%q, allowNonEmpty=%v) onto a spelling of another folder's directory = %q, want %q", folderID, allowNonEmpty, errMsg, want)
+		t.Errorf("AcceptPendingFolder(%q, allowNonEmpty=%v) = %q, want %q", folderID, allowNonEmpty, errMsg, want)
 	}
 	if issue441Configured(folderID) {
 		t.Errorf("the refused share %q is configured", folderID)
@@ -181,11 +183,9 @@ func TestIssue441_AcceptRefusesAnotherFoldersDirectoryThroughALink(t *testing.T)
 	})
 }
 
-// A share accepted through a link in a direct subfolder's place that leads
-// to an empty folder inside another vault is refused. A direct subfolder is
-// judged by where it leads, so that rule refuses it first (decision 102); the
-// overlap floor refuses the same path for an add
-// (TestIssue441_AddFolderRefusesAPathInsideAnotherFolderThroughALink).
+// A share accepted through a link to an empty folder inside another vault is
+// refused. A direct subfolder of the selected folder is judged by where it
+// leads (decision 102).
 func TestIssue441_AcceptRefusesAPathInsideAnotherFolderThroughALink(t *testing.T) {
 	root := issue330Start(t)
 	own := filepath.Join(root, "Vault")
@@ -197,7 +197,7 @@ func TestIssue441_AcceptRefusesAPathInsideAnotherFolderThroughALink(t *testing.T
 	alias := filepath.Join(root, "Alias")
 	issue441Link(t, empty, alias)
 
-	issue441WantAcceptRefused(t, "issue441-b", alias, root, false, "the folder must be a direct subfolder of the selected folder")
+	issue441WantAcceptRefused(t, "issue441-b", alias, root, false, issue441NotDirect)
 }
 
 // A share accepted into a folder that holds another vault's directory, which
@@ -344,46 +344,183 @@ func TestIssue441_ALinkBesideAnotherFolderGoesThrough(t *testing.T) {
 	}
 }
 
-// A direct subfolder of the selected folder is judged by where it leads
-// (decision 058). A link in a direct subfolder's place is accepted into only
-// where it leads to a direct subfolder of the selected folder
-// (TestIssue441_ALinkBesideAnotherFolderGoesThrough); anywhere else it is
-// refused as a path that is not one. Nothing is configured or made for a
-// refused share.
-func TestIssue441_ALinkInADirectSubfoldersPlaceIsJudgedByWhereItLeads(t *testing.T) {
-	const refused = "the folder must be a direct subfolder of the selected folder"
-	cases := []struct {
-		name   string
-		target func(t *testing.T, root string) string
-	}{
-		{"to the selected folder", func(t *testing.T, root string) string {
-			return root
-		}},
-		{"two levels down", func(t *testing.T, root string) string {
-			deeper := filepath.Join(root, "Notes", "Inner")
-			issue441Mkdir(t, deeper)
-			return deeper
-		}},
-		{"outside the selected folder", func(t *testing.T, root string) string {
-			outside := filepath.Join(filepath.Dir(root), "Elsewhere")
-			issue441Mkdir(t, outside)
-			return outside
-		}},
+// issue441DirectSubfolders are the cases of
+// TestIssue441_ADirectSubfolderIsJudgedByWhereItLeads. Each makes what it
+// needs in or beside the selected folder, root, and returns the path to
+// accept.
+var issue441DirectSubfolders = []struct {
+	name string
+	path func(t *testing.T, root string) string
+}{
+	{"a", func(t *testing.T, root string) string {
+		alias := filepath.Join(root, "Alias")
+		issue441Link(t, root, alias)
+		return alias
+	}},
+	{"b", func(t *testing.T, root string) string {
+		target := filepath.Join(root, "Notes", "Inner")
+		issue441Mkdir(t, target)
+		alias := filepath.Join(root, "Alias")
+		issue441Link(t, target, alias)
+		return alias
+	}},
+	{"c", func(t *testing.T, root string) string {
+		target := filepath.Join(filepath.Dir(root), "Elsewhere")
+		issue441Mkdir(t, target)
+		alias := filepath.Join(root, "Alias")
+		issue441Link(t, target, alias)
+		return alias
+	}},
+	{"d", func(t *testing.T, root string) string {
+		other := issue441OtherSpelling(t, root)
+		target := filepath.Join(filepath.Dir(root), "Elsewhere")
+		issue441Mkdir(t, target)
+		issue441Link(t, target, other)
+		return filepath.Join(other, "New")
+	}},
+	{"e", func(t *testing.T, root string) string {
+		return filepath.Join(issue441OtherSpelling(t, root), "New")
+	}},
+}
+
+// issue441OtherSpelling returns the path beside root that cases d and e
+// use, and skips where the volume has none to give.
+func issue441OtherSpelling(t *testing.T, root string) string {
+	t.Helper()
+	other := filepath.Join(filepath.Dir(root), strings.ToUpper(filepath.Base(root)))
+	if _, err := os.Lstat(other); !os.IsNotExist(err) {
+		t.Skip("not on this volume")
 	}
-	for _, tc := range cases {
+	return other
+}
+
+// issue441Exists says whether anything is at path, a link included.
+func issue441Exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// A direct subfolder of the selected folder is judged by where it leads
+// (decision 102). Nothing is configured or made for a refused share.
+func TestIssue441_ADirectSubfolderIsJudgedByWhereItLeads(t *testing.T) {
+	for _, tc := range issue441DirectSubfolders {
 		t.Run(tc.name, func(t *testing.T) {
 			root := issue330Start(t)
-			alias := filepath.Join(root, "Alias")
-			issue441Link(t, tc.target(t, root), alias)
+			path := tc.path(t, root)
+			pathBefore, parentBefore := issue441Exists(path), issue441Exists(filepath.Dir(path))
 
-			if errMsg := AcceptPendingFolder("issue441-b", "Alias", alias, root, true); errMsg != refused {
-				t.Errorf("AcceptPendingFolder into a link in a direct subfolder's place = %q, want %q", errMsg, refused)
+			for i, allowNonEmpty := range []bool{false, true} {
+				issue441WantAcceptRefused(t, fmt.Sprintf("issue441-%d", i), path, root, allowNonEmpty, issue441NotDirect)
 			}
-			if issue441Configured("issue441-b") {
-				t.Errorf("the refused share is configured")
+			if issue441Exists(path) != pathBefore || issue441Exists(filepath.Dir(path)) != parentBefore {
+				t.Errorf("a refused share made a directory")
 			}
 		})
 	}
+}
+
+// A path that is itself a link that leads nowhere has no resolved form and
+// no file number, so the floor gives no answer for it. What refuses it is
+// the making of its directory: a directory is never made in a link's place,
+// nor where the link leads, and nothing is configured.
+func TestIssue441_APathThatIsALinkToNothingIsRefused(t *testing.T) {
+	root := issue330Start(t)
+	nowhere := filepath.Join(root, "Nowhere")
+	link := filepath.Join(root, "Link")
+	issue441Link(t, nowhere, link)
+
+	calls := []struct {
+		id   string
+		call func(id string) string
+	}{
+		{"issue441-b", func(id string) string { return AddFolder(id, "Link", link) }},
+		{"issue441-c", func(id string) string { return AcceptPendingFolder(id, "Link", link, root, false) }},
+		{"issue441-d", func(id string) string { return AcceptPendingFolder(id, "Link", link, root, true) }},
+	}
+	for _, c := range calls {
+		if errMsg := c.call(c.id); !strings.HasPrefix(errMsg, "create folder path:") {
+			t.Errorf("%s into a link that leads nowhere = %q, want the refusal to create the folder path", c.id, errMsg)
+		}
+		if issue441Configured(c.id) {
+			t.Errorf("the refused folder %q is configured", c.id)
+		}
+	}
+	if issue441Exists(nowhere) {
+		t.Errorf("a refused folder made the directory its link leads to")
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link is no longer a link (err = %v)", err)
+	}
+}
+
+// The new path of an add, an accept or a repair is resolved once for the
+// whole call, not once for each configured folder it is compared with
+// (decision 102). Every comparison then sees it the same way.
+func TestIssue441_ANewPathIsResolvedOncePerCall(t *testing.T) {
+	start := func(t *testing.T) (string, map[string]int) {
+		root := issue330Start(t)
+		for _, name := range []string{"One", "Two", "Three"} {
+			if errMsg := AddFolder("issue441-"+name, name, filepath.Join(root, "Vaults", name)); errMsg != "" {
+				t.Fatalf("AddFolder %s: %s", name, errMsg)
+			}
+		}
+		return root, issue441CountResolutions(t)
+	}
+	wantOnce := func(t *testing.T, counts map[string]int, dir string) {
+		t.Helper()
+		handle, walk := counts["handle "+dir], counts["walk "+dir]
+		if handle > 1 || walk > 1 || handle+walk == 0 {
+			t.Errorf("the new path's directory was resolved %d times by the handle and %d times by the walk, want at most once each and at least once", handle, walk)
+		}
+	}
+	t.Run("an add", func(t *testing.T) {
+		root, counts := start(t)
+		dir := filepath.Join(root, "Elsewhere")
+		issue441Mkdir(t, dir)
+		if errMsg := AddFolder("issue441-new", "New", filepath.Join(dir, "New")); errMsg != "" {
+			t.Fatalf("AddFolder: %s", errMsg)
+		}
+		wantOnce(t, counts, dir)
+	})
+	t.Run("an accept", func(t *testing.T) {
+		root, counts := start(t)
+		dir := filepath.Join(root, "Accepted")
+		issue441Mkdir(t, dir)
+		if errMsg := AcceptPendingFolder("issue441-new", "Accepted", dir, root, false); errMsg != "" {
+			t.Fatalf("AcceptPendingFolder: %s", errMsg)
+		}
+		wantOnce(t, counts, dir)
+	})
+	t.Run("a repair", func(t *testing.T) {
+		root, counts := start(t)
+		own := filepath.Join(root, "Vault")
+		if errMsg := AddFolder("issue441-a", "Vault", own); errMsg != "" {
+			t.Fatalf("AddFolder a: %s", errMsg)
+		}
+		waitForFolderMarker(t, "issue441-a")
+		NoteFolderStorage()
+		moved := filepath.Join(root, "Moved")
+		issue330Rename(t, own, moved)
+		issue330WantRepaired(t, "issue441-a", moved)
+		wantOnce(t, counts, moved)
+	})
+}
+
+// issue441CountResolutions counts, for the rest of the test, how often each
+// way of resolving is asked for each directory.
+func issue441CountResolutions(t *testing.T) map[string]int {
+	t.Helper()
+	counts := map[string]int{}
+	resolvers := map[string]*func(string) (string, error){"handle": &resolveByHandle, "walk": &resolveByWalk}
+	for kind, resolver := range resolvers {
+		saved := *resolver
+		t.Cleanup(func() { *resolver = saved })
+		*resolver = func(dir string) (string, error) {
+			counts[kind+" "+filepath.Clean(dir)]++
+			return saved(dir)
+		}
+	}
+	return counts
 }
 
 // A path that cannot be read gives no resolved form and no file number: the
@@ -487,29 +624,6 @@ func TestIssue441_APathBesideAGoneFolderGoesThrough(t *testing.T) {
 	}
 	if errMsg := AcceptPendingFolder("issue441-c", "Third", filepath.Join(root, "Third"), root, false); errMsg != "" {
 		t.Errorf("AcceptPendingFolder beside a gone folder = %q, want \"\"", errMsg)
-	}
-}
-
-// A new subfolder is judged by where its parent leads: a path whose parent
-// is the selected folder's name in another case, which on a volume that
-// tells case apart is a link that leads elsewhere, is refused, although the
-// subfolder does not exist yet and so has no file number.
-func TestIssue441_ANewSubfolderIsJudgedByWhereItsParentLeads(t *testing.T) {
-	root := issue330Start(t)
-	other := filepath.Join(filepath.Dir(root), strings.ToUpper(filepath.Base(root)))
-	if _, err := os.Lstat(other); err == nil {
-		t.Skip("this volume does not tell case apart")
-	}
-	elsewhere := filepath.Join(filepath.Dir(root), "Elsewhere")
-	issue441Mkdir(t, elsewhere)
-	issue441Link(t, elsewhere, other)
-
-	const refused = "the folder must be a direct subfolder of the selected folder"
-	if errMsg := AcceptPendingFolder("issue441-b", "New", filepath.Join(other, "New"), root, false); errMsg != refused {
-		t.Errorf("AcceptPendingFolder below a link at the selected folder's name in another case = %q, want %q", errMsg, refused)
-	}
-	if issue441Configured("issue441-b") {
-		t.Errorf("the refused share is configured")
 	}
 }
 

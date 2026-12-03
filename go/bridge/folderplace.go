@@ -27,6 +27,10 @@ const (
 	overlapAround = "another folder already syncs a directory inside this path"
 )
 
+// maxClimb bounds the climb from a directory to the ones above it, which runs
+// under the bridge's lock. No path the app gives is that deep.
+const maxClimb = 64
+
 // foldPath is the form two paths are compared in: cleaned, in lower case and
 // in Unicode NFC. Lowercasing and NFC refuse more on a volume that tells
 // case or normalization apart, never less: two spellings that were equal
@@ -58,27 +62,14 @@ func overlapByText(existing, candidate string) string {
 // a loop of links, a link that leads nowhere, a file in a directory's
 // place — and the text decides for it (decision 102).
 func resolvedThrough(path string, resolve func(string) (string, error)) (string, bool) {
-	p := filepath.Clean(path)
-	var missing []string
-	for {
-		_, err := os.Lstat(p)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return "", false
-		}
-		parent := filepath.Dir(p)
-		if parent == p {
-			return "", false
-		}
-		missing = append(missing, filepath.Base(p))
-		p = parent
-	}
-	if info, err := os.Stat(p); err != nil || !info.IsDir() {
+	nearest, missing, ok := nearestExisting(path)
+	if !ok {
 		return "", false
 	}
-	resolved, err := resolve(p)
+	if _, ok := existingDirectory(nearest); !ok {
+		return "", false
+	}
+	resolved, err := resolve(nearest)
 	if err != nil || resolved == "" {
 		return "", false
 	}
@@ -88,27 +79,28 @@ func resolvedThrough(path string, resolve func(string) (string, error)) (string,
 	return resolved, true
 }
 
-// resolvedPair resolves both paths of one comparison the same way: by the
-// handle where it answers for both, otherwise by the walk where that answers
-// for both. Two forms are never mixed, and a path is never compared resolved
-// against one as given (decision 102).
-func resolvedPair(a, b string) (string, string, bool) {
-	if handleResolution {
-		if ra, ok := resolvedThrough(a, resolveByHandle); ok {
-			if rb, ok := resolvedThrough(b, resolveByHandle); ok {
-				return ra, rb, true
-			}
+// nearestExisting climbs path's spelling to the nearest element that is
+// there, a link that leads nowhere included, and lists the names below it
+// that are not, last first. Any answer but "not there" ends the climb with
+// no answer.
+func nearestExisting(path string) (string, []string, bool) {
+	p := filepath.Clean(path)
+	var missing []string
+	for {
+		_, err := os.Lstat(p)
+		if err == nil {
+			return p, missing, true
 		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", nil, false
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return "", nil, false
+		}
+		missing = append(missing, filepath.Base(p))
+		p = parent
 	}
-	ra, ok := resolvedThrough(a, resolveByWalk)
-	if !ok {
-		return "", "", false
-	}
-	rb, ok := resolvedThrough(b, resolveByWalk)
-	if !ok {
-		return "", "", false
-	}
-	return ra, rb, true
 }
 
 // existingDirectory reports the directory at path, following every link on
@@ -121,38 +113,172 @@ func existingDirectory(path string) (os.FileInfo, bool) {
 	return info, true
 }
 
-// passesThrough reports whether a directory that path's spelling passes
-// through above it is dir, by device and file number. A directory that
-// cannot be read gives no answer, and the walk goes on above it.
-func passesThrough(path string, dir os.FileInfo) bool {
+// lookup is one answer of a place, asked for once.
+type lookup struct {
+	asked bool
+	path  string
+	ok    bool
+}
+
+// place is what the floor reads of one path, each part once and only when a
+// verdict asks for it. The new path of an add, an accept or a repair is one
+// place for the whole call, so it is looked up once, not once for each
+// configured folder it is compared with, and every comparison sees it the
+// same way.
+type place struct {
+	path   string // cleaned
+	text   string // folded
+	abs    bool
+	handle lookup
+	walk   lookup
+
+	dirAsked   bool
+	dir        os.FileInfo
+	aboveAsked bool
+	above      []os.FileInfo
+}
+
+func newPlace(path string) *place {
 	p := filepath.Clean(path)
-	for {
-		parent := filepath.Dir(p)
-		if parent == p {
-			return false
+	return &place{path: p, text: foldPath(p), abs: filepath.IsAbs(p)}
+}
+
+// resolved is where the place leads by the handle or by the walk.
+func (p *place) resolved(byHandle bool) (string, bool) {
+	l, resolve := &p.walk, resolveByWalk
+	if byHandle {
+		l, resolve = &p.handle, resolveByHandle
+	}
+	if !l.asked {
+		l.path, l.ok = resolvedThrough(p.path, resolve)
+		l.asked = true
+	}
+	return l.path, l.ok
+}
+
+// directory is the directory the place names, where there is one.
+func (p *place) directory() (os.FileInfo, bool) {
+	if !p.dirAsked {
+		p.dir, _ = existingDirectory(p.path)
+		p.dirAsked = true
+	}
+	return p.dir, p.dir != nil
+}
+
+// directoriesAbove lists the directories that hold where the place leads:
+// each one its spelling passes through, links followed at each step, and
+// each one the kernel climbs to from where it leads — from its directory, or
+// for a path whose last part is not there yet from its nearest existing
+// directory. The climb asks for ".." (built by hand: filepath.Join would
+// clean it away), so a link in the path's place is followed first. A
+// directory that cannot be read gives no answer and ends the climb.
+func (p *place) directoriesAbove() []os.FileInfo {
+	if p.aboveAsked {
+		return p.above
+	}
+	p.aboveAsked = true
+	for q := p.path; ; {
+		parent := filepath.Dir(q)
+		if parent == q {
+			break
 		}
-		p = parent
-		if info, ok := existingDirectory(p); ok && os.SameFile(info, dir) {
+		q = parent
+		if info, ok := existingDirectory(q); ok {
+			p.above = append(p.above, info)
+		}
+	}
+	from, missing, ok := nearestExisting(p.path)
+	if !ok {
+		return p.above
+	}
+	prev, ok := existingDirectory(from)
+	if !ok {
+		return p.above
+	}
+	if len(missing) > 0 {
+		p.above = append(p.above, prev)
+	}
+	sep := string(filepath.Separator)
+	up := strings.TrimSuffix(from, sep)
+	for i := 0; i < maxClimb; i++ {
+		up += sep + ".."
+		info, ok := existingDirectory(up)
+		if !ok || os.SameFile(info, prev) {
+			break
+		}
+		p.above = append(p.above, info)
+		prev = info
+	}
+	return p.above
+}
+
+// holds reports whether dir is one of the directories in above.
+func holds(above []os.FileInfo, dir os.FileInfo) bool {
+	for _, info := range above {
+		if os.SameFile(info, dir) {
 			return true
 		}
 	}
+	return false
 }
 
-// overlapByFileNumber compares the directories the two paths name where they
-// exist. A volume that takes two names for one directory answers with one
+// resolvedPair resolves both places of one comparison the same way: by the
+// handle where it answers for both, otherwise by the walk where that answers
+// for both. Two forms are never mixed, and a path is never compared resolved
+// against one as given (decision 102).
+func resolvedPair(a, b *place) (string, string, bool) {
+	if handleResolution {
+		if ra, ok := a.resolved(true); ok {
+			if rb, ok := b.resolved(true); ok {
+				return ra, rb, true
+			}
+		}
+	}
+	ra, ok := a.resolved(false)
+	if !ok {
+		return "", "", false
+	}
+	rb, ok := b.resolved(false)
+	if !ok {
+		return "", "", false
+	}
+	return ra, rb, true
+}
+
+// overlapByFileNumber compares the directories the two places name where
+// they exist, each with the other and with the directories that hold the
+// other. A volume that takes two names for one directory answers with one
 // file number for both, and the kernel follows every link on the way. A
 // folder whose directory is gone has no file number: its nearest parent is
 // never taken in its place.
-func overlapByFileNumber(existing, candidate string) string {
-	e, eExists := existingDirectory(existing)
-	c, cExists := existingDirectory(candidate)
+func overlapByFileNumber(existing, candidate *place) string {
+	e, eExists := existing.directory()
+	c, cExists := candidate.directory()
 	switch {
 	case eExists && cExists && os.SameFile(e, c):
 		return overlapSame
-	case eExists && passesThrough(candidate, e):
+	case eExists && holds(candidate.directoriesAbove(), e):
 		return overlapInside
-	case cExists && passesThrough(existing, c):
+	case cExists && holds(existing.directoriesAbove(), c):
 		return overlapAround
 	}
 	return ""
+}
+
+// overlapWith returns a non-empty error message when the place, a new path,
+// overlaps existing, a configured folder's path (folderPathOverlapError).
+func (p *place) overlapWith(existing string) string {
+	e := newPlace(existing)
+	if msg := overlapByText(e.text, p.text); msg != "" {
+		return msg
+	}
+	if !e.abs || !p.abs {
+		return ""
+	}
+	if re, rp, ok := resolvedPair(e, p); ok {
+		if msg := overlapByText(foldPath(re), foldPath(rp)); msg != "" {
+			return msg
+		}
+	}
+	return overlapByFileNumber(e, p)
 }

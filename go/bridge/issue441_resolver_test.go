@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -45,23 +46,16 @@ func TestIssue441_EitherResolutionAloneHoldsTheFloor(t *testing.T) {
 
 			issue441WantAddRefused(t, "issue441-b", filepath.Join(root, "Vault"), issue441Same)
 			issue441WantAddRefused(t, "issue441-c", filepath.Join(root, "Vault", "Inner"), issue441Inside)
-
-			deeper := filepath.Join(root, "Notes", "Inner")
-			issue441Mkdir(t, deeper)
-			place := filepath.Join(root, "Place")
-			issue441Link(t, deeper, place)
-			const refused = "the folder must be a direct subfolder of the selected folder"
-			if errMsg := AcceptPendingFolder("issue441-d", "Place", place, root, true); errMsg != refused {
-				t.Errorf("AcceptPendingFolder into a link in a direct subfolder's place = %q, want %q", errMsg, refused)
-			}
 		})
 	}
 }
 
 // Where no path resolves, the file numbers still hold the overlaps of
-// directories that exist where the deeper path's own spelling passes through
-// the other folder's directory: the same directory under two spellings, and
-// one inside or around another through a link at or above it.
+// directories that exist: the same directory under two spellings, and one
+// inside or around another through a link anywhere in either path. A new
+// path is held by the directory it would be made in. The directories that
+// hold a path are those its spelling passes through and those the kernel
+// climbs to from where it leads.
 func TestIssue441_TheFileNumberHoldsWhereNoPathResolves(t *testing.T) {
 	refuseBoth := func(t *testing.T) {
 		issue441Refuse(t, &resolveByWalk)
@@ -105,6 +99,35 @@ func TestIssue441_TheFileNumberHoldsWhereNoPathResolves(t *testing.T) {
 
 		issue441WantAcceptRefused(t, "issue441-b", realDir, root, true, issue441Around)
 	})
+	t.Run("a link that leads into it", func(t *testing.T) {
+		root := issue330Start(t)
+		own := filepath.Join(root, "Vault")
+		if errMsg := AddFolder("issue441-a", "Vault", own); errMsg != "" {
+			t.Fatalf("AddFolder a: %s", errMsg)
+		}
+		inner := filepath.Join(own, "Inner")
+		issue441Mkdir(t, inner)
+		alias := filepath.Join(filepath.Dir(root), "Alias")
+		issue441Link(t, inner, alias)
+		refuseBoth(t)
+
+		issue441WantAddRefused(t, "issue441-b", alias, issue441Inside)
+		issue441WantAddRefused(t, "issue441-c", filepath.Join(alias, "New"), issue441Inside)
+	})
+	t.Run("around a folder that is a link", func(t *testing.T) {
+		root := issue330Start(t)
+		realDir := filepath.Join(root, "Real")
+		vault := filepath.Join(realDir, "Vault")
+		issue441Mkdir(t, vault)
+		alias := filepath.Join(filepath.Dir(root), "Alias")
+		issue441Link(t, vault, alias)
+		if errMsg := AddFolder("issue441-a", "Vault", alias); errMsg != "" {
+			t.Fatalf("AddFolder a: %s", errMsg)
+		}
+		refuseBoth(t)
+
+		issue441WantAddRefused(t, "issue441-b", realDir, issue441Around)
+	})
 	t.Run("the repair onto a spelling of another folder's directory", func(t *testing.T) {
 		root := issue330Start(t)
 		alias := filepath.Join(filepath.Dir(root), "Alias")
@@ -123,33 +146,15 @@ func TestIssue441_TheFileNumberHoldsWhereNoPathResolves(t *testing.T) {
 
 		issue330WantRefused(t, "issue441-a", filepath.Join(root, "Notes"), own)
 	})
-	t.Run("a link in a direct subfolder's place", func(t *testing.T) {
-		const refused = "the folder must be a direct subfolder of the selected folder"
-		shapes := []struct {
-			name   string
-			target func(t *testing.T, root string) string
-		}{
-			{"to the selected folder", func(t *testing.T, root string) string { return root }},
-			{"two levels down", func(t *testing.T, root string) string {
-				deeper := filepath.Join(root, "Notes", "Inner")
-				issue441Mkdir(t, deeper)
-				return deeper
-			}},
-			{"outside the selected folder", func(t *testing.T, root string) string {
-				outside := filepath.Join(filepath.Dir(root), "Elsewhere")
-				issue441Mkdir(t, outside)
-				return outside
-			}},
-		}
-		for _, shape := range shapes {
-			t.Run(shape.name, func(t *testing.T) {
+	t.Run("a direct subfolder", func(t *testing.T) {
+		for _, tc := range issue441DirectSubfolders {
+			t.Run(tc.name, func(t *testing.T) {
 				root := issue330Start(t)
-				alias := filepath.Join(root, "Alias")
-				issue441Link(t, shape.target(t, root), alias)
+				path := tc.path(t, root)
 				refuseBoth(t)
 
-				if errMsg := AcceptPendingFolder("issue441-b", "Alias", alias, root, true); errMsg != refused {
-					t.Errorf("AcceptPendingFolder into a link in a direct subfolder's place = %q, want %q", errMsg, refused)
+				for i, allowNonEmpty := range []bool{false, true} {
+					issue441WantAcceptRefused(t, fmt.Sprintf("issue441-%d", i), path, root, allowNonEmpty, issue441NotDirect)
 				}
 			})
 		}

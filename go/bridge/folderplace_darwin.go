@@ -16,7 +16,16 @@ const handleResolution = true
 // directory only, not each one above it, which a sandbox may refuse (decision
 // 102). A variable, so that a test can refuse it.
 var resolveByHandle = func(dir string) (string, error) {
-	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	var fd int
+	var err error
+	for {
+		// The runtime's own signals can interrupt an open on a slow volume;
+		// the os package asks again, and so does this.
+		fd, err = unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		if err != unix.EINTR {
+			break
+		}
+	}
 	if err != nil {
 		return "", err
 	}
