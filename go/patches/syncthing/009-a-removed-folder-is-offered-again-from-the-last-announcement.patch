@@ -1,6 +1,6 @@
 --- a/lib/model/indexhandler.go
 +++ b/lib/model/indexhandler.go
-@@ -500,9 +500,57 @@
+@@ -500,9 +500,61 @@
  	indexHandlers *serviceMap[string, *indexHandler]
  	startInfos    map[string]*clusterConfigDeviceInfo
  	folderStates  map[string]*indexHandlerFolderState
@@ -49,17 +49,21 @@
 +// forgetFolder is Remove for a folder that is gone from the configuration:
 +// its state goes too, so start info given later waits as a pending folder's
 +// does instead of starting a handler for a folder that is not configured.
++// All of it in one hold of mut: a cluster config handled between the stop
++// of the handler and the removal of the state would find the state and
++// start a handler that nothing stops.
 +func (r *indexHandlerRegistry) forgetFolder(folder string) {
-+	r.Remove(folder)
 +	r.mut.Lock()
++	defer r.mut.Unlock()
++	r.indexHandlers.RemoveAndWait(folder, 0)
++	delete(r.startInfos, folder)
 +	delete(r.folderStates, folder)
-+	r.mut.Unlock()
 +}
 +
  type indexHandlerFolderState struct {
  	cfg    config.FolderConfiguration
  	runner service
-@@ -517,6 +565,7 @@
+@@ -517,6 +569,7 @@
  		indexHandlers: newServiceMap[string, *indexHandler](evLogger),
  		startInfos:    make(map[string]*clusterConfigDeviceInfo),
  		folderStates:  make(map[string]*indexHandlerFolderState),

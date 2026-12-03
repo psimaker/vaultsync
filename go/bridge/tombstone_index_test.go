@@ -396,7 +396,12 @@ func startPeer(t *testing.T, bin, name string) *peerInstance {
 // its own (#341). The binary's own help decides.
 func portProbingFlag(t *testing.T, bin string) string {
 	t.Helper()
-	out, err := exec.Command(bin, "generate", "--help").CombinedOutput()
+	// Bounded: a binary that hangs here fails the test instead of holding it.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "generate", "--help")
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s generate --help: %v\n%s", bin, err, out)
 	}

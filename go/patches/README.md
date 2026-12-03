@@ -113,7 +113,8 @@ Two safety nets compensate:
   keeps the last announcement; after `cleanPending`, `CommitConfiguration`
   writes what that announcement writes for a folder this side does not have
   — the pending entry, and the index start info where the folder runs on the
-  device — and a removal also forgets the folder's state in the registry.
+  device — and a removal also forgets the folder's state in the registry,
+  in the same hold of its lock that stops the folder's index handler.
   Nothing is closed and nothing is written to the configuration. One lock
   per connection covers the cluster config handler from its listing of the
   device's pending entries to their expiry and the replay from its read to

@@ -207,6 +207,12 @@ final class SyncthingManager {
     /// applied after it (#464). The manager's own count, so the poll's apply
     /// on the main actor compares without asking the bridge.
     private var engineAttachment = 0
+    /// Raised by every `refreshPendingFolders`: a poll's read of the offered
+    /// shares that began before one is older than what the refresh read, and
+    /// is not applied after it (#341) — a removal's refresh lists the share
+    /// that is back at once, and a poll that read the list before the
+    /// removal would take it away again until its next read.
+    private var pendingFolderRefreshes = 0
     private var rescanTask: Task<Void, Never>?
     /// True once this externally initiated engine generation has used its one
     /// automatic restart after a detected engine death (#61). Reset by every
@@ -1798,6 +1804,7 @@ final class SyncthingManager {
     private func pollBridgeState() async {
         let currentEventCursor = lastBridgeEventID
         let attachment = engineAttachment
+        let refreshesBeforeRead = pendingFolderRefreshes
         let snapshot: (String, String, PendingFolderRead, String, FolderRead)? = await Task.detached {
             // Taken before anything is read: a background outcome seen
             // after this moment is not answered by this poll (#210).
@@ -1869,7 +1876,7 @@ final class SyncthingManager {
             }
         }
 
-        applyPendingFolderRead(snapshot.2, attachment: attachment)
+        applyPolledPendingFolderRead(snapshot.2, attachment: attachment, refreshesBeforeRead: refreshesBeforeRead)
 
         let bridgeEvents = decodeBridgeEvents(snapshot.3)
         if let latestEventID = bridgeEvents.map(\.id).max() {
@@ -2138,6 +2145,7 @@ final class SyncthingManager {
     }
 
     private func refreshPendingFolders() {
+        pendingFolderRefreshes += 1
         let generationBefore = SyncBridgeService.eventStreamGeneration()
         let json = bridgePendingFoldersJSON()
         let generationAfter = SyncBridgeService.eventStreamGeneration()
@@ -2175,6 +2183,14 @@ final class SyncthingManager {
             return .unreadable
         }
         return .list(decoded)
+    }
+
+    /// Apply the poll's read of the offered shares, unless
+    /// `refreshPendingFolders` read them since the poll began: that read is
+    /// the newer one (#341). The next poll reads again.
+    private func applyPolledPendingFolderRead(_ read: PendingFolderRead, attachment: Int, refreshesBeforeRead: Int) {
+        guard refreshesBeforeRead == pendingFolderRefreshes else { return }
+        applyPendingFolderRead(read, attachment: attachment)
     }
 
     /// Apply a read of the offered shares — the poll's or
@@ -3608,9 +3624,18 @@ final class SyncthingManager {
     nonisolated static let _testAfterPollCheck = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
 
     /// Applies `read` the way the poll does (#464); `attachment` stands for
-    /// a read that began under an earlier attachment.
-    func _testApplyPolledPendingRead(_ read: PendingFolderRead, attachment: Int? = nil) {
-        applyPendingFolderRead(read, attachment: attachment ?? engineAttachment)
+    /// a read that began under an earlier attachment, `refreshesBeforeRead`
+    /// for one that began before a `refreshPendingFolders` (#341).
+    func _testApplyPolledPendingRead(_ read: PendingFolderRead, attachment: Int? = nil, refreshesBeforeRead: Int? = nil) {
+        applyPolledPendingFolderRead(
+            read,
+            attachment: attachment ?? engineAttachment,
+            refreshesBeforeRead: refreshesBeforeRead ?? pendingFolderRefreshes
+        )
+    }
+
+    func _testPendingFolderRefreshes() -> Int {
+        pendingFolderRefreshes
     }
 
     func _testEngineAttachment() -> Int {

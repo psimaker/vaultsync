@@ -93,6 +93,27 @@ extension EngineBridgeSuites {
             #expect(rig.automaticallyAccepted(by: rig.manager).isEmpty)
         }
 
+        @Test("A poll that read the offers before the removal does not take the offer that is back away")
+        func anOlderPollKeepsTheOffer() {
+            Self.startEngine()
+            defer { TestSupport.resetSyncthingState() }
+            let rig = Rig()
+            defer { rig.tearDown() }
+
+            // A poll begins and reads the offers while the vault is still
+            // configured: none.
+            let pollBegan = rig.manager._testPendingFolderRefreshes()
+            #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
+            #expect(rig.manager.pendingFolders.map(\.id) == [rig.folderID])
+            // That poll applies what it read before the removal: the offer
+            // the removal's refresh listed stays.
+            rig.manager._testApplyPolledPendingRead(.list([]), refreshesBeforeRead: pollBegan)
+            #expect(rig.manager.pendingFolders.map(\.id) == [rig.folderID])
+            // A poll that began after the refresh is applied as before.
+            rig.manager._testApplyPolledPendingRead(.list([]))
+            #expect(rig.manager.pendingFolders.isEmpty)
+        }
+
         @Test("A later start finds the offer waiting for a tap too")
         func laterStartLeavesItAlone() {
             Self.startEngine()

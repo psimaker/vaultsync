@@ -42,19 +42,32 @@ func issue341ID(vault string) string { return "issue341-" + vault }
 // issue341Events keeps the events the bridge's engine logs about index
 // exchange, pulls and cluster configs, for a test to read afterwards.
 type issue341Events struct {
-	mu   sync.Mutex
-	seen []events.Event
+	logger events.Logger
+	mu     sync.Mutex
+	seen   []events.Event
 }
 
-const issue341EventMask = events.RemoteIndexUpdated | events.RemoteDownloadProgress | events.ItemStarted | events.ClusterConfigReceived
+// issue341EventMask holds the types the tests read, and Starting, which the
+// engine logs once before anything subscribes: barrier logs it as a marker.
+const issue341EventMask = events.RemoteIndexUpdated | events.RemoteDownloadProgress | events.ItemStarted | events.ClusterConfigReceived | events.Starting
 
 func watchIssue341Events(t *testing.T) *issue341Events {
 	t.Helper()
 	mu.Lock()
 	logger := stEvLogger
 	mu.Unlock()
-	w := &issue341Events{}
-	sub := logger.Subscribe(issue341EventMask)
+	w := &issue341Events{logger: logger}
+	// The engine's logger takes a subscription only while it runs: bounded,
+	// and one that is taken after the deadline is given back at once.
+	subscribed := make(chan events.Subscription, 1)
+	go func() { subscribed <- logger.Subscribe(issue341EventMask) }()
+	var sub events.Subscription
+	select {
+	case sub = <-subscribed:
+	case <-time.After(10 * time.Second):
+		go func() { (<-subscribed).Unsubscribe() }()
+		t.Fatal("the engine's event logger took no subscription within 10 s")
+	}
 	stop := make(chan struct{})
 	go func() {
 		for {
@@ -83,6 +96,25 @@ func (w *issue341Events) count() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return len(w.seen)
+}
+
+// barrier returns once the collector has taken every event the engine
+// logged before the call: it logs a marker and waits for it. The logger
+// hands a subscription its events in the order they were logged.
+func (w *issue341Events) barrier(t *testing.T) {
+	t.Helper()
+	marker := fmt.Sprintf("issue341-barrier-%d", time.Now().UnixNano())
+	w.logger.Log(events.Starting, map[string]string{"marker": marker})
+	waitFor(t, "the event collector to reach the marker", 10*time.Second, func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		for _, e := range w.seen {
+			if d, ok := e.Data.(map[string]string); ok && e.Type == events.Starting && d["marker"] == marker {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // about returns the events since mark of the given type whose data names
@@ -166,10 +198,7 @@ func newIssue341Rig(t *testing.T, vaults ...string) *issue341Rig {
 	mu.Lock()
 	err := commitConfigLocked(func(cfg *config.Configuration) {
 		cfg.Options.RawListenAddresses = []string{bridgeListen}
-		cfg.Options.GlobalAnnEnabled = false
-		cfg.Options.LocalAnnEnabled = false
-		cfg.Options.RelaysEnabled = false
-		cfg.Options.NATEnabled = false
+		issue341LoopbackOnly(cfg)
 	})
 	mu.Unlock()
 	if err != nil {
@@ -240,11 +269,29 @@ func (r *issue341Rig) setPeerPaused(t *testing.T, vault string, paused bool) {
 }
 
 // offered reports whether the vault's share is among the pending offers, as
-// one the peer made.
+// one the peer made. For a wait that polls until it is: a list that cannot
+// be read counts as not yet.
 func (r *issue341Rig) offered(vault string) bool {
+	offered, err := r.readOffered(vault)
+	return err == nil && offered
+}
+
+// offeredNow is offered for a check made once: a list that cannot be read
+// fails the test, so that it never passes for "not offered".
+func (r *issue341Rig) offeredNow(t *testing.T, vault string) bool {
+	t.Helper()
+	offered, err := r.readOffered(vault)
+	if err != nil {
+		t.Fatalf("read the pending offers: %v", err)
+	}
+	return offered
+}
+
+func (r *issue341Rig) readOffered(vault string) (bool, error) {
+	raw := GetPendingFoldersJSON()
 	var pending []PendingFolderInfo
-	if err := json.Unmarshal([]byte(GetPendingFoldersJSON()), &pending); err != nil {
-		return false
+	if err := json.Unmarshal([]byte(raw), &pending); err != nil {
+		return false, fmt.Errorf("%v: %s", err, raw)
 	}
 	for _, p := range pending {
 		if p.ID != issue341ID(vault) {
@@ -252,11 +299,11 @@ func (r *issue341Rig) offered(vault string) bool {
 		}
 		for _, device := range p.OfferedBy {
 			if device.DeviceID == r.peer.id {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 // pendingSnapshot is what is pending, without the times: folder, label and
@@ -325,6 +372,14 @@ func (r *issue341Rig) pendingAfterAFreshConnection(t *testing.T, kept string) st
 	}
 	if errMsg := StartSyncthing(r.configDir); errMsg != "" {
 		t.Fatalf("StartSyncthing() again = %q", errMsg)
+	}
+	// The listen address is in the saved configuration; the rest is
+	// switched on again by every start.
+	mu.Lock()
+	err := commitConfigLocked(issue341LoopbackOnly)
+	mu.Unlock()
+	if err != nil {
+		t.Fatalf("keep the restarted bridge on loopback: %v", err)
 	}
 	r.ev = watchIssue341Events(t)
 	waitFor(t, "the peer's cluster config on a new connection", 60*time.Second, func() bool {
@@ -440,7 +495,7 @@ func (r *issue341Rig) removeAndExpectTheOffer(t *testing.T, vault string) {
 	if errMsg := RemoveFolder(issue341ID(vault)); errMsg != "" {
 		t.Fatalf("RemoveFolder(%s) = %q", vault, errMsg)
 	}
-	if !r.offered(vault) {
+	if !r.offeredNow(t, vault) {
 		t.Fatalf("the share of %s is not pending when its removal returned (after %s)", vault, time.Since(start).Round(time.Millisecond))
 	}
 	if r.configured(t, vault) {
@@ -523,7 +578,11 @@ func TestIssue341_NothingOfTheVaultIsExchangedUntilTheTap(t *testing.T) {
 	}
 	r.peer.scanAndSettle(t, removedID)
 	r.syncsBothWays(t, "kept", r.bridgeDir("kept"), "in-the-window")
-	time.Sleep(2 * time.Second)
+	// The peer scanned the change before the kept vault synced both ways
+	// over the same connection; an index of the removed vault would have
+	// been on its way by then. The collector has taken every event the
+	// engine logged up to here.
+	r.ev.barrier(t)
 
 	for _, typ := range []events.EventType{events.RemoteIndexUpdated, events.RemoteDownloadProgress, events.ItemStarted} {
 		if got := r.ev.about(bridgeMark, typ, removedID, ""); len(got) > 0 {
@@ -543,7 +602,7 @@ func TestIssue341_NothingOfTheVaultIsExchangedUntilTheTap(t *testing.T) {
 	if completion.RemoteState != "" && completion.RemoteState != "notSharing" {
 		t.Errorf("the peer sees the bridge's state of the removed vault as %q before the tap, want notSharing", completion.RemoteState)
 	}
-	if !r.offered("removed") || r.configured(t, "removed") {
+	if !r.offeredNow(t, "removed") || r.configured(t, "removed") {
 		t.Fatal("the offer did not wait for the tap")
 	}
 	r.sameConnection(t, connected, "before the tap")
@@ -617,7 +676,7 @@ func TestIssue341_WhatIsPendingIsWhatAFreshConnectionShows(t *testing.T) {
 				c.change(t, r)
 				r.waitClusterConfig(t, mark, "the peer's cluster config after its change")
 			}
-			if got := r.offered("removed"); got != c.offered {
+			if got := r.offeredNow(t, "removed"); got != c.offered {
 				t.Fatalf("offered = %v after the peer's change, want %v", got, c.offered)
 			}
 			now := issue341PendingSnapshot(t)
@@ -659,7 +718,7 @@ func TestIssue341_VaultsRemovedOneAfterAnotherAreEachOfferedAgain(t *testing.T) 
 		r.removeAndExpectTheOffer(t, vault)
 	}
 	for _, vault := range removed {
-		if !r.offered(vault) {
+		if !r.offeredNow(t, vault) {
 			t.Fatalf("the share of %s is no longer pending after the later removals", vault)
 		}
 	}
@@ -720,12 +779,17 @@ func TestIssue341_ARemovalThatOutlastsTheWaitIsOfferedOnceItLands(t *testing.T) 
 		if answer := RemoveFolder(issue341ID("removed")); answer != FolderRemovalNotConfirmedError() {
 			t.Fatalf("RemoveFolder() = %q, want %q", answer, FolderRemovalNotConfirmedError())
 		}
-		if r.offered("removed") {
+		if r.offeredNow(t, "removed") {
 			t.Fatal("offered while the folder is still configured")
 		}
 		held.let()
-		if err := <-blocker; err != nil {
-			t.Fatalf("the unrelated change failed: %v", err)
+		select {
+		case err := <-blocker:
+			if err != nil {
+				t.Fatalf("the unrelated change failed: %v", err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("the unrelated change did not complete within 30 s of its commit being let go")
 		}
 		waitFor(t, "the offer once the queued removal landed", 10*time.Second, func() bool {
 			return r.offered("removed")
@@ -812,7 +876,7 @@ func TestIssue341_AnAnnouncementInTheReplaysGapIsTheOneThatCounts(t *testing.T) 
 		t.Fatalf("the peer did not stop sharing: %v", unshareErr)
 	}
 	r.waitClusterConfig(t, mark, "the peer's cluster config without the vault")
-	if r.offered("removed") {
+	if r.offeredNow(t, "removed") {
 		t.Fatal("the vault is offered again although the peer stopped sharing it in the replay's gap")
 	}
 	now := issue341PendingSnapshot(t)
@@ -891,7 +955,7 @@ func TestIssue341_ADevicePausedInTheSameChangeIsNotReplayed(t *testing.T) {
 			}
 		}
 	})
-	if r.offered("removed") {
+	if r.offeredNow(t, "removed") {
 		t.Fatal("the vault is offered again by a device paused in the same change")
 	}
 }
@@ -911,7 +975,7 @@ func TestIssue341_ADeviceRemovedInTheSameChangeIsNotReplayed(t *testing.T) {
 		}
 		cfg.Devices = kept
 	})
-	if r.offered("removed") {
+	if r.offeredNow(t, "removed") {
 		t.Fatal("the vault is offered again by a device removed in the same change")
 	}
 }
@@ -935,11 +999,21 @@ func TestIssue341_AFolderIgnoredForTheDeviceIsNotReplayed(t *testing.T) {
 			}
 		}
 	})
-	if r.offered("removed") {
+	if r.offeredNow(t, "removed") {
 		t.Fatal("the vault is offered again although it is ignored for the device")
 	}
 	now := issue341PendingSnapshot(t)
 	if fresh := r.pendingAfterAFreshConnection(t, "kept"); now != fresh {
 		t.Fatalf("pending differs from what a fresh connection shows:\n  now:   %s\n  fresh: %s", now, fresh)
 	}
+}
+
+// issue341LoopbackOnly keeps the bridge's engine off discovery, relays and
+// NAT, which StartSyncthing switches on at every start: the tests run on
+// loopback only.
+func issue341LoopbackOnly(cfg *config.Configuration) {
+	cfg.Options.GlobalAnnEnabled = false
+	cfg.Options.LocalAnnEnabled = false
+	cfg.Options.RelaysEnabled = false
+	cfg.Options.NATEnabled = false
 }
