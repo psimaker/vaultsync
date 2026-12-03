@@ -249,7 +249,9 @@ func configuredFolder(id string) (config.FolderConfiguration, bool) {
 // taking the first one and the swap is refused by the engine as a duplicate,
 // and must not be answered as if it had landed where it asked. The instant
 // cannot be hit on purpose, so the test clears the record by hand to stand
-// for it.
+// for it. The change ahead goes through only once the second accept has
+// passed every check before its commit: its answer then comes from the
+// reads after the commit, which is where the path is compared.
 func TestIssue341_ADuplicateTheEngineRefusedIsNotTakenForTheAccept(t *testing.T) {
 	const id = "issue341-duplicate"
 	configDir, root := startEngineForAccepts(t)
@@ -260,13 +262,19 @@ func TestIssue341_ADuplicateTheEngineRefusedIsNotTakenForTheAccept(t *testing.T)
 	queueAnAccept(t, id, first, root)
 	clearAcceptInFlight(id)
 
+	savedMarked, savedReads := acceptMarkedInFlight, acceptReadsMade
+	t.Cleanup(func() { acceptMarkedInFlight, acceptReadsMade = savedMarked, savedReads })
+	acceptMarkedInFlight = func(string) { held.let() }
+	readsMade := false
+	acceptReadsMade = func(string) { readsMade = true }
+
 	lifecycleTimeouts.configCommit = 20 * time.Second
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		held.let()
-	}()
 	second := filepath.Join(root, "Other")
-	if got := AcceptPendingFolder(id, "Other", second, root, false); got != "folder already exists" {
+	got := AcceptPendingFolder(id, "Other", second, root, false)
+	if !readsMade {
+		t.Fatalf("the duplicate accept was answered %q by a check before its commit: the path is never compared", got)
+	}
+	if got != "folder already exists" {
 		t.Fatalf("the duplicate accept = %q, want %q: the first accept's folder was taken for it", got, "folder already exists")
 	}
 	if path, _ := configuredPath(t, id); path != first {
@@ -353,6 +361,55 @@ func TestIssue341_AnAcceptTakenAsTheWaitEndsIsOnDiskWhenAnswered(t *testing.T) {
 	}
 	if AcceptInFlight(id) {
 		t.Fatal("an accept the engine took still counts as in flight")
+	}
+}
+
+// After a wait that ended first, the bridge reads whether the accept is still
+// queued before it reads the configuration. An accept the engine takes in the
+// instant between the two reads is then found configured and answered as
+// accepted, on disk. Read the other way round, it was answered with the
+// timed-out commit, the failure #341 is about, for a vault that is configured.
+func TestIssue341_AnAcceptTakenBetweenTheAnswersTwoReadsIsAccepted(t *testing.T) {
+	const id = "issue341-taken-between-the-reads"
+	configDir, root := startEngineForAccepts(t)
+	held := holdTheQueueWithARemoval(t, configDir)
+	defer overrideLifecycleTimeouts(t)()
+
+	mu.Lock()
+	cfg := stCfg
+	mu.Unlock()
+	saved := acceptReadsMade
+	t.Cleanup(func() { acceptReadsMade = saved })
+	ran, configuredBefore := false, false
+	acceptReadsMade = func(folderID string) {
+		if folderID != id || ran {
+			return
+		}
+		ran = true
+		_, configuredBefore = cfg.Folder(id)
+		held.let()
+		waitFor(t, "the engine to take the accept", 10*time.Second, func() bool {
+			return !AcceptInFlight(id)
+		})
+	}
+
+	lifecycleTimeouts.configCommit = 300 * time.Millisecond
+	path := filepath.Join(root, "Vault")
+	answer := AcceptPendingFolder(id, "Vault", path, root, false)
+	if !ran {
+		t.Fatal("the accept was answered without the reads after its commit")
+	}
+	if configuredBefore {
+		t.Fatal("the accept was configured before the first read: the instant between the reads was not hit")
+	}
+	if answer != "" {
+		t.Fatalf("AcceptPendingFolder() = %q for an accept the engine took between the two reads, want success", answer)
+	}
+	if !issue302Persisted(configDir, id) {
+		t.Error("AcceptPendingFolder() answered the accept done while config.xml did not name it (#465)")
+	}
+	if got, ok := configuredPath(t, id); !ok || got != path {
+		t.Fatalf("configured at %q (%v), want %q", got, ok, path)
 	}
 }
 

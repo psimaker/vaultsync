@@ -282,6 +282,7 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	// still in flight among them, comes before this.
 	forgetEarlierIndexLocked(folderID)
 	markAcceptInFlight(folderID, path)
+	acceptMarkedInFlight(folderID)
 	err = commitConfigLockedTaken(func(cfg *config.Configuration) {
 		cfg.Folders = append(cfg.Folders, newFolder)
 	}, func() {
@@ -291,6 +292,13 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 		// see the folder itself instead of the queued accept.
 		clearAcceptInFlight(folderID)
 	})
+	// After a wait that ended first, whether the accept is still queued is
+	// read before the configuration: the engine clears the entry only once
+	// it has swapped the configuration in, so an accept it takes between the
+	// two reads is found by the second as configured, never answered as a
+	// failure (#341). The Swift poll reads in the same order.
+	stillQueued := err != nil && errors.Is(err, errWaitTimedOut) && acceptInFlight(folderID)
+	acceptReadsMade(folderID)
 	// The engine takes a change into its configuration first and then waits
 	// for its services: an accept that reached the configuration before the
 	// wait ended is accepted, whatever the services still do (#341, as for
@@ -314,7 +322,7 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 		// Applied and gone again, or never applied: nothing to confirm.
 		return "accept did not reach the configuration"
 	}
-	if errors.Is(err, errWaitTimedOut) && acceptInFlight(folderID) {
+	if stillQueued {
 		// Still queued behind another change. It lands once that one is
 		// through, or the engine refuses it. The engine works through its
 		// queue while it stops and saves what it applied, so it may also be
@@ -325,6 +333,17 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	}
 	return fmt.Sprintf("modify config: %v", err)
 }
+
+// acceptMarkedInFlight runs in AcceptPendingFolder once the accept has passed
+// every check and counts as in flight, right before it is handed to the
+// engine. Tests use it to let the change ahead through at that point.
+var acceptMarkedInFlight = func(folderID string) {}
+
+// acceptReadsMade runs in AcceptPendingFolder once its commit has returned,
+// between its read of the queue and its read of the configuration. Tests use
+// it to have the engine take the accept in that instant, and to see that an
+// answer came from the reads after the commit and not from a check before it.
+var acceptReadsMade = func(folderID string) {}
 
 // folderAcceptNotConfirmed is how AcceptPendingFolder answers an accept it
 // handed to the engine and did not see reach the configuration within its
