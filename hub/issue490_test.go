@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -406,6 +407,22 @@ func TestIssue490_AnAttemptCountsOnFromTheFile(t *testing.T) {
 	if _, err := fx.client().Handshake(ctx, fx.code); !errors.As(err, &apiErr) || !strings.Contains(apiErr.Body, "locked") {
 		t.Fatalf("the right code after %d wrong attempts in the file and one more: %v", maxCodeFailures-1, err)
 	}
+
+	// The same for an attempt on a session that was open before the file
+	// held the count.
+	flock = saved
+	fx = newPairingFixture(t)
+	id, confirm := fx.openSession(t, "TULIP-ANCHOR-00")
+	if _, err := fx.store.update(func(st *hubState) error { st.Pairing.Failures = maxCodeFailures - 1; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	flock = func(int, int) error { return syscall.ENOTSUP }
+	if status, msg, err := fx.finishSession(id, confirm); err != nil || status != http.StatusForbidden || !strings.Contains(msg, "rejected") {
+		t.Fatalf("the wrong attempt on the earlier session: HTTP %d %q %v", status, msg, err)
+	}
+	if _, err := fx.client().Handshake(ctx, fx.code); !errors.As(err, &apiErr) || !strings.Contains(apiErr.Body, "locked") {
+		t.Fatalf("the right code after the earlier session's attempt: %v", err)
+	}
 }
 
 // A writer that is refused makes no lock file: one left to the wrong user
@@ -444,10 +461,22 @@ func TestIssue490_ANewLockFileIsWholeBeforeItHasItsName(t *testing.T) {
 	savedEuid, savedChown, savedLink := geteuid, chownLock, linkLock
 	t.Cleanup(func() { geteuid, chownLock, linkLock = savedEuid, savedChown, savedLink })
 	// Root, as far as the decision goes: the new lock is handed to the
-	// folder's owner, this user, which this user may do as well.
+	// folder's owner. That is this user, which this user may do as well; run
+	// as root, the folder is given to another user first.
 	geteuid = func() int { return 0 }
+	owner := os.Geteuid()
+	folder := func() string {
+		dir := t.TempDir()
+		if os.Geteuid() == 0 {
+			owner = 4242
+			if err := os.Chown(dir, 4242, 4343); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
 
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(folder(), "state.json")
 	lock := path + ".lock"
 	handed := 0
 	chownLock = func(f *os.File, uid, gid int) error {
@@ -458,8 +487,8 @@ func TestIssue490_ANewLockFileIsWholeBeforeItHasItsName(t *testing.T) {
 		if fi, err := f.Stat(); err != nil || fi.Mode().Perm() != 0o600 {
 			t.Errorf("the lock file was handed over before it was private: %v %v", fi.Mode().Perm(), err)
 		}
-		if uid != os.Geteuid() {
-			t.Errorf("handed to uid %d, want the folder's owner, uid %d", uid, os.Geteuid())
+		if uid != owner {
+			t.Errorf("handed to uid %d, want the folder's owner, uid %d", uid, owner)
 		}
 		return f.Chown(uid, gid)
 	}
@@ -469,6 +498,8 @@ func TestIssue490_ANewLockFileIsWholeBeforeItHasItsName(t *testing.T) {
 	}
 	if fi, err := os.Lstat(lock); err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("the lock file: %v %v", fi, err)
+	} else if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != owner {
+		t.Fatalf("the lock file belongs to uid %d, want %d", st.Uid, owner)
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 2 {
 		t.Fatalf("a temporary file was left: %v", entries)
@@ -489,7 +520,7 @@ func TestIssue490_ANewLockFileIsWholeBeforeItHasItsName(t *testing.T) {
 	}
 	for _, c := range fails {
 		c.stub()
-		fresh := filepath.Join(t.TempDir(), "state.json")
+		fresh := filepath.Join(folder(), "state.json")
 		_, err := newStateStore(fresh).update(func(st *hubState) error { st.Version = stateVersion; return nil })
 		if err == nil {
 			t.Fatalf("%s: the write went through", c.name)
@@ -632,6 +663,23 @@ func TestIssue490_AsRootAWriteKeepsTheStateFilesOwner(t *testing.T) {
 	}
 	ownerIs(t, fresh, uid, gid, 0o600)
 	ownerIs(t, fresh+".lock", uid, gid, 0o600)
+
+	// As root, a lock file with a second link keeps its owner and mode: the
+	// change would reach the file the other link names.
+	other := filepath.Join(dir, "other")
+	if err := os.Remove(fresh + ".lock"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(other, fresh+".lock"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newStateStore(fresh).update(func(st *hubState) error { st.Pairing.Failures++; return nil }); err == nil || !strings.Contains(err.Error(), "2 links") {
+		t.Fatalf("a lock file with a second link as root: %v", err)
+	}
+	ownerIs(t, other, 0, 0, 0o644)
 
 	// As root, nothing is made or changed at a link's target.
 	target := filepath.Join(t.TempDir(), "target")
