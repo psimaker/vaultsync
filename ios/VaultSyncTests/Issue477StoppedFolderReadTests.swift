@@ -53,6 +53,11 @@ extension EngineBridgeSuites {
             try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: vault))
             try Data("note".utf8).write(to: vault.appendingPathComponent("Note.md"))
             try Data("other".utf8).write(to: vault.appendingPathComponent("Note.sync-conflict-20261127-120000-ABCDEFG.md"))
+            // A device the vault syncs with; it never connects, and within
+            // the engine's first minute it counts as connecting.
+            let peer = TestSupport.samplePeerDeviceID
+            #expect(manager.addDevice(id: peer, name: "Peer") == nil)
+            #expect(manager.shareFolderWithDevice(folderID: folderID, deviceID: peer) == nil)
 
             // The vault synced once, and the active scene has seen its conflict.
             let lastSync = Date(timeIntervalSince1970: 1_790_000_000)
@@ -61,8 +66,18 @@ extension EngineBridgeSuites {
             try #require(await waitUntil {
                 manager.conflictFiles[folderID]?.count == 1
                     && UserDefaults.standard.integer(forKey: Self.baselineKey) == 1
+                    && manager.devices.contains { $0.deviceID == peer }
             })
             #expect(store.load().lastSyncByFolder[folderID] == lastSync)
+            try #require(manager.disconnectedRequiredDeviceIDs.isEmpty)
+
+            // Whether the vault's device ever reads as gone from the
+            // configuration on the way: the device list a stopped engine
+            // answers is empty, while the vault is kept.
+            var deviceReadAsGone = false
+            func sample() {
+                if !manager.disconnectedRequiredDeviceIDs.isEmpty { deviceReadAsGone = true }
+            }
 
             // Every value the baseline takes from here on: a fall to 0 and
             // back within a second is what makes a background run notify again.
@@ -88,7 +103,10 @@ extension EngineBridgeSuites {
                     if first { _ = SyncBridgeService.stopSyncthing() }
                 }
             }
-            try #require(await waitUntil(seconds: 30) { manager._testEngineDeathAutoRestartConsumed() })
+            try #require(await waitUntil(seconds: 30) {
+                sample()
+                return manager._testEngineDeathAutoRestartConsumed()
+            })
             SyncthingManager._testAfterPollCheck.withLock { $0 = nil }
 
             // Read right after the death was handled: the restart needs a
@@ -98,16 +116,19 @@ extension EngineBridgeSuites {
             #expect(manager.lastSyncTimeByFolder[folderID] == lastSync)
 
             // The restarted engine is read again, and its reads apply: the
-            // vault, its state and its conflict are back.
+            // vault, its device, its state and its conflict are back.
             try #require(await waitUntil {
-                manager.isRunning
+                sample()
+                return manager.isRunning
                     && manager.folders.contains { $0.id == folderID }
+                    && manager.devices.contains { $0.deviceID == peer }
                     && manager.folderStatuses[folderID] != nil
                     && manager.conflictFiles[folderID]?.count == 1
             })
             let seen = baselines.withLock { $0 }
             #expect(!seen.contains(0), "the conflict baseline fell to 0 on the way: \(seen)")
             #expect(store.load().lastSyncByFolder[folderID] == lastSync)
+            #expect(!deviceReadAsGone, "the vault's device read as gone from the configuration on the way")
         }
 
         @Test("A poll read that began before a reset applies nothing, and the next read after the engine is attached again applies")

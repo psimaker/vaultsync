@@ -1653,8 +1653,10 @@ final class SyncthingManager {
             #if DEBUG
             SyncthingManager._testAfterPollCheck.withLock { $0 }?()
             #endif
-            let devicesJSON = SyncBridgeService.getDevicesJSON()
+            // The bracket holds the device list too: it is applied only
+            // with the folder list (#477).
             let generationBeforeFolders = SyncBridgeService.eventStreamGeneration()
+            let devicesJSON = SyncBridgeService.getDevicesJSON()
             let foldersJSON = SyncBridgeService.getFoldersJSON()
             let generationAfterFolders = SyncBridgeService.eventStreamGeneration()
             // The engine can stop between the check above and this read —
@@ -1701,7 +1703,11 @@ final class SyncthingManager {
         ) {
             refreshObsidianVisibilityIfInputsChanged()
         }
-        if let data = snapshot.0.data(using: .utf8),
+        // A stopped engine lists no devices; beside the vaults kept above,
+        // every device they sync with would read as gone from the
+        // configuration (`disconnectedRequiredDeviceIDs`) (#477).
+        if snapshot.4.engineRunningAcrossRead,
+           let data = snapshot.0.data(using: .utf8),
            let decoded = try? JSONDecoder().decode([DeviceInfo].self, from: data) {
             applyDeviceList(decoded)
         }
