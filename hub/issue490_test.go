@@ -203,7 +203,7 @@ func TestIssue490_AWriteWaitsABoundedTimeThenFailsClosed(t *testing.T) {
 	start := time.Now()
 	_, err = store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
 	took := time.Since(start)
-	if err == nil || !strings.Contains(err.Error(), "is busy") || !strings.Contains(err.Error(), "nothing was changed") {
+	if err == nil || !strings.Contains(err.Error(), "is busy") || !strings.Contains(err.Error(), "the Hub's state was not changed") {
 		t.Fatalf("a write while another holds the lock: %v", err)
 	}
 	if took < stateLockWait || took > stateLockWait+2*time.Second {
@@ -336,11 +336,19 @@ func TestIssue490_UnusableStateFailsClosedAndNamesTheWayBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Without a lock file, the write makes it before it reads the state, so
+	// the words claim only that the state was not changed.
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
 	_, err = store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
-	says("an unreadable state file", err, "cannot be opened by this user", "Check the mode")
+	says("an unreadable state file", err, "cannot be opened by this user", "the Hub's state was not changed", "Check the mode")
+	if _, lerr := os.Lstat(lock); lerr != nil || strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("an unreadable state file, its lock file made (%v): %v", lerr, err)
+	}
 	// Seen as another user, the same file names its owner and the way back.
 	saved := geteuid
 	geteuid = func() int { return os.Geteuid() + 1 }
@@ -378,9 +386,18 @@ func TestIssue490_AFilesystemWithoutFileLocksFailsClosed(t *testing.T) {
 	saved := flock
 	flock = func(int, int) error { return syscall.ENOTSUP }
 	t.Cleanup(func() { flock = saved })
+	// Without a lock file, the write makes it before it tries the lock, so
+	// the words claim only that the state was not changed.
+	if err := os.Remove(path + ".lock"); err != nil {
+		t.Fatal(err)
+	}
 	_, err := store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
-	if err == nil || !strings.Contains(err.Error(), "does not support the file lock") || !strings.Contains(err.Error(), "Keep the Hub's folder on a local disk") {
+	if err == nil || !strings.Contains(err.Error(), "does not support the file lock") || !strings.Contains(err.Error(), "Keep the Hub's folder on a local disk") ||
+		!strings.Contains(err.Error(), "the Hub's state was not changed") {
 		t.Fatalf("no flock: %v", err)
+	}
+	if _, lerr := os.Lstat(path + ".lock"); lerr != nil || strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("no flock, the lock file made (%v): %v", lerr, err)
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
 		t.Fatal("a write without the lock changed the file")

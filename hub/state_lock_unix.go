@@ -52,6 +52,8 @@ func lockStateFile(statePath string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+	// By now the lock file may have been made or put right, so a failure
+	// from here on says only that the state was not changed.
 	deadline := time.Now().Add(stateLockWait)
 	for {
 		err := flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
@@ -64,13 +66,13 @@ func lockStateFile(statePath string) (func(), error) {
 		if !errors.Is(err, syscall.EWOULDBLOCK) {
 			f.Close()
 			if errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.ENOLCK) || errors.Is(err, syscall.EINVAL) {
-				return nil, fmt.Errorf("the Hub's state is on storage that does not support the file lock the Hub needs to keep it whole (flock on %s: %v), so nothing was changed. Keep the Hub's folder on a local disk, or mount its storage with lock support (for NFS, with its lock service running)", lockPath, err)
+				return nil, fmt.Errorf("the Hub's state is on storage that does not support the file lock the Hub needs to keep it whole (flock on %s: %v); the Hub's state was not changed. Keep the Hub's folder on a local disk, or mount its storage with lock support (for NFS, with its lock service running)", lockPath, err)
 			}
-			return nil, fmt.Errorf("the Hub's state lock %s: %v; nothing was changed", lockPath, err)
+			return nil, fmt.Errorf("the Hub's state lock %s: %v; the Hub's state was not changed", lockPath, err)
 		}
 		if time.Now().After(deadline) {
 			f.Close()
-			return nil, fmt.Errorf("the Hub's state is busy: its lock %s has been held for %s, by another vaultsync-hub or another program on this host; nothing was changed", lockPath, stateLockWait)
+			return nil, fmt.Errorf("the Hub's state is busy: its lock %s has been held for %s, by another vaultsync-hub or another program on this host; the Hub's state was not changed", lockPath, stateLockWait)
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -104,7 +106,7 @@ func openStateLock(lockPath string, want ownerOf) (*os.File, error) {
 		case errors.Is(err, syscall.ELOOP):
 			return nil, fmt.Errorf("the Hub's state lock %s is a link, which the Hub never follows; nothing was changed. Remove the link", lockPath)
 		case errors.Is(err, os.ErrPermission):
-			return nil, notThisUsers("state lock", lockPath, err, want)
+			return nil, notThisUsers("state lock", lockPath, err, want, "nothing was changed")
 		}
 		return nil, fmt.Errorf("the Hub's state lock %s cannot be opened (%v); nothing was changed", lockPath, err)
 	}
@@ -207,24 +209,27 @@ func makeStateLock(lockPath string, want ownerOf) (*os.File, error) {
 
 // notThisUsers explains a state file or lock file this user may not open.
 // One that belongs to another user names it and the way back (wayBack);
-// any other cause, such as a mode, is named as it is.
-func notThisUsers(what, path string, err error, want ownerOf) error {
+// any other cause, such as a mode, is named as it is. unchanged says what
+// was not changed.
+func notThisUsers(what, path string, err error, want ownerOf, unchanged string) error {
 	euid := geteuid()
 	if fi, serr := os.Lstat(path); serr == nil {
 		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != euid {
-			return fmt.Errorf("the Hub's %s %s belongs to uid %d and cannot be opened by this user, uid %d; nothing was changed. %s", what, path, st.Uid, euid, wayBack(euid, want, path))
+			return fmt.Errorf("the Hub's %s %s belongs to uid %d and cannot be opened by this user, uid %d; %s. %s", what, path, st.Uid, euid, unchanged, wayBack(euid, want, path))
 		}
 	}
-	return fmt.Errorf("the Hub's %s %s cannot be opened by this user (%v); nothing was changed. Check the mode of the file and of its folder", what, path, err)
+	return fmt.Errorf("the Hub's %s %s cannot be opened by this user (%v); %s. Check the mode of the file and of its folder", what, path, err, unchanged)
 }
 
 // stateUnreadable is load's error for a state file this user may not read.
+// A write reads the state after it has taken the lock, which may have made
+// the lock file, so it says only that the state was not changed.
 func stateUnreadable(path string, err error) error {
 	want, werr := stateOwnerWanted(path)
 	if werr != nil {
 		return fmt.Errorf("the Hub's state file %s cannot be read by this user (%v)", path, err)
 	}
-	return notThisUsers("state file", path, err, want)
+	return notThisUsers("state file", path, err, want, "the Hub's state was not changed")
 }
 
 // stateOwnerWanted reads the state file's and its folder's owners and returns
