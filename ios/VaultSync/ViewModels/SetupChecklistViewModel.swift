@@ -165,6 +165,21 @@ final class SetupChecklistViewModel {
             )
         }
 
+        // While the offers cannot be read, whether a share is offered is not
+        // known, and nothing is accepted from the rows the last read left
+        // (#464): the advice to accept one, to restore one set aside so it
+        // is accepted, or that none is offered would each be wrong.
+        if syncthingManager.pendingFoldersUnreadable {
+            return ChecklistItem(
+                requirement: .firstShareDetectedOrAccepted,
+                title: L10n.tr("Vault syncing"),
+                description: SyncthingManager.pendingFoldersUnreadableNote,
+                remediation: "",
+                isOptional: false,
+                isComplete: false
+            )
+        }
+
         if !syncthingManager.actionablePendingFolders.isEmpty {
             return ChecklistItem(
                 requirement: .firstShareDetectedOrAccepted,
@@ -186,19 +201,6 @@ final class SetupChecklistViewModel {
                 title: L10n.tr("Vault syncing"),
                 description: L10n.tr("A vault offer was ignored on this iPhone, so it is not accepted automatically."),
                 remediation: L10n.tr("Open \"Ignored shares\" under Pending Shares on the home screen and tap \"Restore Share\". Sharing again from your computer will not create a new offer."),
-                isOptional: false,
-                isComplete: false
-            )
-        }
-
-        // Whether a share is offered is not known while the offers cannot be
-        // read: the advice below would say that none is (#464).
-        if syncthingManager.pendingFoldersUnreadable {
-            return ChecklistItem(
-                requirement: .firstShareDetectedOrAccepted,
-                title: L10n.tr("Vault syncing"),
-                description: SyncthingManager.pendingFoldersUnreadableNote,
-                remediation: "",
                 isOptional: false,
                 isComplete: false
             )

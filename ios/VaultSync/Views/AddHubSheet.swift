@@ -729,7 +729,7 @@ private struct HubDoneStep: View {
             return L10n.fmt("“%@” is on this iPhone", label)
         }
         // A lost answer is never reported as a share.
-        if model.provisionUncertain, state == .waitingForShare {
+        if !state.confirmsSharing(provisionUncertain: model.provisionUncertain) {
             return L10n.fmt("Your Hub may be sharing “%@”", label)
         }
         return L10n.fmt("Your Hub is sharing “%@”", label)

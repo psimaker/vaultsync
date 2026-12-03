@@ -514,4 +514,13 @@ enum HubShareHandoff: Equatable {
         }
         return obsidianConnected ? .accepting : .waitingForObsidian
     }
+
+    /// Whether the step may say that the Hub is sharing the vault. A lost
+    /// answer is never reported as a share: while the Hub's answer is
+    /// uncertain, only an offer or the configured vault confirms it, and
+    /// neither is known while the offers cannot be read (#464).
+    func confirmsSharing(provisionUncertain: Bool) -> Bool {
+        guard provisionUncertain else { return true }
+        return self != .waitingForShare && self != .offersUnreadable
+    }
 }

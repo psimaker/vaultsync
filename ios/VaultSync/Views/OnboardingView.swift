@@ -267,11 +267,15 @@ struct OnboardingView: View {
         )
 
         if !vaultSyncing {
-            ForEach(syncthingManager.actionablePendingFolders) { folder in
-                offerStatusRow(folder)
-            }
+            // Nothing is accepted from the rows the last read left while the
+            // offers cannot be read (#464): the notice alone, not a row that
+            // says it is being accepted.
             if syncthingManager.pendingFoldersUnreadable {
                 PendingSharesUnreadableNotice()
+            } else {
+                ForEach(syncthingManager.actionablePendingFolders) { folder in
+                    offerStatusRow(folder)
+                }
             }
         }
 

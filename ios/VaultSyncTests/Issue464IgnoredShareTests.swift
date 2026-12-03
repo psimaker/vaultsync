@@ -191,12 +191,38 @@ extension EngineBridgeSuites {
                 vaultManager: VaultManager(),
                 subscriptionManager: SubscriptionManager()
             )
+            func firstShare() -> SetupChecklistViewModel.ChecklistItem? {
+                viewModel.items.first { $0.requirement == .firstShareDetectedOrAccepted }
+            }
             manager._testSetRunning(true)
             manager._testApplyPolledPendingRead(.unreadable)
-            let item = viewModel.items.first { $0.requirement == .firstShareDetectedOrAccepted }
+            let item = firstShare()
             #expect(item?.isComplete == false)
             #expect(item?.description == SyncthingManager.pendingFoldersUnreadableNote)
             #expect(item?.remediation.contains("Share your Obsidian vault") != true)
+
+            // Rows the last read left: nothing is accepted from them while
+            // the offers cannot be read, so the checklist does not point at
+            // accepting one, nor at restoring one set aside.
+            let listed = Self.offer("issue464-\(UUID().uuidString)", "Listed")
+            let setAside = Self.offer("issue464-\(UUID().uuidString)")
+            manager._testApplyPolledPendingRead(.list([listed, setAside]))
+            manager.ignorePendingFolder(id: setAside.id)
+            #expect(firstShare()?.description == L10n.tr("A vault offer is waiting to be accepted."))
+            manager._testApplyPolledPendingRead(.unreadable)
+            #expect(firstShare()?.description == SyncthingManager.pendingFoldersUnreadableNote)
+            #expect(firstShare()?.isComplete == false)
+
+            manager._testApplyPolledPendingRead(.list([setAside]))
+            #expect(firstShare()?.description == L10n.tr("A vault offer was ignored on this iPhone, so it is not accepted automatically."))
+            manager._testApplyPolledPendingRead(.unreadable)
+            #expect(firstShare()?.description == SyncthingManager.pendingFoldersUnreadableNote)
+
+            // A vault that syncs is done, whatever the offers say.
+            manager._testSetFolders([SyncthingManager.FolderInfo(
+                id: listed.id, label: "Listed", path: "/tmp/issue464-listed", type: "sendreceive", paused: false, deviceIDs: []
+            )])
+            #expect(firstShare()?.isComplete == true)
         }
 
         @Test("The notice that the list could not be read shows only while the manager polls, which reads it again")
@@ -275,6 +301,14 @@ extension EngineBridgeSuites {
             #expect(status(pending: ["vs-a"], unreadable: true) == .offersUnreadable)
             #expect(status(configured: ["vs-a"], unreadable: true) == .syncing)
             #expect(status(unreadable: false) == .waitingForShare)
+
+            // A lost answer is never reported as a share, also while the
+            // offers cannot be read: the step says the Hub may be sharing.
+            #expect(!HubShareHandoff.offersUnreadable.confirmsSharing(provisionUncertain: true))
+            #expect(!HubShareHandoff.waitingForShare.confirmsSharing(provisionUncertain: true))
+            #expect(HubShareHandoff.accepting.confirmsSharing(provisionUncertain: true))
+            #expect(HubShareHandoff.syncing.confirmsSharing(provisionUncertain: true))
+            #expect(HubShareHandoff.offersUnreadable.confirmsSharing(provisionUncertain: false))
         }
 
         @Test("refreshPendingFolders: an engine that stops during the read, and a failed read, keep the share set aside; a running engine's list cuts it")
