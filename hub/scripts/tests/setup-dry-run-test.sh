@@ -1593,6 +1593,8 @@ $out"
 rm -f "$AGENT_ARGS" "$AGENT_SELF"
 mac_setup >"$SANDBOX/results/run.log" 2>&1 || fail "the bare-agent Mac setup failed:
 $(cat "$SANDBOX/results/run.log")"
+[ -s "$AGENT_SELF" ] || fail "the bare-agent Mac setup did not run the agent:
+$(cat "$SANDBOX/results/run.log")"
 [ ! -e "$(cat "$AGENT_SELF")" ] || fail "the bare installer is still there: $(cat "$AGENT_SELF")"
 [ -z "$(ls -A "$APPS")" ] || fail "an app appeared without one in the release: $(ls -A "$APPS")"
 [ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "the bare-agent Mac setup left temporary files: $(ls -A "$SANDBOX/tmp")"
