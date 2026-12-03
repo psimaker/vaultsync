@@ -244,6 +244,7 @@ VaultSync does not go on in a copy. A copy holds what the vault held when it was
 
 **Afterwards:**
 - The copy stays where it is, untouched. It may hold notes that exist nowhere else: written in the copy, or written on this iPhone and never synced before the vault's folder went away. Compare the two by hand first, then copy over in the Files app only the notes the vault's new folder does not have. If Files asks whether to replace a note, keep both: the one in the new folder is the one your other devices have. Delete the copy only after that.
+- If the vault's own folder still exists in another place and you took step 2, that folder stays untouched too, and it may hold notes written on this iPhone that never synced. Compare it with the vault's new folder in the same way, and copy over only what the new folder does not have.
 - Sync Filters belong to the vault's folder and start fresh in the new one. Set them again on the vault's page before large folders you had excluded start to sync.
 - Never put a copy in a vault's place yourself, under the vault's name in the folder it syncs in. There VaultSync cannot tell it from the vault, and what the copy lacks would be deleted on your other devices.
 

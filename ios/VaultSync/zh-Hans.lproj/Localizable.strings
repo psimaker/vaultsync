@@ -190,7 +190,7 @@
 "Recent scan, sync, connection, and error events will appear here." = "最近的扫描、同步、连接和错误事件会显示在这里。";
 "Reconnect Obsidian Directory" = "重新连接 Obsidian 目录";
 "Reconnect Obsidian Folder" = "重新连接 Obsidian 文件夹";
-"Pull to refresh on the Sync tab. If VaultSync then says that Obsidian access expired, tap Reconnect Obsidian Folder and select the same folder again." = "在“同步”标签页中下拉刷新。如果 VaultSync 随后提示 Obsidian 访问已过期，请轻点“重新连接 Obsidian 文件夹”并重新选择同一个文件夹。";
+"Pull to refresh on the Sync tab. If VaultSync then says that Obsidian access expired, tap Reconnect Obsidian Folder and select the same folder again. Otherwise check that the vault's folder opens in the Files app." = "在“同步”标签页中下拉刷新。如果 VaultSync 随后提示 Obsidian 访问已过期，请轻点“重新连接 Obsidian 文件夹”并重新选择同一个文件夹。否则请检查此 Vault 的文件夹能否在“文件”中打开。";
 "Reconnect devices or add missing peers to restore continuous sync." = "重新连接设备或添加缺失的对端，以恢复持续同步。";
 "Reconnect your Obsidian folder access in VaultSync, then run a foreground rescan." = "在 VaultSync 中重新连接 Obsidian 文件夹访问权限，然后执行一次前台重新扫描。";
 "Registered" = "已注册";
@@ -1067,3 +1067,4 @@
 "The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. VaultSync cannot tell yet whether other vaults are set up in the folder you selected, so it offers no other folder for now." = "你选择的文件夹是副本，不是此 Vault 原来同步所在的文件夹。VaultSync 不会在副本中继续同步。VaultSync 暂时还无法判断你选择的文件夹中是否有其他已配置的 Vault，因此暂时不提供其他文件夹。";
 "Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first." = "VaultSync 所连接的文件夹中仍有已配置的 Vault，选择其他文件夹会使它们与该文件夹断开。VaultSync 保留当前文件夹。你可以重新选择同一个文件夹；如要使用其他文件夹，请先移除在当前文件夹中配置的 Vault。";
 "VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment." = "VaultSync 暂时还无法判断它所连接的文件夹中配置了哪些 Vault，因此暂时保留该文件夹。你可以重新选择同一个文件夹；如要选择其他文件夹，请稍后再试。";
+"VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do." = "VaultSync 暂时还无法判断此文件夹中配置了哪些 Vault。一旦能够判断，此提示会告诉你该怎么做。";

@@ -125,13 +125,18 @@ struct Issue310SelectedFolderVaultsRuleTests {
 /// its keep button follow the one rule, not its own count of vaults.
 @Suite("The notice's text and buttons follow the rule (#310)")
 struct Issue310NoticeTests {
-    private func notice(_ vaults: SyncthingManager.SelectedFolderVaults) throws -> SyncthingManager.SyncIssueItem {
+    private func notice(
+        _ vaults: SyncthingManager.SelectedFolderVaults,
+        folderIDs: [String] = ["a"]
+    ) throws -> SyncthingManager.SyncIssueItem {
         try #require(SyncthingManager.obsidianVisibilityIssues(
-            findings: [.init(kind: .selectedFolderNotAnAppFolder, folderIDs: ["a"], tokens: ["t"])],
+            findings: [.init(kind: .selectedFolderNotAnAppFolder, folderIDs: folderIDs, tokens: ["t"])],
             labels: ["a": "Alpha"],
             selectedFolderVaults: vaults
         ).first)
     }
+
+    private static let waiting = "VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do."
 
     @Test("No vault there whose directory is there: the picker, its step in the text, and nothing to keep")
     func anotherFolderMayBeSelected() throws {
@@ -143,15 +148,41 @@ struct Issue310NoticeTests {
         #expect(!allowed.message.contains("Alpha"))
     }
 
-    @Test("A vault set up there, or no answer yet: no picker, the text says to remove the vaults first, and keeping is offered")
+    @Test("A vault set up there: no picker, the text says to remove the vaults first, and keeping is offered")
     func vaultsAreSetUpThere() throws {
-        for vaults: SyncthingManager.SelectedFolderVaults in [.known(["a"]), .unknown] {
-            let held = try notice(vaults)
-            #expect(!SyncthingManager.noticeOffersFolderPicker(held, selectedFolderVaults: vaults))
-            #expect(SyncthingManager.noticeOffersKeeping(held, selectedFolderVaults: vaults))
-            #expect(held.remediation.contains("remove the vaults here"))
-            #expect(held.message.contains("Alpha"))
+        let held = try notice(.known(["a"]))
+        #expect(!SyncthingManager.noticeOffersFolderPicker(held, selectedFolderVaults: .known(["a"])))
+        #expect(SyncthingManager.noticeOffersKeeping(held, selectedFolderVaults: .known(["a"])))
+        #expect(held.remediation.contains("remove the vaults here"))
+        #expect(held.message.contains("Alpha"))
+    }
+
+    @Test("No answer yet, as during a reconcile: no picker, and the text names neither the picker nor a removal — it waits")
+    func noAnswerYet() throws {
+        // A notice found while the folder held vaults, and one found while
+        // it held none: neither step can be told while the answer is not in.
+        for folderIDs in [["a"], []] {
+            let waiting = try notice(.unknown, folderIDs: folderIDs)
+            #expect(!SyncthingManager.noticeOffersFolderPicker(waiting, selectedFolderVaults: .unknown))
+            #expect(waiting.remediation == Self.waiting)
+            #expect(!waiting.remediation.contains("Select Obsidian's Folder"))
+            #expect(!waiting.remediation.contains("remove"))
+            #expect(SyncthingManager.noticeOffersKeeping(waiting, selectedFolderVaults: .unknown) == !folderIDs.isEmpty)
         }
+    }
+
+    @Test("Without the rule's answer, the finding's own vaults stand for it")
+    func withoutTheAnswer() throws {
+        let withVaults = try #require(SyncthingManager.obsidianVisibilityIssues(
+            findings: [.init(kind: .selectedFolderNotAnAppFolder, folderIDs: ["a"], tokens: ["t"])],
+            labels: ["a": "Alpha"]
+        ).first)
+        #expect(withVaults.remediation.contains("remove the vaults here"))
+        let empty = try #require(SyncthingManager.obsidianVisibilityIssues(
+            findings: [.init(kind: .selectedFolderNotAnAppFolder, folderIDs: [], tokens: ["t"])],
+            labels: [:]
+        ).first)
+        #expect(empty.remediation.hasPrefix("Tap Select Obsidian's Folder."))
     }
 }
 

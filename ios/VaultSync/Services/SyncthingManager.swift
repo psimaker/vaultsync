@@ -742,7 +742,7 @@ final class SyncthingManager {
             // asked only when there is such a notice, since it looks at disk.
             selectedFolderVaults: obsidianVisibilityFindings.contains { $0.kind == .selectedFolderNotAnAppFolder }
                 ? selectedFolderVaults
-                : .unknown
+                : nil
         ))
 
         if !disconnectedRequiredDeviceIDs.isEmpty {
@@ -828,10 +828,13 @@ final class SyncthingManager {
     /// peer has what was changed here. And it never asks for the earlier
     /// copy to be deleted — that copy may hold the only version of a note.
     /// Pure, so the copy and the tier are unit-testable.
+    ///
+    /// `selectedFolderVaults` is the rule's answer for the selected folder
+    /// (#310); without it, the finding's own vaults stand for it.
     nonisolated static func obsidianVisibilityIssues(
         findings: [ObsidianVisibility.Finding],
         labels: [String: String],
-        selectedFolderVaults: SelectedFolderVaults = .unknown
+        selectedFolderVaults: SelectedFolderVaults? = nil
     ) -> [SyncIssueItem] {
         findings.map { finding in
             let names = finding.folderIDs.map { labels[$0] ?? $0 }
@@ -854,23 +857,30 @@ final class SyncthingManager {
                 // What the notice says follows the rule its folder picker
                 // follows (#310, decision 060): while another folder may be
                 // selected — no vault there whose directory is there — it
-                // names that step, not removing the vaults first.
-                let removeFirst = !names.isEmpty && !selectedFolderVaults.allowAnotherFolder
+                // names that step; while vaults are set up there, removing
+                // them first; while that cannot be told, that it waits.
+                let answer = selectedFolderVaults ?? .known(finding.folderIDs)
+                let remediation: String
+                if answer.allowAnotherFolder {
+                    remediation = Self.selectObsidiansFolderStep
+                } else if answer == .unknown {
+                    remediation = L10n.tr("VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do.")
+                } else {
+                    remediation = Self.removeTheVaultsFirstSteps
+                }
                 return SyncIssueItem(
                     kind: .selectedFolderNotObsidiansOwn,
                     title: L10n.tr("Obsidian Cannot Show Vaults From This Folder"),
-                    message: !removeFirst
+                    message: names.isEmpty || answer.allowAnotherFolder
                         ? L10n.tr("The folder VaultSync is connected to is not Obsidian's own folder. Obsidian lists only the folders directly inside its own folder as vaults, so a vault that syncs here never appears there as a vault.")
                         : L10n.fmt(
                             "The folder VaultSync is connected to is not Obsidian's own folder. Obsidian lists only the folders directly inside its own folder as vaults, so what syncs here never appears there as a vault: %@.",
                             names.joined(separator: ", ")
                         ),
-                    // Another folder is offered only once nothing syncs
-                    // here: selecting one earlier would cut the vaults off
-                    // from the folder they live in.
-                    remediation: !removeFirst
-                        ? L10n.tr("Tap Select Obsidian's Folder. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first. Vaults you stopped syncing here are offered again after that: wait ten seconds, close VaultSync in the app switcher and open it again, and accept them under Pending Shares once they show there.")
-                        : L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see your vaults in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vaults here.\n2. This notice then offers Select Obsidian's Folder. Tap it. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first.\n3. Wait ten seconds, then close VaultSync in the app switcher and open it again. Only then are the vaults offered again, as soon as the devices that share them are connected.\n4. Accept the shares again under Pending Shares.\nThe copies that already arrived stay where they are."),
+                    // Another folder is offered only once nothing is set
+                    // up here: selecting one earlier would cut the vaults
+                    // off from the folder they live in.
+                    remediation: remediation,
                     severity: .warning,
                     count: finding.folderIDs.count,
                     folderID: finding.folderIDs.first,
@@ -880,8 +890,18 @@ final class SyncthingManager {
         }
     }
 
+    /// The notice's step while another folder may be selected.
+    private nonisolated static var selectObsidiansFolderStep: String {
+        L10n.tr("Tap Select Obsidian's Folder. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first. Vaults you stopped syncing here are offered again after that: wait ten seconds, close VaultSync in the app switcher and open it again, and accept them under Pending Shares once they show there.")
+    }
+
+    /// The notice's steps while vaults are set up in the selected folder.
+    private nonisolated static var removeTheVaultsFirstSteps: String {
+        L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see your vaults in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vaults here.\n2. This notice then offers Select Obsidian's Folder. Tap it. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first.\n3. Wait ten seconds, then close VaultSync in the app switcher and open it again. Only then are the vaults offered again, as soon as the devices that share them are connected.\n4. Accept the shares again under Pending Shares.\nThe copies that already arrived stay where they are.")
+    }
+
     /// Whether a notice may open the folder picker: only the one about the
-    /// selected folder, and only while no other vault syncs in that folder —
+    /// selected folder, and only while no vault is set up in that folder —
     /// the rule every place that offers the picker holds (decision 060). A
     /// new selected folder replaces the one grant the vaults are read
     /// through; the container-move repair would then take each of them for
@@ -1002,7 +1022,10 @@ final class SyncthingManager {
     /// The selected folder as the last path reconcile was given it — the
     /// one the cards and the notice judge by.
     var selectedFolderVaults: SelectedFolderVaults {
-        vaultsSyncingInSelectedFolder(selectedRoot: lastReconcileObsidianRoot)
+        #if DEBUG
+        if let _previewSelectedFolderVaults { return _previewSelectedFolderVaults }
+        #endif
+        return vaultsSyncingInSelectedFolder(selectedRoot: lastReconcileObsidianRoot)
     }
 
     /// Whether a notice can be put away: there has to be a vault that is
@@ -3441,6 +3464,11 @@ final class SyncthingManager {
     // MARK: - Test hooks
 
     #if DEBUG
+    /// The answer the notice judges by, for a design preview that shows it
+    /// on paths that never settle (#310): settling them would release the
+    /// automatic accept pass over the preview's pending share.
+    @ObservationIgnored var _previewSelectedFolderVaults: SelectedFolderVaults?
+
     /// What `_testUseRemoval` put in the place of the bridge's removal and
     /// of the defaults the removal record is kept in. Compiled for tests
     /// only: a release build has neither.

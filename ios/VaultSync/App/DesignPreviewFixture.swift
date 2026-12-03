@@ -196,6 +196,12 @@ enum DesignPreviewFixture {
                 finding: FolderPathReconciler.Outcome()
             )
         }
+        if screen == .outsideObsidian {
+            // The notice judges by the vaults set up in the selected folder
+            // (#310); on paths that never settle that cannot be told, so the
+            // preview gives the answer a device would: Notes and Work.
+            syncthingManager._previewSelectedFolderVaults = .known([notesID, workID].sorted())
+        }
         if screen == .vaultGoneOthersSync {
             FolderPathReconciler._previewSetRel([workID: "Work", notesID: "Notes"])
         }
