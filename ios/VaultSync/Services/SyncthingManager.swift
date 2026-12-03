@@ -1935,6 +1935,9 @@ final class SyncthingManager {
         let statusSnapshot: ([String: FolderStatusInfo], [String: Data])? = await Task.detached {
             let generationBefore = SyncBridgeService.eventStreamGeneration()
             guard generationBefore != 0, generationBefore == folderGeneration else { return nil }
+            #if DEBUG
+            SyncthingManager._testInPollStatusRead.withLock { $0 }?()
+            #endif
             var statuses: [String: FolderStatusInfo] = [:]
             var conflicts: [String: Data] = [:]
             for folder in currentFolders {
@@ -1949,7 +1952,15 @@ final class SyncthingManager {
             guard SyncBridgeService.eventStreamGeneration() == generationBefore else { return nil }
             return (statuses, conflicts)
         }.value
-        guard let statusSnapshot, attachment == engineAttachment else { return }
+        guard attachment == engineAttachment else { return }
+        guard let statusSnapshot else {
+            // The folder list applied above may have retired the background
+            // warning (#210): the widget follows it in this pass, beside the
+            // states and conflicts last read, which the app shows too
+            // (decision 012).
+            writeWidgetSnapshotIfNeeded()
+            return
+        }
 
         let previousStatuses = folderStatuses
         let newStatuses = statusSnapshot.0
@@ -2116,7 +2127,9 @@ final class SyncthingManager {
     /// Nor does an unreadable list — neither the folders nor the background
     /// warning; returns whether the list was applied. In the poll it runs
     /// before the widget write, so the widget follows a retired warning in
-    /// the same pass (decision 012).
+    /// the same pass (decision 012) — also when the poll's read of the
+    /// states and conflicts is not applied, which writes the widget from
+    /// the states last read.
     @discardableResult
     private func applyFolderRead(json: String, readStartedAt: TimeInterval, engineRunningAcrossRead: Bool) -> Bool {
         guard engineRunningAcrossRead,
@@ -2166,6 +2179,9 @@ final class SyncthingManager {
     private nonisolated static func conflictSnapshot(folderIDs: [String]) -> [String: [ConflictInfo]]? {
         let generationBefore = SyncBridgeService.eventStreamGeneration()
         guard generationBefore != 0 else { return nil }
+        #if DEBUG
+        SyncthingManager._testInConflictRead.withLock { $0 }?()
+        #endif
         var allConflicts: [String: [ConflictInfo]] = [:]
         for folderID in folderIDs {
             let json = SyncBridgeService.getConflictFilesJSON(folderID: folderID)
@@ -3696,6 +3712,17 @@ final class SyncthingManager {
     /// there, as the end of a background run can (#464). Compiled for tests
     /// only.
     nonisolated static let _testAfterPollCheck = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// Runs in the poll's read of the vaults' states and conflicts, after
+    /// its leading generation check and before the first read, on the
+    /// poll's own thread: a test stops the engine there, or resets the
+    /// manager meanwhile (#477). Compiled for tests only.
+    nonisolated static let _testInPollStatusRead = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// Runs in a conflict read (`conflictSnapshot`) after its leading
+    /// generation check and before the first read: a test stops the engine
+    /// there (#477). Compiled for tests only.
+    nonisolated static let _testInConflictRead = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
 
     /// Applies `read` the way the poll does (#464); `attachment` stands for
     /// a read that began under an earlier attachment.

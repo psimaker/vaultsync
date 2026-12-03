@@ -346,6 +346,192 @@ extension EngineBridgeSuites {
                     && manager.folders.contains { $0.id == folderID }
             })
         }
+
+        /// Records every value the conflict baseline takes until removed.
+        private final class BaselineRecorder: @unchecked Sendable {
+            private let values = OSAllocatedUnfairLock(initialState: [Int]())
+            private var observer: NSObjectProtocol?
+
+            init() {
+                observer = NotificationCenter.default.addObserver(
+                    forName: UserDefaults.didChangeNotification, object: nil, queue: nil
+                ) { [values] _ in
+                    let value = UserDefaults.standard.integer(forKey: Issue477StoppedFolderReadTests.baselineKey)
+                    values.withLock { $0.append(value) }
+                }
+            }
+
+            var seen: [Int] { values.withLock { $0 } }
+
+            func remove() {
+                if let observer { NotificationCenter.default.removeObserver(observer) }
+                observer = nil
+            }
+        }
+
+        @Test("An engine that stops inside the poll's read of the vaults' states and conflicts leaves the conflict baseline as it was")
+        func engineStoppingInsideTheStatusRead() async throws {
+            TestSupport.resetSyncthingState()
+            let folderID = "issue477-status-\(UUID().uuidString)"
+            let sandbox = FileManager.default.temporaryDirectory
+                .appendingPathComponent("issue477-status-\(UUID().uuidString)", isDirectory: true)
+            let vault = sandbox.appendingPathComponent("Vault", isDirectory: true)
+            let savedBaseline = UserDefaults.standard.object(forKey: Self.baselineKey)
+            let wasSceneActive = BackgroundSyncService.isSceneActive()
+            let manager = SyncthingManager(
+                syncHistoryStore: SyncHistoryStore(defaults: TestSupport.makeIsolatedDefaults(label: "issue477-status"))
+            )
+            defer {
+                SyncthingManager._testInPollStatusRead.withLock { $0 = nil }
+                manager.stop()
+                BackgroundSyncService.setSceneActive(wasSceneActive)
+                UserDefaults.standard.set(savedBaseline, forKey: Self.baselineKey)
+                TestSupport.resetSyncthingState()
+                try? FileManager.default.removeItem(at: sandbox)
+            }
+
+            BackgroundSyncService.setSceneActive(true)
+            try await startWithAVaultAndAConflict(manager, folderID: folderID, vault: vault)
+            try #require(await waitUntil { UserDefaults.standard.integer(forKey: Self.baselineKey) == 1 })
+            let baselines = BaselineRecorder()
+            defer { baselines.remove() }
+
+            // The engine stops after the read's generation check and before
+            // its reads, which then answer no state and no conflicts; the
+            // next poll finds the engine gone and starts it once more.
+            let stops = OSAllocatedUnfairLock(initialState: 0)
+            SyncthingManager._testInPollStatusRead.withLock {
+                $0 = {
+                    let first = stops.withLock { count in
+                        count += 1
+                        return count == 1
+                    }
+                    if first { _ = SyncBridgeService.stopSyncthing() }
+                }
+            }
+            try #require(await waitUntil(seconds: 30) { manager._testEngineDeathAutoRestartConsumed() })
+            SyncthingManager._testInPollStatusRead.withLock { $0 = nil }
+
+            try #require(await waitUntil {
+                manager.isRunning
+                    && manager.folderStatuses[folderID] != nil
+                    && manager.conflictFiles[folderID]?.count == 1
+            })
+            #expect(!baselines.seen.contains(0), "the conflict baseline fell to 0 on the way: \(baselines.seen)")
+        }
+
+        @Test("A reset of the manager while the poll reads the vaults' states and conflicts: nothing of that read applies, and the next read after the engine is attached again does")
+        func resetInsideTheStatusRead() async throws {
+            TestSupport.resetSyncthingState()
+            let folderID = "issue477-status-reset-\(UUID().uuidString)"
+            let sandbox = FileManager.default.temporaryDirectory
+                .appendingPathComponent("issue477-status-reset-\(UUID().uuidString)", isDirectory: true)
+            let vault = sandbox.appendingPathComponent("Vault", isDirectory: true)
+            let savedBaseline = UserDefaults.standard.object(forKey: Self.baselineKey)
+            let manager = SyncthingManager(
+                syncHistoryStore: SyncHistoryStore(defaults: TestSupport.makeIsolatedDefaults(label: "issue477-status-reset"))
+            )
+            let release = DispatchSemaphore(value: 0)
+            defer {
+                SyncthingManager._testInPollStatusRead.withLock { $0 = nil }
+                release.signal()
+                manager.stop()
+                UserDefaults.standard.set(savedBaseline, forKey: Self.baselineKey)
+                TestSupport.resetSyncthingState()
+                try? FileManager.default.removeItem(at: sandbox)
+            }
+
+            try await startWithAVaultAndAConflict(manager, folderID: folderID, vault: vault)
+
+            // The next read of the states waits after its generation check;
+            // the manager is reset meanwhile while the engine keeps running,
+            // so every read it then makes is a real answer of the engine as
+            // it was before the reset.
+            let armed = OSAllocatedUnfairLock(initialState: true)
+            let reached = OSAllocatedUnfairLock(initialState: false)
+            SyncthingManager._testInPollStatusRead.withLock {
+                $0 = {
+                    let first = armed.withLock { isArmed in
+                        defer { isArmed = false }
+                        return isArmed
+                    }
+                    guard first else { return }
+                    reached.withLock { $0 = true }
+                    _ = release.wait(timeout: .now() + 30)
+                }
+            }
+            try #require(await waitUntil { reached.withLock { $0 } })
+            manager.resetForRestart()
+            release.signal()
+
+            let applied = await waitUntil(seconds: 3) {
+                !manager.folderStatuses.isEmpty || !manager.conflictFiles.isEmpty
+            }
+            #expect(!applied, "a read of the states from before the reset was applied")
+            SyncthingManager._testInPollStatusRead.withLock { $0 = nil }
+
+            #expect(manager.adoptRunningEngine())
+            try #require(await waitUntil {
+                manager.folders.contains { $0.id == folderID }
+                    && manager.folderStatuses[folderID] != nil
+                    && manager.conflictFiles[folderID]?.count == 1
+            })
+        }
+
+        @Test("An engine that stops inside a conflict read after a clean-up changes neither the conflicts shown nor the baseline")
+        func engineStoppingInsideAConflictRead() async throws {
+            TestSupport.resetSyncthingState()
+            let folderID = "issue477-conflict-read-\(UUID().uuidString)"
+            let sandbox = FileManager.default.temporaryDirectory
+                .appendingPathComponent("issue477-conflict-read-\(UUID().uuidString)", isDirectory: true)
+            let vault = sandbox.appendingPathComponent("Vault", isDirectory: true)
+            let savedBaseline = UserDefaults.standard.object(forKey: Self.baselineKey)
+            let wasSceneActive = BackgroundSyncService.isSceneActive()
+            let manager = SyncthingManager(
+                syncHistoryStore: SyncHistoryStore(defaults: TestSupport.makeIsolatedDefaults(label: "issue477-conflict-read"))
+            )
+            defer {
+                SyncthingManager._testInConflictRead.withLock { $0 = nil }
+                manager.stop()
+                BackgroundSyncService.setSceneActive(wasSceneActive)
+                UserDefaults.standard.set(savedBaseline, forKey: Self.baselineKey)
+                TestSupport.resetSyncthingState()
+                try? FileManager.default.removeItem(at: sandbox)
+            }
+
+            BackgroundSyncService.setSceneActive(true)
+            try await startWithAVaultAndAConflict(manager, folderID: folderID, vault: vault)
+            try #require(await waitUntil { UserDefaults.standard.integer(forKey: Self.baselineKey) == 1 })
+            let baselines = BaselineRecorder()
+            defer { baselines.remove() }
+
+            // A clean-up for another note: it removes no copy, so the
+            // vault's one conflict stays on disk. The engine stops inside
+            // the conflict read that follows, after its generation check.
+            let stops = OSAllocatedUnfairLock(initialState: 0)
+            SyncthingManager._testInConflictRead.withLock {
+                $0 = {
+                    let first = stops.withLock { count in
+                        count += 1
+                        return count == 1
+                    }
+                    if first { _ = SyncBridgeService.stopSyncthing() }
+                }
+            }
+            _ = await manager.skipFileAndCleanupConflicts(folderID: folderID, originalPath: "Other.md")
+            SyncthingManager._testInConflictRead.withLock { $0 = nil }
+            #expect(stops.withLock { $0 } == 1, "the conflict read did not run")
+            #expect(UserDefaults.standard.integer(forKey: Self.baselineKey) == 1, "the conflict baseline fell")
+
+            // The poll finds the engine gone and starts it once more; its
+            // read shows the conflict that never went away.
+            try #require(await waitUntil(seconds: 30) {
+                manager._testEngineDeathAutoRestartConsumed()
+                    && manager.isRunning
+                    && manager.conflictFiles[folderID]?.count == 1
+            })
+            #expect(!baselines.seen.contains(0), "the conflict baseline fell to 0 on the way: \(baselines.seen)")
+        }
     }
 }
 
