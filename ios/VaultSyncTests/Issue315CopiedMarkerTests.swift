@@ -282,6 +282,13 @@ extension EngineBridgeSuites {
                     withIntermediateDirectories: true
                 )
                 #expect(manager.addFolder(id: folderID, label: "Vault", path: own.path) == nil)
+                // Right after an engine start the folder can get its marker a
+                // moment after the add, and the add then wrote no record of
+                // the directory the folder syncs in: a copy would be taken
+                // for it (#373). Every reconcile writes that record first, as
+                // here, once the marker is there.
+                try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: own))
+                SyncBridgeService.noteFolderStorage()
                 FolderPathReconciler.setRel(wholeFolder ? "" : "Vault", forFolder: folderID)
                 try write("first version\n", to: "note.md")
                 try write("goes away while VaultSync does not look\n", to: "deleted.md")
@@ -311,8 +318,55 @@ extension EngineBridgeSuites {
                 Issue.record("the folder never indexed \(files) file(s)")
             }
 
+            /// The folder's path as the engine has it. Not the manager's
+            /// `folders`: the manager's poll refreshes that copy, and a poll
+            /// that read the folders before a reconcile moved this one can
+            /// write what it read after the reconcile's own refresh (#373).
             func configuredPath() -> String? {
-                manager.folders.first { $0.id == folderID }.map { FolderPathReconciler.canonical($0.path) }
+                guard let data = SyncBridgeService.getFoldersJSON().data(using: .utf8),
+                      let folders = try? JSONDecoder().decode([SyncthingManager.FolderInfo].self, from: data) else {
+                    return nil
+                }
+                return folders.first { $0.id == folderID }.map { FolderPathReconciler.canonical($0.path) }
+            }
+
+            /// Makes the folder's marker file anew in its place: the same
+            /// content under another file number. The new one is written
+            /// before the old one goes, so it cannot be handed the old one's
+            /// number.
+            func makeTheMarkerAnew() throws {
+                let marker = TestSupport.folderMarkerFile(folderID: folderID, in: own)
+                let replacement = marker.appendingPathExtension("new")
+                try Data(contentsOf: marker).write(to: replacement)
+                try FileManager.default.removeItem(at: marker)
+                try FileManager.default.moveItem(at: replacement, to: marker)
+            }
+
+            /// Puts a copy of the folder's `.stfolder` in its place: another
+            /// directory, with a marker file of the same content — what a
+            /// copy of the vault brings along. The copy is made before the
+            /// original goes, so it cannot be handed the original's numbers.
+            func makeTheMarkerDirectoryAnew() throws {
+                let directory = own.appendingPathComponent(".stfolder", isDirectory: true)
+                let replacement = own.appendingPathComponent(".stfolder-copy", isDirectory: true)
+                try FileManager.default.copyItem(at: directory, to: replacement)
+                try FileManager.default.removeItem(at: directory)
+                try FileManager.default.moveItem(at: replacement, to: directory)
+            }
+
+            /// Rescans until the engine's error reason for the folder is
+            /// `reason`, or until it is idle without an error for nil.
+            func engineSays(reason: String?) async -> Bool {
+                for _ in 0..<100 {
+                    _ = SyncBridgeService.rescanFolder(folderID: folderID)
+                    if let status = SyncBridgeService.getFolderStatus(folderID: folderID),
+                       status.errorReason == reason,
+                       reason != nil || status.state == "idle" {
+                        return true
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                return false
             }
 
             /// A copy made by hand, hidden entries included, and then the
@@ -370,6 +424,28 @@ extension EngineBridgeSuites {
             await rig.manager.reconcileFolderPaths(obsidianRoot: rig.secondRoot.path).value
 
             #expect(rig.manager.foldersWithoutTheirStorage.isEmpty)
+            #expect(rig.configuredPath() == FolderPathReconciler.canonical(rig.secondRoot.path))
+        }
+
+        @MainActor
+        @Test("The path these tests read is the engine's, also when a poll writes what it read before the reconcile after it (#373)")
+        func configuredPathIsTheEngines() async throws {
+            let rig = try await Rig(wholeFolder: true)
+            defer { rig.tearDown() }
+
+            // A poll that read the folders before the folder moved...
+            let readBefore = SyncBridgeService.getFoldersJSON()
+            let readStartedAt = SyncthingManager.monotonicNow()
+            try FileManager.default.moveItem(at: rig.own, to: rig.other)
+            await rig.manager.reconcileFolderPaths(obsidianRoot: rig.secondRoot.path).value
+            // ...and writes it after the reconcile's own refresh, as one did
+            // on the CI runner: the manager's copy names the old place.
+            rig.manager._testApplyPolledFolderRead(json: readBefore, readStartedAt: readStartedAt, engineRunningAcrossRead: true)
+            try #require(
+                rig.manager.folders.first { $0.id == rig.folderID }.map { FolderPathReconciler.canonical($0.path) }
+                    == FolderPathReconciler.canonical(rig.firstRoot.path)
+            )
+
             #expect(rig.configuredPath() == FolderPathReconciler.canonical(rig.secondRoot.path))
         }
 
@@ -476,22 +552,69 @@ extension EngineBridgeSuites {
             let rig = try await Rig()
             defer { rig.tearDown() }
 
-            // The marker is made anew in its place, so the folder is known
-            // by another file than the one recorded when it was added. A
-            // reconcile while the folder is there records the new one.
-            let markerDirectory = rig.own.appendingPathComponent(".stfolder", isDirectory: true)
-            let markerName = try #require(try FileManager.default.contentsOfDirectory(atPath: markerDirectory.path).first)
-            let marker = markerDirectory.appendingPathComponent(markerName)
-            let content = try Data(contentsOf: marker)
-            // The new one is written before the old one goes, so it cannot
-            // be handed the old one's file number.
-            try content.write(to: markerDirectory.appendingPathComponent("\(markerName).new"))
-            try FileManager.default.removeItem(at: marker)
-            try FileManager.default.moveItem(at: markerDirectory.appendingPathComponent("\(markerName).new"), to: marker)
+            // The marker file is made anew inside the folder's own
+            // `.stfolder`. The directory that holds it is the one recorded,
+            // so the engine syncs on, and the reconcile records the new file.
+            try rig.makeTheMarkerAnew()
             await rig.manager.reconcileFolderPaths(obsidianRoot: rig.firstRoot.path).value
+            #expect(await rig.engineSays(reason: nil))
 
             // Moved afterwards, the folder is taken where it is. With the
-            // record from the add it would be refused as a copy.
+            // marker from the add it would be refused as a copy.
+            try FileManager.default.moveItem(at: rig.own, to: rig.other)
+            await rig.manager.reconcileFolderPaths(obsidianRoot: rig.secondRoot.path).value
+
+            #expect(rig.manager.foldersWithoutTheirStorage.isEmpty)
+            #expect(rig.configuredPath() == FolderPathReconciler.canonical(rig.other.path))
+        }
+
+        @MainActor
+        @Test("Another .stfolder in a vault's place moves no record: the engine stops syncing the folder there, and moved afterwards it is a copy (#329)")
+        func anotherMarkerDirectoryMovesNoRecord() async throws {
+            let rig = try await Rig()
+            defer { rig.tearDown() }
+
+            // A copy of `.stfolder` in its place — what a copy put in the
+            // vault's place brings along (#329). The reconcile leaves the
+            // record as it is, and the engine refuses the directory before
+            // its next scan.
+            try rig.makeTheMarkerDirectoryAnew()
+            await rig.manager.reconcileFolderPaths(obsidianRoot: rig.firstRoot.path).value
+            #expect(await rig.engineSays(reason: "folder_not_its_directory"))
+
+            // Moved afterwards, the folder is not the directory it synced
+            // in, and the repair does not re-point it.
+            try FileManager.default.moveItem(at: rig.own, to: rig.other)
+            await rig.manager.reconcileFolderPaths(obsidianRoot: rig.secondRoot.path).value
+
+            #expect(rig.manager.foldersWithoutTheirStorage == [rig.folderID])
+            #expect(rig.configuredPath() == FolderPathReconciler.canonical(rig.own.path))
+        }
+
+        @MainActor
+        @Test("Where no record applies, a reconcile records the folder by the marker it has now (#329)")
+        func aReconcileRecordsTheFolderWhereNoRecordApplies() async throws {
+            let rig = try await Rig()
+            defer { rig.tearDown() }
+
+            // What a restore does to this install's anchor: no record written
+            // before it applies once the engine starts again (decision 063).
+            rig.manager.stop()
+            let anchor = URL(fileURLWithPath: TestSupport.syncthingConfigPath())
+                .appendingPathComponent("vaultsync-storage-anchor")
+            // Kept under another name, so its file number is not handed out
+            // to the new one.
+            try FileManager.default.moveItem(at: anchor, to: anchor.appendingPathExtension("kept"))
+            #expect(SyncBridgeService.startSyncthing(configDir: TestSupport.syncthingConfigPath()) == nil)
+            #expect(rig.manager.adoptRunningEngine())
+
+            // The marker made anew: with no record that applies, the
+            // reconcile records the folder by it, and the engine syncs on.
+            try rig.makeTheMarkerAnew()
+            await rig.manager.reconcileFolderPaths(obsidianRoot: rig.firstRoot.path).value
+            #expect(await rig.engineSays(reason: nil))
+
+            // Moved afterwards, the folder is taken where it is.
             try FileManager.default.moveItem(at: rig.own, to: rig.other)
             await rig.manager.reconcileFolderPaths(obsidianRoot: rig.secondRoot.path).value
 

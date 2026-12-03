@@ -102,7 +102,15 @@ type Options struct {
 	CanStart bool
 	Starting bool
 	Notice   string
+	// Mac: this menu-bar app is VaultSync for Mac's; on Linux it is the
+	// VaultSync menu-bar app on its own. Said where the menu names itself.
+	Mac bool
 }
+
+// noProgramToStart is the line under "VaultSync is not running" when there
+// is no program to start the service with (AgentProgram finds none): none
+// there, one there that cannot be run, or one a look at fails.
+const noProgramToStart = "VaultSync's program cannot be started — run the setup link to set VaultSync up again"
 
 // Render is the view for the agent's report, or for why there is none.
 func Render(st Status, err error, o Options) View {
@@ -120,6 +128,16 @@ func Render(st Status, err error, o Options) View {
 		v.Headline = "VaultSync is not set up on this computer yet"
 		v.Detail = "Run vaultsync setup in a terminal"
 		return v
+	case errors.Is(err, ErrOlderApp):
+		// agent.json is in a newer format than this app reads: the
+		// VaultSync set up here is newer — never "damaged" (#281).
+		v.Glyph = GlyphAttention
+		v.Headline = "This VaultSync menu-bar app is older than the VaultSync set up here"
+		if o.Mac {
+			v.Headline = "This VaultSync for Mac is older than the one set up here"
+		}
+		v.Detail = "Run the setup link to update it"
+		return v
 	case errors.Is(err, ErrNoSocket):
 		// The agent may well run and sync on without its socket: not the
 		// crossed ring that says nothing syncs.
@@ -135,7 +153,13 @@ func Render(st Status, err error, o Options) View {
 		case o.CanStart:
 			v.Start = Action{Title: "Start VaultSync", Enabled: true}
 		default:
-			v.Detail = "Run vaultsync start in a terminal"
+			// No program of VaultSync's to start it with: neither the one
+			// the service names nor VaultSync's own copy is there and can
+			// be run — a removal that stopped after the copy leaves this,
+			// with the vaultsync command gone too, and so does a copy that
+			// lost its execute bit or cannot be looked at. A start cannot
+			// help then; setup can (#290).
+			v.Detail = noProgramToStart
 		}
 		return v
 	case errors.Is(err, ErrOldAgent):
