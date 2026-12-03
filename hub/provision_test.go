@@ -27,23 +27,19 @@ func TestSlugify(t *testing.T) {
 		"Vault.Name.With.Dots":  "vault-name-with-dots",
 		"UPPER lower MiXeD 123": "upper-lower-mixed-123",
 	}
+	// A name with no slug is no error here: whether a name is refused is
+	// checkVaultName's (it refuses "", ".." and "-----"), and which
+	// directory a name without a slug gets is vaultDir's (#438).
 	for in, want := range cases {
-		got, err := slugify(in)
-		if want == "" {
-			if err == nil {
-				t.Errorf("slugify(%q) = %q, want error", in, got)
-			}
-			continue
-		}
-		if err != nil || got != want {
-			t.Errorf("slugify(%q) = %q, %v; want %q", in, got, err, want)
+		if got := slugify(in); got != want {
+			t.Errorf("slugify(%q) = %q; want %q", in, got, want)
 		}
 	}
 	long := make([]byte, maxVaultNameLength+1)
 	for i := range long {
 		long[i] = 'a'
 	}
-	if _, err := slugify(string(long)); !errors.Is(err, errVaultNameTooLong) {
+	if err := checkVaultName(string(long)); !errors.Is(err, errVaultNameTooLong) {
 		t.Errorf("long name: %v", err)
 	}
 }
@@ -79,7 +75,26 @@ func newTestProvisionerRoots(t *testing.T, f *fakeSyncthing, client *SyncthingCl
 		nonEmpty, ok := dirs[path]
 		return ok, !nonEmpty, nil
 	}
-	p.mkdir = func(path string) error { dirs[path] = false; return nil }
+	p.mkdir = func(path string) (bool, error) {
+		if _, ok := dirs[path]; ok {
+			return false, nil
+		}
+		dirs[path] = false
+		return true, nil
+	}
+	// rmdir as the system does it: an empty directory goes, anything else
+	// stays and is refused.
+	p.rmdir = func(path string) error {
+		nonEmpty, ok := dirs[path]
+		switch {
+		case !ok:
+			return os.ErrNotExist
+		case nonEmpty:
+			return errors.New("directory not empty")
+		}
+		delete(dirs, path)
+		return nil
+	}
 	links := map[string]bool{}     // path → is a symbolic link
 	linkErrs := map[string]error{} // path → Lstat fails
 	inspected := &[]string{}       // every path asked about, in order
