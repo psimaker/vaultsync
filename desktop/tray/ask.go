@@ -52,35 +52,35 @@ func newAsker(goos, home string, lookPath func(string) (string, error), getenv f
 }
 
 // zenityEnv is what zenity's environment needs beside this app's: a UTF-8
-// locale where the session has none (#479). zenity reads every --text in the
-// locale's character set, and refuses one with a character outside ASCII in
-// C or POSIX — status 255 and "This option is not available", every version
-// measured, 3.42.1 to 4.2.2 — while nearly every text the pairing shows holds
-// one (a dash, a quote mark, "✓", a vault's name). LC_ALL, because it outranks
-// what the session sets, and because LC_CTYPE alone did not help where LANG
-// named a locale that is not installed. C.UTF-8 is built into glibc since 2.35
-// and was in Debian and Ubuntu before. Its buttons' words, where zenity's own,
-// are then English, as every text of the menu's is. A session whose locale is
-// UTF-8 keeps it, and so its dialogs as they were.
+// locale where the session is in the C locale (#479). zenity reads every
+// --text in the locale's character set, and in C or POSIX refuses one with a
+// character outside ASCII — status 255 and "This option is not available",
+// every version measured, 3.42.1 to 4.2.2 — while nearly every text the
+// pairing shows holds one (a dash, a quote mark, "✓", a vault's name). LC_ALL,
+// because it outranks what the session sets, and because LC_CTYPE alone did
+// not help where LANG named a locale that is not installed. C.UTF-8 is not
+// built into the C library: it has to be installed, as most current
+// distributions do, and where it is not, zenity stays in C, as before. A
+// session that names a locale keeps it, whatever its codeset: in an 8-bit
+// locale zenity showed the text, and there C.UTF-8 would turn that into a
+// refusal wherever it is not installed.
 func zenityEnv(getenv func(string) string) []string {
-	if utf8Locale(getenv) {
+	if !cLocale(getenv) {
 		return nil
 	}
 	return []string{"LC_ALL=C.UTF-8"}
 }
 
-// utf8Locale reports whether the session's character set is UTF-8: the
-// codeset of the locale LC_ALL, else LC_CTYPE, else LANG names — the order in
-// which a program takes them. None set is the C locale, which is ASCII.
-func utf8Locale(getenv func(string) string) bool {
+// cLocale reports whether the session's character type locale is C: the
+// first of LC_ALL, LC_CTYPE and LANG that is set and not empty — the order in
+// which the C library takes them — is C or POSIX, or none is.
+func cLocale(getenv func(string) string) bool {
 	for _, name := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
 		if v := getenv(name); v != "" {
-			_, codeset, _ := strings.Cut(v, ".")
-			codeset, _, _ = strings.Cut(codeset, "@")
-			return strings.EqualFold(codeset, "UTF-8") || strings.EqualFold(codeset, "utf8")
+			return v == "C" || v == "POSIX"
 		}
 	}
-	return false
+	return true
 }
 
 // kdialogEnv is what kdialog's environment needs beside this app's: Qt's
