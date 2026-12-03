@@ -75,6 +75,15 @@ func issue448Fast(t *testing.T, note, limit time.Duration) {
 	t.Cleanup(func() { syncthingPoll, syncthingConversionNote, syncthingConversionLimit = poll, n, l })
 }
 
+// issue448Ctx bounds a test's wait, so that a wait that never ends fails the
+// test instead of hanging it.
+func issue448Ctx(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 // issue448Log collects what a wait says.
 type issue448Log struct {
 	mu    sync.Mutex
@@ -117,7 +126,7 @@ func TestIssue448_TheServiceWaitsThroughAConversionLongerThanItsBudget(t *testin
 	issue448Fast(t, 60*time.Millisecond, time.Hour)
 	url := issue448Syncthing(t, issue448Phase{"converting", 400 * time.Millisecond}, issue448Phase{"up", 0})
 	var log issue448Log
-	client, _, err := waitForSyncthing(context.Background(), url, 50*time.Millisecond, true, log.say)
+	client, _, err := waitForSyncthing(issue448Ctx(t), url, 50*time.Millisecond, true, log.say)
 	if err != nil || client == nil {
 		t.Fatalf("the wait ended during the conversion: %v", err)
 	}
@@ -139,7 +148,7 @@ func TestIssue448_AQuestionToAConvertingSyncthingIsAnsweredAtOnce(t *testing.T) 
 	issue448Fast(t, time.Hour, time.Hour)
 	url := issue448Syncthing(t, issue448Phase{"converting", 0})
 	t0 := time.Now()
-	_, _, err := waitForSyncthing(context.Background(), url, 10*time.Second, false, nil)
+	_, _, err := waitForSyncthing(issue448Ctx(t), url, 10*time.Second, false, nil)
 	if !errors.Is(err, errSyncthingConverting) {
 		t.Fatalf("got %v", err)
 	}
@@ -155,7 +164,7 @@ func TestIssue448_AQuestionToAConvertingSyncthingIsAnsweredAtOnce(t *testing.T) 
 func TestIssue448_StatusSaysSyncthingIsConverting(t *testing.T) {
 	issue448Fast(t, time.Hour, time.Hour)
 	url := issue448Syncthing(t, issue448Phase{"converting", 0})
-	err := cmdStatus(context.Background(), config{apiURL: url})
+	err := cmdStatus(issue448Ctx(t), config{apiURL: url})
 	if !errors.Is(err, errSyncthingConverting) {
 		t.Fatalf("status: %v", err)
 	}
@@ -190,7 +199,7 @@ func TestIssue448_AConversionThatNeverEndsEndsTheWaitAtItsLimit(t *testing.T) {
 	url := issue448Syncthing(t, issue448Phase{"converting", 0})
 	var log issue448Log
 	t0 := time.Now()
-	_, _, err := waitForSyncthing(context.Background(), url, 50*time.Millisecond, true, log.say)
+	_, _, err := waitForSyncthing(issue448Ctx(t), url, 50*time.Millisecond, true, log.say)
 	took := time.Since(t0)
 	if err == nil || !strings.Contains(err.Error(), "still converting its database after") {
 		t.Fatalf("got %v", err)
@@ -218,7 +227,7 @@ func TestIssue448_AfterTheConversionTheBudgetRunsFromItsLastAnswer(t *testing.T)
 	url := issue448Syncthing(t, issue448Phase{"converting", 200 * time.Millisecond}, issue448Phase{"down", 0})
 	var log issue448Log
 	t0 := time.Now()
-	_, _, err := waitForSyncthing(context.Background(), url, 150*time.Millisecond, true, log.say)
+	_, _, err := waitForSyncthing(issue448Ctx(t), url, 150*time.Millisecond, true, log.say)
 	took := time.Since(t0)
 	if err == nil || !strings.Contains(err.Error(), "not reachable after") || errors.Is(err, syncthing.ErrDatabaseMigration) {
 		t.Fatalf("got %v", err)
@@ -243,7 +252,7 @@ func TestIssue448_ConvertingThenDownThenConvertingAgainWaitsOn(t *testing.T) {
 		issue448Phase{"converting", 150 * time.Millisecond},
 		issue448Phase{"up", 0})
 	var log issue448Log
-	client, _, err := waitForSyncthing(context.Background(), url, 250*time.Millisecond, true, log.say)
+	client, _, err := waitForSyncthing(issue448Ctx(t), url, 250*time.Millisecond, true, log.say)
 	if err != nil || client == nil {
 		t.Fatalf("got %v", err)
 	}
