@@ -10,33 +10,45 @@ import (
 
 // #479 and #480: the dialog programs run with what their environment needs
 // beside the menu-bar app's own — a UTF-8 locale for zenity where the session
-// has none, Qt's messages on standard error for kdialog.
+// is in the C locale, Qt's messages on standard error for kdialog.
 
 func env(vars map[string]string) func(string) string {
 	return func(name string) string { return vars[name] }
 }
 
-// zenity refuses every --text with a character outside ASCII in a session
-// without a UTF-8 locale (status 255, "This option is not available", every
-// version from 3.42.1 to 4.2.2). It gets LC_ALL=C.UTF-8 there; a session
-// whose locale is UTF-8 keeps it.
-func TestIssue479_ZenityGetsAUTF8LocaleWhereTheSessionHasNone(t *testing.T) {
-	utf8 := []string{"LC_ALL=C.UTF-8"}
+// zenity refuses every --text with a character outside ASCII in the C locale
+// (status 255, "This option is not available", every version from 3.42.1 to
+// 4.2.2). It gets LC_ALL=C.UTF-8 where the session's character type locale is
+// C: the first of LC_ALL, LC_CTYPE and LANG that is set and not empty is C or
+// POSIX, or none is. A session that names a locale keeps it, whatever its
+// codeset: an 8-bit locale showed the text, and where C.UTF-8 is not installed
+// the variable would load nothing, so zenity would run in C and refuse it.
+func TestIssue479_ZenityGetsAUTF8LocaleOnlyInTheCLocale(t *testing.T) {
+	cUTF8 := []string{"LC_ALL=C.UTF-8"}
 	for name, c := range map[string]struct {
 		vars map[string]string
 		want []string
 	}{
-		"no locale variable":               {nil, utf8},
-		"LANG=C":                           {map[string]string{"LANG": "C"}, utf8},
-		"LANG=POSIX":                       {map[string]string{"LANG": "POSIX"}, utf8},
-		"a locale without a codeset":       {map[string]string{"LANG": "en_US"}, utf8},
-		"Latin-1":                          {map[string]string{"LANG": "de_DE.ISO-8859-1"}, utf8},
-		"LC_ALL=C over a UTF-8 LANG":       {map[string]string{"LC_ALL": "C", "LANG": "en_US.UTF-8"}, utf8},
-		"LC_CTYPE=C over a UTF-8 LANG":     {map[string]string{"LC_CTYPE": "C", "LANG": "en_US.UTF-8"}, utf8},
-		"LANG=de_DE.UTF-8":                 {map[string]string{"LANG": "de_DE.UTF-8"}, nil},
+		"no locale variable":               {nil, cUTF8},
+		"every variable empty":             {map[string]string{"LC_ALL": "", "LC_CTYPE": "", "LANG": ""}, cUTF8},
+		"LANG=C":                           {map[string]string{"LANG": "C"}, cUTF8},
+		"LANG=POSIX":                       {map[string]string{"LANG": "POSIX"}, cUTF8},
+		"LC_ALL empty, LANG=C":             {map[string]string{"LC_ALL": "", "LANG": "C"}, cUTF8},
+		"LC_ALL=C over a UTF-8 LANG":       {map[string]string{"LC_ALL": "C", "LANG": "en_US.UTF-8"}, cUTF8},
+		"LC_ALL=C over a UTF-8 LC_CTYPE":   {map[string]string{"LC_ALL": "C", "LC_CTYPE": "de_DE.UTF-8"}, cUTF8},
+		"LC_CTYPE=C over a UTF-8 LANG":     {map[string]string{"LC_CTYPE": "C", "LANG": "en_US.UTF-8"}, cUTF8},
+		"LANG=C.UTF-8":                     {map[string]string{"LANG": "C.UTF-8"}, nil},
 		"LANG=C.utf8":                      {map[string]string{"LANG": "C.utf8"}, nil},
+		"LANG=de_DE.UTF-8":                 {map[string]string{"LANG": "de_DE.UTF-8"}, nil},
+		"lower-case utf-8":                 {map[string]string{"LANG": "en_US.utf-8"}, nil},
 		"a modifier":                       {map[string]string{"LANG": "sr_RS.UTF-8@latin"}, nil},
+		"Latin-1":                          {map[string]string{"LANG": "de_DE.ISO-8859-1"}, nil},
+		"a locale without a codeset":       {map[string]string{"LANG": "en_US"}, nil},
+		"a UTF-8 locale without a codeset": {map[string]string{"LANG": "en_IN"}, nil},
+		"LC_ALL empty, a UTF-8 LANG":       {map[string]string{"LC_ALL": "", "LANG": "de_DE.UTF-8"}, nil},
+		"LC_ALL UTF-8 over LC_CTYPE=C":     {map[string]string{"LC_ALL": "de_DE.UTF-8", "LC_CTYPE": "C"}, nil},
 		"LC_CTYPE UTF-8 over LANG=C":       {map[string]string{"LC_CTYPE": "C.UTF-8", "LANG": "C"}, nil},
+		"LC_CTYPE Latin-1 over LANG=C":     {map[string]string{"LC_CTYPE": "de_DE.ISO-8859-1", "LANG": "C"}, nil},
 		"LC_ALL UTF-8 over a Latin-1 LANG": {map[string]string{"LC_ALL": "en_US.UTF-8", "LANG": "de_DE.ISO-8859-1"}, nil},
 	} {
 		if got := zenityEnv(env(c.vars)); !reflect.DeepEqual(got, c.want) {
@@ -76,8 +88,10 @@ func TestIssue479_TheZenityAskerRunsWithThatLocale(t *testing.T) {
 	if _, ok := a.(*zenityAsker); !ok || !reflect.DeepEqual(extra, []string{"LC_ALL=C.UTF-8"}) {
 		t.Fatalf("%T %q", a, extra)
 	}
-	if _, extra = extraFor(t, "linux", map[string]string{"LANG": "de_DE.UTF-8"}, "zenity"); extra != nil {
-		t.Fatalf("a UTF-8 session: %q", extra)
+	for _, named := range []string{"de_DE.UTF-8", "de_DE.ISO-8859-1"} {
+		if _, extra = extraFor(t, "linux", map[string]string{"LANG": named}, "zenity"); extra != nil {
+			t.Fatalf("a session in %s: %q", named, extra)
+		}
 	}
 	// osascript is no business of this.
 	if a, extra = extraFor(t, "darwin", map[string]string{"LANG": "C"}); extra != nil {
