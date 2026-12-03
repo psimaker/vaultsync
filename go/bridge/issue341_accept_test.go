@@ -231,10 +231,44 @@ func TestIssue341_AQueuedAcceptsFolderIsTakenByEveryOverlapFloor(t *testing.T) {
 		}
 	})
 
+	// Judged by where a path leads, as a configured folder's path is
+	// (decision 102): a link in the selected folder to the queued accept's
+	// folder is that folder, and a path through it is inside it.
+	t.Run("through a link", func(t *testing.T) {
+		alias := filepath.Join(root, "Alias")
+		issue441Link(t, target, alias)
+		defer os.Remove(alias)
+		for _, consent := range []bool{false, true} {
+			if got := AcceptPendingFolder("issue341-linked", "Alias", alias, root, consent); got != issue441Same {
+				t.Errorf("AcceptPendingFolder(merge consent %v) through a link to a queued accept's folder = %q, want %q", consent, got, issue441Same)
+			}
+		}
+		if AcceptInFlight("issue341-linked") {
+			t.Error("the refused accept was queued")
+		}
+		if got := AddFolder("issue341-linked", "Alias", filepath.Join(alias, "Inner")); got != issue441Inside {
+			t.Errorf("AddFolder through a link into a queued accept's folder = %q, want %q", got, issue441Inside)
+		}
+	})
+
+	// The new path is one place for the whole call (decision 102): with an
+	// accept queued it is looked up once, not once more for each queued
+	// accept it is held against.
+	t.Run("the new path is looked up once", func(t *testing.T) {
+		dir := filepath.Join(root, "Once")
+		issue441Mkdir(t, dir)
+		counts := issue441CountResolutions(t)
+		queueAnAccept(t, "issue341-once", dir, root)
+		handle, walk := counts["handle "+dir], counts["walk "+dir]
+		if handle > 1 || walk > 1 || handle+walk == 0 {
+			t.Errorf("with an accept queued, the new path was looked up %d times by the handle and %d times by the walk, want at most once each and at least once", handle, walk)
+		}
+	})
+
 	held.let()
 	drainTheQueue(t)
-	if n := len(configuredFolderIDs(t)); n != 2 {
-		t.Fatalf("%d folders configured once the queue drained, want the queued accept's and the moved one", n)
+	if n := len(configuredFolderIDs(t)); n != 3 {
+		t.Fatalf("%d folders configured once the queue drained, want the two queued accepts' and the moved one", n)
 	}
 }
 

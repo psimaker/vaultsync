@@ -63,7 +63,7 @@ func AddFolder(id, label, path string) string {
 			return msg
 		}
 	}
-	if msg := queuedAcceptOverlapError(path, ""); msg != "" {
+	if msg := queuedAcceptOverlapError(candidate, ""); msg != "" {
 		return msg
 	}
 
@@ -279,7 +279,7 @@ func SetFolderPath(folderID, newPath string) string {
 	}
 	// An accept still queued in the engine counts as a folder: once it lands
 	// it syncs its path (#341).
-	if queuedAcceptOverlapError(newPath, folderID) != "" {
+	if queuedAcceptOverlapError(candidate, folderID) != "" {
 		return folderPathOverlap
 	}
 

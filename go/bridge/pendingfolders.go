@@ -220,7 +220,7 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	// same refusal as for a configured folder; a target a queued accept is
 	// headed for is taken, so the non-empty check below never has to judge
 	// it, merge consent or not.
-	if msg := queuedAcceptOverlapError(path, ""); msg != "" {
+	if msg := queuedAcceptOverlapError(candidate, ""); msg != "" {
 		return msg
 	}
 
@@ -390,17 +390,24 @@ func markAcceptInFlight(folderID, path string) {
 	acceptsInFlightMu.Unlock()
 }
 
-// queuedAcceptOverlapError holds path against every accept still queued in
-// the engine, except the one of folder except, as against a configured
-// folder: folderPathOverlapError's comparison and its refusal.
-func queuedAcceptOverlapError(path, except string) string {
+// queuedAcceptOverlapError holds candidate against every accept still queued
+// in the engine, except the one of folder except, as against a configured
+// folder: by where the paths lead as well as by their text (decision 102),
+// with the refusal a configured folder gets. The paths are copied out of the
+// queue's lock first: the comparison reads the disk, and the engine's
+// configuration loop takes that lock to clear an accept it has taken.
+func queuedAcceptOverlapError(candidate *place, except string) string {
 	acceptsInFlightMu.Lock()
-	defer acceptsInFlightMu.Unlock()
-	for id, queued := range acceptsInFlight {
-		if id == except {
-			continue
+	queued := make([]string, 0, len(acceptsInFlight))
+	for id, path := range acceptsInFlight {
+		if id != except {
+			queued = append(queued, path)
 		}
-		if msg := folderPathOverlapError(queued, path); msg != "" {
+	}
+	acceptsInFlightMu.Unlock()
+	slices.Sort(queued)
+	for _, path := range queued {
+		if msg := candidate.overlapWith(path); msg != "" {
 			return msg
 		}
 	}
