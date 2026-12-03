@@ -23,6 +23,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/syncthing/syncthing/lib/protocol"
 )
 
 var (
@@ -53,6 +55,16 @@ type ConflictFile struct {
 	ConflictPath  string `json:"conflictPath"`
 	ConflictDate  string `json:"conflictDate"`
 	DeviceShortID string `json:"deviceShortID"`
+	// ThisDevice says that DeviceShortID is one of this device's names: its
+	// own short ID, or the folder's local index ID, under which the engine
+	// counts this device's changes in the folder since decision 087. The
+	// engine names a conflict copy after the device whose change won, so
+	// ThisDevice means that a change made on this device made the copy: the
+	// copy holds the other text, and the note this device's. Any other name
+	// is a device the app shows by DeviceShortID, as before. The name of an
+	// index this device no longer holds — a folder removed and accepted
+	// again — is such another name.
+	ThisDevice bool `json:"thisDevice"`
 }
 
 // conflictPattern matches Syncthing conflict file names.
@@ -316,7 +328,7 @@ func GetConflictFilesJSON(folderID string) string {
 	}
 	defer root.Close()
 
-	scan := conflictScan{conflicts: []ConflictFile{}}
+	scan := conflictScan{conflicts: []ConflictFile{}, mine: thisDevicesNames(folderID)}
 	scan.walk(root, "")
 
 	data, err := json.Marshal(scan.conflicts)
@@ -330,6 +342,8 @@ func GetConflictFilesJSON(folderID string) string {
 type conflictScan struct {
 	conflicts []ConflictFile
 	scanned   int
+	// mine is this device's names in the folder (thisDevicesNames).
+	mine map[string]bool
 }
 
 // walk lists dir, whose path inside the folder is rel ("" for the folder
@@ -391,9 +405,41 @@ func (s *conflictScan) walk(dir *os.Root, rel string) bool {
 			ConflictPath:  filepath.Join(rel, name),
 			ConflictDate:  date,
 			DeviceShortID: shortID,
+			ThisDevice:    s.mine[shortID],
 		})
 	}
 	return true
+}
+
+// thisDevicesNames returns the names under which this device's changes in a
+// folder appear in a conflict copy's name: the device's own short ID, which
+// versions written before decision 087 carry, and the folder's local index
+// ID. A read that fails leaves the index's name out, and such a copy is shown
+// as a device the app does not know; nothing is decided by it.
+//
+// The index ID is asked for only while the folder is in the engine's
+// configuration: the database's GetIndexID makes a folder database and an ID
+// where there is none, and a folder that is gone must not get one. The look
+// and the read run under the bridge's lock, so no removal of the bridge's
+// own comes between them. What is left: a removal that outlasted the
+// bridge's wait (#343) lands on the engine's own time, and if it lands
+// between the look and the read, the read makes an index for a folder that
+// is gone, as the record's write can (#542).
+func thisDevicesNames(folderID string) map[string]bool {
+	mu.Lock()
+	defer mu.Unlock()
+	names := map[string]bool{}
+	if !engineUpLocked() || stDB == nil || stCfg == nil {
+		return names
+	}
+	names[stMyID.Short().String()] = true
+	if _, configured := stCfg.Folder(folderID); !configured {
+		return names
+	}
+	if index, err := stDB.GetIndexID(folderID, protocol.LocalDeviceID); err == nil && index != 0 {
+		names[protocol.ShortID(index).String()] = true
+	}
+	return names
 }
 
 // safePath validates that relPath stays within folderRoot after cleaning.

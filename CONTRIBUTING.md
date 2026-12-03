@@ -37,8 +37,8 @@ An honest picture of what you can build where:
 # VaultSync for Mac and Linux (the desktop agent and its menu-bar app)
 (cd desktop && go test ./... -race && go vet ./...)
 
-# Sync bridge (applies the Syncthing patches first; about 3 min with a warm build cache, longer on a first run; starts real Syncthing instances)
-(cd go && make patch && go test -tags noassets ./bridge)
+# Sync bridge (applies the Syncthing patches first; about 7 min with a warm build cache, longer on a first run; starts real Syncthing instances, so it needs more than go test's default ten-minute timeout)
+(cd go && make patch && go test -tags noassets ./bridge -timeout 20m)
 ```
 
 `gofmt` is enforced by CI for `go/bridge`, `notify`, `hub` and `desktop`: `gofmt -l go/bridge notify hub desktop` should print nothing. The end-to-end runs with real Syncthing binaries, and the checks for `setup.sh`, are in [`hub/README.md`](hub/README.md#run-the-tests) and [`desktop/README.md`](desktop/README.md#run-the-tests).
@@ -55,6 +55,8 @@ An honest picture of what you can build where:
 The full build, signing, and test guide is [`docs/setup.md`](docs/setup.md). If you only touch the Go side, you don't need a Mac at all.
 
 A log line in the app marks every value it shows `privacy: .private`, unless the value is a count or a nil check, or a boolean or fixed kind that the list in `ios/scripts/sync-proof-privacy-lint.sh` names. CI runs that script as **Privacy Lint**; it needs only bash, grep and perl, so it runs on Linux too: `ios/scripts/sync-proof-privacy-lint.sh`.
+
+A change to the Home Screen widget can show it in every state. `ios/scripts/widget-shots/widget-shots.sh <folder>` builds the app for a simulator and puts the small and the medium widget on that simulator's Home Screen. It then saves one picture of each widget per state, language and text size. It runs on macOS only; the script's header lists its options and what it cannot show.
 
 ## Pull request conventions
 

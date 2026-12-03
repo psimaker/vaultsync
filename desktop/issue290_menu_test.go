@@ -59,7 +59,7 @@ func TestIssue290_TheMenusStartReadsTheFolderTheMenuReads(t *testing.T) {
 	if len(args) == 0 || args[0] != "start" {
 		t.Fatalf("the menu runs %q", args)
 	}
-	if err := child.startCommand(args[1:]); err != nil {
+	if err := child.startCommand(context.Background(), args[1:]); err != nil {
 		t.Fatalf("the menu's start: %v", err)
 	}
 	if out := startText(child); !strings.Contains(out, "✓ VaultSync is running again.") {
@@ -79,7 +79,7 @@ func TestIssue290_TheMenusStartReadsTheFolderTheMenuReads(t *testing.T) {
 // they ignore every argument after start: also as before.)
 func TestIssue290_AnOlderMenusBareStartIsAsBefore(t *testing.T) {
 	_, child := menuStartChild(t)
-	if err := child.startCommand(nil); err != nil {
+	if err := child.startCommand(context.Background(), nil); err != nil {
 		t.Fatalf("a bare start: %v", err)
 	}
 	if !strings.HasSuffix(child.lay.Base, filepath.Join("session-state", "vaultsync")) || child.svc.lay.Base != child.lay.Base {
@@ -95,7 +95,7 @@ func TestIssue290_AnOlderMenusBareStartIsAsBefore(t *testing.T) {
 func TestIssue290_StartRefusesStrayArguments(t *testing.T) {
 	for _, args := range [][]string{{"now"}, {"--yes"}, {"--state-dir", "relative/vaultsync"}, {"--state-dir"}} {
 		_, child := menuStartChild(t)
-		if err := child.startCommand(args); err == nil {
+		if err := child.startCommand(context.Background(), args); err == nil {
 			t.Fatalf("start %q was taken:\n%s", args, startText(child))
 		}
 		if out := startText(child); out != "" {
