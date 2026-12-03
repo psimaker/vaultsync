@@ -41,6 +41,6 @@ A config write that Syncthing made answers 200 with an empty body and no content
 
 - A conversion that begins while the service already serves. Its requests fail with the conversion's error instead of counting as done, but the service does not go back into a wait.
 - The helper (`notify/`), which has a client of its own. In #363 it retried with backoff and never restarted.
-- The setup link's waits (decision 090, #364).
+- The setup link's waits (decision 090, #364). Its readiness loop asks `vaultsync-hub status` up to 45 times, 2 s apart; with `status` answering at once during a conversion it gives up after about 2 minutes instead of about 9. The setup link runs a released Hub image, so a Hub release that ships this record needs the setup's own wait for a conversion (#494) first.
 
 **Links.** #448, #363, #364, #438; decisions 001, 062, 068, 090, 099; `hub/syncthing/client.go` (`ErrDatabaseMigration`, `ErrNotAWriteAnswer`), `hub/syncthing.go` (`waitForSyncthing`), `hub/main.go` (`connect`); `TestIssue448_*` in `hub` and `hub/syncthing`, and `TestE2EIssue448_ASuccessfulWriteAnswersWithAnEmptyBody`.
