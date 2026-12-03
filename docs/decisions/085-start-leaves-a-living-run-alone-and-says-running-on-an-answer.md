@@ -41,4 +41,6 @@
 
 **Amended.** By decision 093 (#416): point 3's third bullet no longer holds without an answer — `start` names no build then, since only a running agent says which build runs. With an answer, the agent's build mark decides between this build and another; a run left alone whose program was replaced since is another build.
 
+**Amended.** By decision 098 (#290's third point): overlapping starts are covered. start takes `start.lock` for its look-and-act, waiting for it if another start, stop or removal holds it, and on a Mac once more for point 4's guard, which does not wait: where the lock is held, the guard does not look. It never holds the lock across its wait for the answer. A start that waited leaves a running job alone also before its run holds the engine lock, whoever held the lock, and a start whose answer wait ends after a `vaultsync stop` or a removal says so and loads nothing.
+
 **Links.** #290, #267, #175, #288, #413; decisions 053, 077, 078, 079.
