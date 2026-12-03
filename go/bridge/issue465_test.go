@@ -184,9 +184,9 @@ func TestIssue465_AKillAfterTheModelDroppedARemovedFolderDoesNotBringItBack(t *t
 		})
 		// The model's removal and the bridge's write run side by side from
 		// the moment the engine takes the change, and a kill between the two
-		// is the race decision 096 leaves open. The write gets a moment; with
-		// the change held, nothing else writes the file, the wrapper's timer
-		// included.
+		// is the race decision 096 leaves open. The write gets a moment and
+		// must come within it; with the change held, nothing else writes the
+		// file, the wrapper's timer included.
 		written := false
 		for deadline := time.Now().Add(2 * time.Second); !written && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 			written = issue302PersistedWithout(configDir, issue465Removed)
@@ -203,6 +203,10 @@ func TestIssue465_AKillAfterTheModelDroppedARemovedFolderDoesNotBringItBack(t *t
 
 	configDir := testConfigDir(t)
 	said := issue465KillChildWhenReady(t, "^TestIssue465_AKillAfterTheModelDroppedARemovedFolderDoesNotBringItBack$", configDir)
+	if said["written"] != "true" {
+		t.Errorf("config.xml still named the removed vault 2s after the model dropped its database, while RemoveFolder waited "+
+			"(written: %q): the write did not come when the engine took the change", said["written"])
+	}
 
 	if errMsg := StartSyncthing(configDir); errMsg != "" {
 		t.Fatalf("StartSyncthing() after the kill = %q", errMsg)
