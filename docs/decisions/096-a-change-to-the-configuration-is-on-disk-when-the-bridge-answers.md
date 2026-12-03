@@ -24,10 +24,10 @@ A pause the launch shield makes (#45, decision 001) was lost the same way, and t
    - Then the wrapper takes the change (`w.cfg = to`, `:323`) and only after that tells its services (`:325`). Nothing takes a change back once it is taken: a service that cannot apply it only marks that a restart is needed (`:344`).
    - The bridge learns that the change was taken when `Modify` returns without an error. It learns whether the change altered the configuration by the wrapper's own test, on copies of both sides; a call whose change alters nothing writes nothing.
    - The file may lead the services, but never lag behind them. A start completes every change the file names: it starts an added folder, keeps a paused one paused, and drops the database of every folder the file does not name (`lib/syncthing/syncthing.go:200`). A file behind the services is what brought a removed vault back.
-2. **Lock.** The write in the call runs under the bridge's `mu`, which the caller holds for the whole call. `Save` takes the wrapper's lock. The lock order is `mu`, then the engine's writer (point 5), then the wrapper's.
+2. **Lock.** The write in the call runs under the bridge's `mu`, which the caller holds for the whole call. `Save` takes the wrapper's lock. The lock order is `mu`, then the engine's writer (point 5), then the writer's save lock (point 4), then the wrapper's.
    - No stop or start runs meanwhile, so the wrapper written is the running engine's.
    - The event logger that `Save` reports to is running: only a stop or a failed start cancels it, and a stop ends the writer first.
-   - The write is synchronous work and has no deadline of its own (038).
+   - The write is synchronous work and has no deadline of its own (038). A late write in progress (point 5) holds the save lock for its own `Save` only, as long as the wrapper's lock would make the call wait anyway.
 3. **Cost.** One write per call that alters the configuration.
    - Linux (btrfs): 3.3 ms median with 1 folder, 4.4 ms with 30, at most 8.9 ms (200 writes each).
    - Mac (APFS, `F_FULLFSYNC`, as on the iPhone): 9.9 ms and 11.0 ms median, at most 41 ms.
@@ -35,6 +35,7 @@ A pause the launch shield makes (#45, decision 001) was lost the same way, and t
    - A launch and a background run write nothing. The engine writes the file at a start only when it is new or its format moves (`lib/syncthing/utils.go:88-117`), and the start's own settings and migrations alter nothing after the first start. The calls that do write there act only on a finding: a path repair after a moved container, a pause of the launch shield, an accepted share.
 4. **A failed write** does not change the answer. A change the engine has taken is live, and it is answered as it would be without the write: answering a failure would make the app act as if the change had not happened (the lesson of #343).
    - **It is written again.** The next change through the bridge writes the file, even one that alters nothing, until a write succeeds. The wrapper's timer writes it once more if the change armed it: it fires once, five seconds after the first unsaved change. A stop writes it too.
+   - **Each write and its record are one step.** The bridge writes under `mu` and the late writer (point 5) under its own lock, so two writes can overlap. A save lock holds each write together with its record of whether it reached the disk. Without it, a write that reached the disk first could record its success after a newer write recorded its failure, and the next change would not write again.
    - **The bridge logs one line** with the error's kind and no path or name. It goes to the process's standard error: the bridge has no log the app keeps, and the engine's own log output stays discarded.
    - **`FlushConfiguration` writes now and answers whether the file holds the configuration**: `""`, or `config.xml was not written: <kind>`. It is for a caller that must know a change is on disk before it records that the change was made, such as the launch shield's one-time pause. Its answer is how the app's log can keep a failed write. Nothing in the app calls it yet.
    - The app shows nothing new.
@@ -42,7 +43,7 @@ A pause the launch shield makes (#45, decision 001) was lost the same way, and t
    - A change the engine took within the wait was written then; a service that outlasts the wait changes nothing on disk.
    - **A change still queued when the wait ends** (#343's "not confirmed") is written when the engine takes it, by the engine's writer (`configWrites`).
      - The writer does not wait for `mu`: another call can hold `mu` for its whole wait while the model already drops a removed folder's database, and that call can answer `""` before it lets go.
-     - The writer has a lock of its own and lives as long as its engine. A stop ends it before it stops the engine, after a write in progress: no late write begins once a stop has begun, and the stop's own last write comes after it (075).
+     - The writer has a lock of its own and lives as long as its engine. Ending it is a stop's first step, inside the stop's own deadline (038), before the engine stops. It waits for a write in progress, no late write begins after it, and the stop's own last write comes after it (075). A write that a slow disk holds up makes the stop overrun its deadline like any other part of it, and the next start waits for it.
      - A start that fails ends the writer with the early services.
    - **If the engine stops first**, its stop writes whatever it took (075). A change it never took never lands, and the writer waiting for it ends with the engine; the goroutine inside the engine that handed the change over is #468's.
    - **A removal answered as done after the wait**, because it landed in the instant the wait ended, is written by `RemoveFolder` before it answers `""`. Any call that answers success for a change that landed after its wait does the same.

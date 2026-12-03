@@ -13,6 +13,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -98,13 +101,18 @@ func TestIssue465_EachChangeIsInConfigXMLWhenTheCallReturns(t *testing.T) {
 // drops the database of every folder it does not name. A vault removed and
 // a share accepted just before the kill must come back as the bridge
 // answered them: the removed one not configured, the accepted one
-// configured with the index it had.
+// configured with the index it had and shared with the device that offered
+// it.
 func TestIssue465_AKillRightAfterTheAnswersKeepsWhatTheBridgeAnswered(t *testing.T) {
 	if os.Getenv(issue465ChildEnv) != "" {
 		configDir := os.Getenv(issue465DirEnv)
 		root := filepath.Join(configDir, "Vaults")
 		issue465StartWithVaultOnDisk(t, configDir, issue465Removed, filepath.Join(root, "Kept"))
 		removedIndex := issue465IndexID(t, issue465Removed)
+		// A share is offered by a device this one knows.
+		if errMsg := AddDevice(issue465Peer, "Peer"); errMsg != "" {
+			t.Fatalf("AddDevice() = %q", errMsg)
+		}
 		issue465OfferFrom(t, issue465Peer)
 		if errMsg := AcceptPendingFolder(issue465Accepted, "Shared", filepath.Join(root, "Shared"), root, false); errMsg != "" {
 			t.Fatalf("AcceptPendingFolder() = %q", errMsg)
@@ -133,37 +141,62 @@ func TestIssue465_AKillRightAfterTheAnswersKeepsWhatTheBridgeAnswered(t *testing
 	if !configured[issue465Accepted] {
 		t.Errorf("the share accepted before the kill is not configured, and the start dropped its database (database lists it: %t)",
 			issue465DatabaseLists(t, issue465Accepted))
-	} else if now := issue465IndexID(t, issue465Accepted).String(); now != said["accepted-index"] {
-		t.Errorf("the share accepted before the kill has index %s, want the %s it had", now, said["accepted-index"])
+	} else {
+		if now := issue465IndexID(t, issue465Accepted).String(); now != said["accepted-index"] {
+			t.Errorf("the share accepted before the kill has index %s, want the %s it had", now, said["accepted-index"])
+		}
+		if !issue465SharedWith(t, issue465Accepted, issue465Peer) {
+			t.Error("the share accepted before the kill is no longer shared with the device that offered it")
+		}
 	}
 }
 
 // The engine takes a change into its configuration first and then waits for
 // every service: the model stops a removed folder, takes away its marker and
 // drops its database there. Another service that is slow with the same
-// change holds the wait open after the model has dropped the database, and
-// the bridge answers once its own wait ends (#343). A kill in that time must
-// not bring the vault back: configured again with no index, the engine
-// takes it for a new folder, makes its marker again and syncs it — into a
-// directory that holds files, without the question an accept asks.
+// change holds the bridge's call open after the model has dropped the
+// database. A kill while the call still waits must not bring the vault back:
+// configured again with no index, the engine takes it for a new folder,
+// makes its marker again and syncs it — into a directory that holds files,
+// without the question an accept asks. A write after the wait, as the
+// engine's own API makes it, comes too late for this kill.
 func TestIssue465_AKillAfterTheModelDroppedARemovedFolderDoesNotBringItBack(t *testing.T) {
 	if os.Getenv(issue465ChildEnv) != "" {
 		configDir := os.Getenv(issue465DirEnv)
 		issue465StartWithVaultOnDisk(t, configDir, issue465Removed, filepath.Join(configDir, "Vaults", "Kept"))
 		removedIndex := issue465IndexID(t, issue465Removed)
+		// RemoveFolder holds the bridge's lock for its whole wait.
+		store := issue315Store(t)
 		held := newHeldCommitter(removesFolder(issue465Removed))
 		subscribeHeld(t, held)
-		lifecycleTimeouts.configCommit = 300 * time.Millisecond
-		answer := RemoveFolder(issue465Removed)
-		waitFor(t, "the model to drop the removed folder's database", 10*time.Second, func() bool {
-			return !issue465DatabaseLists(t, issue465Removed)
-		})
+		// The wait outlasts everything below: the kill comes while the call
+		// still waits.
+		lifecycleTimeouts.configCommit = 5 * time.Minute
+		answered := make(chan string, 1)
+		go func() { answered <- RemoveFolder(issue465Removed) }()
 		select {
 		case <-held.entered:
-		default:
+		case <-time.After(10 * time.Second):
 			t.Fatal("the removal's commit was not held")
 		}
-		issue465Say("answer", fmt.Sprintf("%q", answer))
+		waitFor(t, "the model to drop the removed folder's database", 10*time.Second, func() bool {
+			return !issue465StoreLists(t, store, issue465Removed)
+		})
+		// The model's removal and the bridge's write run side by side from
+		// the moment the engine takes the change, and a kill between the two
+		// is the race decision 096 leaves open. The write gets a moment; with
+		// the change held, nothing else writes the file, the wrapper's timer
+		// included.
+		written := false
+		for deadline := time.Now().Add(2 * time.Second); !written && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			written = issue302PersistedWithout(configDir, issue465Removed)
+		}
+		select {
+		case answer := <-answered:
+			t.Fatalf("RemoveFolder() answered %q before the kill, want it still waiting", answer)
+		default:
+		}
+		issue465Say("written", fmt.Sprint(written))
 		issue465Say("removed-index", removedIndex.String())
 		issue465ReadyToDie()
 	}
@@ -175,9 +208,9 @@ func TestIssue465_AKillAfterTheModelDroppedARemovedFolderDoesNotBringItBack(t *t
 		t.Fatalf("StartSyncthing() after the kill = %q", errMsg)
 	}
 	if configuredFolderIDs(t)[issue465Removed] {
-		t.Errorf("the vault removed before the kill (bridge answer %s, its database already dropped) is configured again: "+
-			"index %s before the removal, %s now, state %q", said["answer"], said["removed-index"],
-			issue465IndexID(t, issue465Removed), issue465FolderState(t, issue465Removed))
+		t.Errorf("the vault removed before the kill (killed while RemoveFolder waited, its database already dropped; "+
+			"config.xml without it at the kill: %s) is configured again: index %s before the removal, %s now, state %q",
+			said["written"], said["removed-index"], issue465IndexID(t, issue465Removed), issue465FolderState(t, issue465Removed))
 	}
 }
 
@@ -344,8 +377,16 @@ func TestIssue465_AFailedWriteKeepsTheAnswerAndIsWrittenAgain(t *testing.T) {
 	if !configuredFolderIDs(t)[issue465Added] {
 		t.Fatal("the folder is not configured")
 	}
-	if issue302Persisted(configDir, issue465Added) {
+	// The write failed before its rename: the previous file is whole.
+	onDisk, err := issue465ReadConfigXML(configDir)
+	if err != nil {
+		t.Fatalf("config.xml after the failed write: %v", err)
+	}
+	if _, ok := onDisk.folders[issue465Added]; ok {
 		t.Fatal("config.xml names the folder although its directory could not be written")
+	}
+	if _, ok := onDisk.folders[issue465Removed]; !ok {
+		t.Fatal("config.xml lost the vault it named before the failed write")
 	}
 	line := logged.String()
 	if !strings.Contains(line, "config.xml was not written (permission denied)") {
@@ -524,6 +565,103 @@ func TestIssue465_ALateWriterEndsWithItsEngine(t *testing.T) {
 	t.Logf("the writer was gone %v after the stop began, while the engine was still stopping", gone)
 }
 
+// The bridge writes under its lock and the late writer under its own, so two
+// writes can run at once. Each write and its record of whether it reached the
+// disk are one step: a write that reached the disk first and recorded its
+// success last would hide the failure of the newer write, and the next change
+// that alters nothing would not write again. Here the first write has
+// reached the disk and not yet said so when the second one fails.
+func TestIssue465_AnEarlierWriteDoesNotHideALaterFailure(t *testing.T) {
+	var logged bytes.Buffer
+	configWriteLog.SetOutput(&logged)
+	t.Cleanup(func() { configWriteLog.SetOutput(os.Stderr) })
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	w := &configWrites{live: true, ended: make(chan struct{}), cfg: issue465SavingWrapper{save: func() error {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+			return nil
+		}
+		return syscall.ENOSPC
+	}}}
+	letFirst := sync.OnceFunc(func() { close(release) })
+	defer letFirst()
+
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- w.write() }()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first write never began")
+	}
+	go func() { second <- w.write() }()
+	// The second write either waits for the first, or has already failed.
+	for deadline := time.Now().Add(10 * time.Second); len(second) == 0 && !issue465AWriteWaitsForAnother(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the second write neither finished nor waited for the first")
+		}
+	}
+	letFirst()
+	if err := <-first; err != nil {
+		t.Fatalf("first write = %v, want success", err)
+	}
+	if err := <-second; !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("second write = %v, want %v", err, syscall.ENOSPC)
+	}
+	if !w.unwritten() {
+		t.Fatal("the newer write failed, and the record says the file holds the configuration: the next change would not write again")
+	}
+}
+
+// The stop ends the late writer first and waits for a write in progress. That
+// wait is part of the stop's own deadline (decision 038): a write held up by
+// a slow disk makes the stop answer its timeout and free the bridge's lock,
+// and the next start waits until the stop, the write included, is through.
+func TestIssue465_AStopWaitsForALateWriteOnlyWithinItsDeadline(t *testing.T) {
+	configDir := testConfigDir(t)
+	if errMsg := StartSyncthing(configDir); errMsg != "" {
+		t.Fatalf("StartSyncthing() = %q", errMsg)
+	}
+	mu.Lock()
+	writes := stConfigWrites
+	mu.Unlock()
+	// A late write in progress.
+	writes.mu.Lock()
+	letWriter := sync.OnceFunc(writes.mu.Unlock)
+	defer letWriter()
+
+	defer overrideLifecycleTimeouts(t)()
+	lifecycleTimeouts.stop = 300 * time.Millisecond
+	stopped := make(chan string, 1)
+	go func() { stopped <- StopSyncthing() }()
+	var errMsg string
+	select {
+	case errMsg = <-stopped:
+	case <-time.After(10 * time.Second):
+		letWriter()
+		<-stopped
+		t.Fatal("the stop waited for the late write past its own deadline, with the bridge's lock held")
+	}
+	if want := "stop: timed out after 300ms"; errMsg != want {
+		t.Fatalf("StopSyncthing() during a late write = %q, want %q", errMsg, want)
+	}
+	if got := StartSyncthing(configDir); got != "start: the previous engine is still stopping" {
+		t.Fatalf("StartSyncthing() while the stop waits for the write = %q, want it refused", got)
+	}
+
+	letWriter()
+	mu.Lock()
+	pending := stStopPending
+	mu.Unlock()
+	select {
+	case <-pending:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the stop did not finish once the write was done")
+	}
+}
+
 // A call that changes nothing writes nothing: a start over a current
 // config.xml — every launch and every background run — and a change to
 // values the configuration already has. The file is replaced by each write,
@@ -572,7 +710,8 @@ func TestIssue465_ACallThatChangesNothingDoesNotWriteTheFile(t *testing.T) {
 // the wrapper's lock, and the configuration only moves forward, so the file
 // a call leaves is never older than the call: here a Save runs without a
 // pause beside the calls, and after each answer the file names every folder
-// added so far.
+// added so far. At least one of those saves lands while the calls run, or
+// the test raced nothing.
 func TestIssue465_NoOlderFileWinsWhenWritesRace(t *testing.T) {
 	configDir := testConfigDir(t)
 	if errMsg := StartSyncthing(configDir); errMsg != "" {
@@ -582,47 +721,62 @@ func TestIssue465_NoOlderFileWinsWhenWritesRace(t *testing.T) {
 	cfg := stCfg
 	mu.Unlock()
 	stop := make(chan struct{})
-	saved := make(chan int)
+	stopped := make(chan struct{})
+	first := make(chan struct{})
+	var saves atomic.Int64
 	go func() {
-		n := 0
+		defer close(stopped)
 		for {
 			select {
 			case <-stop:
-				saved <- n
 				return
 			default:
 			}
 			if err := cfg.Save(); err == nil {
-				n++
+				if saves.Add(1) == 1 {
+					close(first)
+				}
 			}
 		}
 	}()
+	end := func() {
+		close(stop)
+		<-stopped
+	}
+	select {
+	case <-first:
+	case <-time.After(10 * time.Second):
+		end()
+		t.Fatal("no racing save succeeded before the calls began")
+	}
 
+	before := saves.Load()
 	var added []string
 	for i := 0; i < 30; i++ {
 		id := fmt.Sprintf("issue465-race-%02d", i)
 		if errMsg := AddFolder(id, "Vault", filepath.Join(configDir, "Vaults", id)); errMsg != "" {
-			close(stop)
-			<-saved
+			end()
 			t.Fatalf("AddFolder(%s) = %q", id, errMsg)
 		}
 		added = append(added, id)
 		onDisk, err := issue465ReadConfigXML(configDir)
 		if err != nil {
-			close(stop)
-			<-saved
+			end()
 			t.Fatalf("after AddFolder(%s): config.xml unreadable: %v", id, err)
 		}
 		for _, want := range added {
 			if _, ok := onDisk.folders[want]; !ok {
-				close(stop)
-				<-saved
+				end()
 				t.Fatalf("after AddFolder(%s): config.xml lacks %s", id, want)
 			}
 		}
 	}
-	close(stop)
-	t.Logf("%d racing saves beside 30 calls", <-saved)
+	during := saves.Load() - before
+	end()
+	if during == 0 {
+		t.Fatal("no racing save succeeded while the 30 calls ran: the test raced nothing")
+	}
+	t.Logf("%d racing saves beside 30 calls", during)
 }
 
 // --- helpers -----------------------------------------------------------------
@@ -807,6 +961,46 @@ func issue465LateWriters() int {
 	return count
 }
 
+// issue465AWriteWaitsForAnother reports whether a write of config.xml waits
+// for another one to finish, from a dump of every goroutine.
+func issue465AWriteWaitsForAnother() bool {
+	buf := make([]byte, 1<<16)
+	n := runtime.Stack(buf, true)
+	for n == len(buf) {
+		buf = make([]byte, 2*len(buf))
+		n = runtime.Stack(buf, true)
+	}
+	for _, g := range strings.Split(string(buf[:n]), "\n\n") {
+		if strings.Contains(g, ".(*configWrites).write(") && strings.Contains(g, "sync.(*Mutex).") {
+			return true
+		}
+	}
+	return false
+}
+
+// issue465SavingWrapper is a configuration wrapper whose Save the test
+// decides. Nothing else of it is used.
+type issue465SavingWrapper struct {
+	config.Wrapper
+	save func() error
+}
+
+func (w issue465SavingWrapper) Save() error { return w.save() }
+
+// issue465SharedWith reports whether the running engine shares the folder
+// with the device.
+func issue465SharedWith(t *testing.T, folderID, device string) bool {
+	t.Helper()
+	id, err := protocol.DeviceIDFromString(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	folder, ok := stCfg.Folder(folderID)
+	mu.Unlock()
+	return ok && folder.SharedWith(id)
+}
+
 func issue465FileNumber(t *testing.T, path string) uint64 {
 	t.Helper()
 	n, err := fileNumber(path)
@@ -822,7 +1016,13 @@ func issue465FileNumber(t *testing.T, path string) uint64 {
 // issue465DatabaseLists reports whether the engine's database holds a folder.
 func issue465DatabaseLists(t *testing.T, id string) bool {
 	t.Helper()
-	lister, ok := issue315Store(t).(interface{ ListFolders() ([]string, error) })
+	return issue465StoreLists(t, issue315Store(t), id)
+}
+
+// issue465StoreLists asks store, taken while the bridge's lock was free.
+func issue465StoreLists(t *testing.T, store engineDatabase, id string) bool {
+	t.Helper()
+	lister, ok := store.(interface{ ListFolders() ([]string, error) })
 	if !ok {
 		t.Fatal("the engine's database cannot list its folders — adjust the test for this Syncthing version")
 	}
@@ -906,10 +1106,12 @@ func issue465KillChildWhenReady(t *testing.T, pattern, configDir string) map[str
 	readyAt := time.Now()
 	_ = child.Process.Kill()
 	killedIn := time.Since(readyAt)
-	_ = child.Wait()
 	if !answered {
-		<-ready // the reader is done with what the child wrote
+		// The reader is done with what the child wrote before Wait closes
+		// the pipe.
+		<-ready
 	}
+	_ = child.Wait()
 	if !ok {
 		t.Fatalf("the child never got ready:\n--- its output ---\n%s--- its stderr ---\n%s", all.String(), stderr.String())
 	}

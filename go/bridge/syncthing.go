@@ -223,15 +223,22 @@ var stConfigWrites *configWrites
 // engine takes it, by writeWhenTaken, and not under mu: another call can hold
 // mu for its whole wait while the model already drops a removed folder's
 // database. Its own lock keeps that write to the engine's life: the stop ends
-// the writer before it stops the engine, after a write in progress, so no
-// late write runs once a stop has begun, and the stop's own last write comes
+// the writer as its first step, before it stops the engine and within its own
+// deadline, after a write in progress, so the stop's own last write comes
 // after it (#302). A start that fails cancels the early services without a
 // stop, and the writer ends with them.
+//
+// Lock order: mu, then w.mu, then w.saving, then the wrapper's own.
 type configWrites struct {
 	cfg   config.Wrapper
 	mu    sync.Mutex
 	live  bool          // guarded by mu
 	ended chan struct{} // closed when live turns false
+	// saving makes each write and its record in failed one step: the bridge
+	// writes under mu and the late writer under w.mu, so without it a write
+	// that reached the disk first could record its success after a later
+	// write had recorded its failure, and the next change would not write.
+	saving sync.Mutex
 	// failed records that the last write did not reach the disk: the next
 	// change writes again, altered or not.
 	failed atomic.Bool
@@ -274,6 +281,8 @@ func (w *configWrites) write() error {
 	if w == nil {
 		return errors.New("syncthing not running")
 	}
+	w.saving.Lock()
+	defer w.saving.Unlock()
 	err := w.cfg.Save()
 	w.failed.Store(err != nil)
 	if err != nil {
@@ -606,20 +615,14 @@ func configurePrivacySafeLogging() {
 // Returns "" on success, otherwise the timeout text.
 func stopEngineLocked() string {
 	app, sdb, earlyCancel, earlyDone := stApp, stDB, stEarlyCancel, stEarlyDone
-	directoryCheck := stDirectoryCheck
+	directoryCheck, writes := stDirectoryCheck, stConfigWrites
 	stApp, stDB, stEarlyCancel, stEarlyDone = nil, nil, nil, nil
-	stDirectoryCheck, stIndexes = nil, nil
+	stDirectoryCheck, stIndexes, stConfigWrites = nil, nil, nil
 	stStorageAnchor, stStorageAnchorErr = 0, nil
 	stEventSub = nil
 	stRunning = false
 	stExited = false
 	stExitReason = ""
-
-	// No late write of config.xml begins once the stop has begun, and one in
-	// progress finishes first: the stop's own last write below comes after it
-	// (#465).
-	stConfigWrites.end()
-	stConfigWrites = nil
 
 	// Order matters: the App's services still use the config wrapper and
 	// the event logger while they shut down, so the early supervisor is
@@ -656,6 +659,10 @@ func stopEngineLocked() string {
 	stopped := make(chan struct{})
 	err := awaitWithin("stop", lifecycleTimeouts.stop, func() error {
 		defer close(stopped)
+		// No late write of config.xml begins after this, and one in progress
+		// finishes first: the stop's own last write comes after it (#465).
+		// It waits for that write, so it is part of the bounded stop (038).
+		writes.end()
 		if app != nil {
 			app.Stop(svcutil.ExitSuccess)
 		}
