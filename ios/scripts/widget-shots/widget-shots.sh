@@ -212,6 +212,17 @@ stored_snapshot() {
     xcrun simctl spawn "$UDID" defaults read "$domain" vaultsync.widget.snapshot 2>/dev/null
 }
 
+# The state the stored snapshot holds, named as in --states (empty if none).
+stored_state() {
+    stored=$(stored_snapshot)
+    stored_status=$(printf '%s' "$stored" | sed -n 's/.*"status":"\([^"]*\)".*/\1/p')
+    [ -n "$stored_status" ] || return 0
+    case $stored in
+        *'"lastSyncTime":""'*) echo "$stored_status:never" ;;
+        *) echo "$stored_status" ;;
+    esac
+}
+
 # --- place -------------------------------------------------------------------
 if step place; then
     [ -d "$APP" ] || fail "no app at $APP; run the build step first"
@@ -277,8 +288,10 @@ if ! step place; then
     xcrun simctl install "$UDID" "$APP" || fail "could not install $APP"
 fi
 take
-cp "$CHECK" "$LAST"
-last_state=""
+cp "$CHECK" "$LAST" || fail "could not copy $CHECK"
+# The widget shows what an earlier run stored: a first state equal to it may
+# leave the picture as it is.
+last_state=$(stored_state)
 count=0
 for language in $LANGUAGES; do
     use_language "$language"
@@ -304,10 +317,10 @@ for language in $LANGUAGES; do
                     done
                 fi
                 name=$(echo "$state" | tr ':' '-')
-                cp "$CHECK" "$dir/$name-medium.png"
+                cp "$CHECK" "$dir/$name-medium.png" || fail "could not save $dir/$name-medium.png"
                 # shellcheck disable=SC2086
                 crop "$SHOT" $SMALL "$dir/$name-small.png"
-                cp "$CHECK" "$LAST"
+                cp "$CHECK" "$LAST" || fail "could not copy $CHECK"
                 last_state=$state
                 count=$((count + 2))
             done

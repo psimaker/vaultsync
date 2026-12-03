@@ -27,11 +27,13 @@ final class PlaceWidgets: XCTestCase {
         goHome()
         try goToVaultSyncsPage()
         save("start")
-        if vaultSyncWidgets().count < 2 {
-            // The gallery shows the small size first and the medium one a
-            // page to the left.
-            try addVaultSyncWidget(galleryPage: 0, name: "small")
-            try addVaultSyncWidget(galleryPage: 1, name: "medium")
+        let placed = widgetFrames()
+        if placed.small == nil || placed.medium == nil {
+            // Only the missing size is added, so a run after a partial one
+            // adds no second widget of a size. The gallery shows the small
+            // size first and the medium one a page to the left.
+            if placed.small == nil { try addVaultSyncWidget(galleryPage: 0, name: "small") }
+            if placed.medium == nil { try addVaultSyncWidget(galleryPage: 1, name: "medium") }
             let done = springboard.buttons["Done"]
             if done.waitForExistence(timeout: 3) { done.tap() }
             sleep(2)
@@ -145,22 +147,25 @@ final class PlaceWidgets: XCTestCase {
         !frame.isEmpty && springboard.frame.contains(frame)
     }
 
-    /// The two widgets' frames in points. A widget's own frame is the
-    /// element inside its icon that carries the app's name; the icon's frame
-    /// also takes in the name below the widget. The medium one is wider than
-    /// tall.
-    private func writeFrames(to path: String) throws {
-        print(springboard.debugDescription)
+    /// The frames in points of VaultSync's small and medium widget on the
+    /// visible page. A widget's own frame is the element inside its icon that
+    /// carries the app's name; the icon's frame also takes in the name below
+    /// the widget. The medium one is wider than tall.
+    private func widgetFrames() -> (small: CGRect?, medium: CGRect?) {
         var small: CGRect?
         var medium: CGRect?
         for icon in vaultSyncWidgets() {
             let content = icon.otherElements.matching(NSPredicate(format: "label == %@", "VaultSync")).firstMatch
-            guard content.exists else {
-                throw PlacementFailed(description: "no widget inside the icon at \(icon.frame)")
-            }
+            guard content.exists else { continue }
             let frame: CGRect = content.frame
             if frame.width > frame.height * 1.5 { medium = frame } else { small = frame }
         }
+        return (small, medium)
+    }
+
+    private func writeFrames(to path: String) throws {
+        print(springboard.debugDescription)
+        let (small, medium) = widgetFrames()
         guard let small, let medium else {
             throw PlacementFailed(description: "VaultSync's small and medium widget are not both on the Home Screen")
         }
