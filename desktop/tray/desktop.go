@@ -28,6 +28,20 @@ func execRunner(ctx context.Context, name string, args []string, stdin string) (
 	return runCommand(ctx, exec.CommandContext(ctx, name, args...), stdin)
 }
 
+// envRunner is execRunner with extra entries in the program's environment:
+// this app's own environment, then extra, whose entries win over the same
+// names before them. Without extra it is execRunner.
+func envRunner(extra []string) runner {
+	if len(extra) == 0 {
+		return execRunner
+	}
+	return func(ctx context.Context, name string, args []string, stdin string) (string, string, int, error) {
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Env = append(os.Environ(), extra...)
+		return runCommand(ctx, cmd, stdin)
+	}
+}
+
 // startRunner is execRunner for a program that must outlive this one: it
 // finishes what it started after a quit, with nobody left to read what it
 // says.
@@ -278,17 +292,32 @@ func lookAt(path string) (bool, error) {
 
 // notifyCommand is the program that shows a notification: osascript on a
 // Mac, notify-send on Linux when it is there.
+//
+// On Linux the body is always escaped: "&", "<" and ">" go as entities. A
+// body holds text from outside, such as a Hub's refusal or a vault's name, and
+// a notification server may draw it as markup (the Desktop Notifications
+// specification's "body-markup": <b>, <i>, <u>, <a href>, <img>). Whether it
+// lists that capability does not say whether it draws markup: dunst 1.12.2
+// without a "markup" line lists none and draws a raw body's tags. Only a
+// server set to draw none, such as dunst with "markup = no", shows the
+// entities as typed, which is the cost. The title is this app's own, and no
+// server measured draws markup there. A Mac's notification shows text as it
+// is.
 func notifyCommand(goos string, lookPath func(string) (string, error), text string) (name string, args []string, stdin string, ok bool) {
 	switch goos {
 	case "darwin":
 		return "osascript", nil, `display notification ` + appleScriptString(text) + ` with title ` + appleScriptString(dialogTitle), true
 	case "linux":
 		if _, err := lookPath("notify-send"); err == nil {
-			return "notify-send", []string{"--", dialogTitle, text}, "", true
+			return "notify-send", []string{"--", dialogTitle, markupEscaper.Replace(text)}, "", true
 		}
 	}
 	return "", nil, "", false
 }
+
+// markupEscaper writes the three characters the specification gives a
+// meaning in a body as entities.
+var markupEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // Notify shows a notification, or does nothing where none can be shown;
 // what it shows is also in the menu, so a failure is not reported. It
@@ -296,6 +325,11 @@ func notifyCommand(goos string, lookPath func(string) (string, error), text stri
 // at most (a notification service that does not answer must not stall
 // the menu).
 func Notify(goos string, lookPath func(string) (string, error)) func(ctx context.Context, text string) {
+	return notifyWith(goos, lookPath, execRunner)
+}
+
+// notifyWith is Notify with the runner passed in.
+func notifyWith(goos string, lookPath func(string) (string, error), run runner) func(ctx context.Context, text string) {
 	return func(_ context.Context, text string) {
 		name, args, stdin, ok := notifyCommand(goos, lookPath, text)
 		if !ok {
@@ -304,7 +338,7 @@ func Notify(goos string, lookPath func(string) (string, error)) func(ctx context
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			_, _, _, _ = execRunner(ctx, name, args, stdin)
+			_, _, _, _ = run(ctx, name, args, stdin)
 		}()
 	}
 }
