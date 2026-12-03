@@ -380,6 +380,24 @@ func TestIssue224_PipedInputIsNoTerminal(t *testing.T) {
 	}
 }
 
+// A Hub without a vault: Syncthing answers its folder list with [], which is
+// an answer (only a list without a body is none), and the device goes.
+func TestIssue224_ADeviceOfAHubWithoutAVaultIsRemoved(t *testing.T) {
+	fx := newRemoveFixture(t)
+	fx.fake.mu.Lock()
+	fx.fake.folders = nil
+	fx.fake.mu.Unlock()
+	if err := removeDevice(context.Background(), fx.client, "BBBBBBB", fx.options(idOldHermes, nil)); err != nil {
+		t.Fatalf("a removal from a Hub without a vault: %v\n%s", err, fx.out)
+	}
+	if !strings.Contains(fx.out.String(), "✓ BBBBBBB (hermes) is removed from the Hub.\n") {
+		t.Fatalf("the output:\n%s", fx.out)
+	}
+	if got := fx.recordIDs(t); !reflect.DeepEqual(got, sortedIDs(idNewHermes, idLaptop)) {
+		t.Fatalf("records: %v", got)
+	}
+}
+
 // A device off the list but still on a vault — no real engine leaves that —
 // is not called removed, and the vault is named cleaned.
 func TestIssue224_ADeviceStillOnAVaultIsNotCalledRemoved(t *testing.T) {

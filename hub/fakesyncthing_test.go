@@ -255,7 +255,13 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case path == "/rest/config/folders" && r.Method == http.MethodGet:
-		write(f.folders)
+		// Syncthing answers [] when it has no folder, never null (read on
+		// 1.30.0 and 2.1.7); device remove reads null as no answer.
+		folders := f.folders
+		if folders == nil {
+			folders = []folderConfig{}
+		}
+		write(folders)
 	case path == "/rest/config/folders" && r.Method == http.MethodPost:
 		f.folderWrites++
 		var fc folderConfig
