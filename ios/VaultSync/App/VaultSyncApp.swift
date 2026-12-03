@@ -24,7 +24,9 @@ struct VaultSyncApp: App {
 
     init() {
         let syncthing = SyncthingManager()
-        let vault = VaultManager()
+        // The grant asks the engine's manager which vaults sync in the
+        // selected folder before it takes another one (#310, decision 060).
+        let vault = VaultManager(environment: .live(syncthingManager: syncthing))
         _syncthingManager = State(initialValue: syncthing)
         _vaultManager = State(initialValue: vault)
         _shareAccept = State(initialValue: ShareAcceptCoordinator(

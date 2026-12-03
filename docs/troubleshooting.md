@@ -241,11 +241,12 @@ VaultSync never moves, recreates, or deletes folders on its own, and a rescan ca
 VaultSync does not go on in a copy. A copy holds what the vault held when it was made, and VaultSync would take every difference since then for a change you made and send it to your other devices: a note the copy lacks as a deletion, an older note as the current version. A vault you moved to another folder under "On My iPhone" is not a copy: syncing goes on in it, with whatever you changed in it while VaultSync was not running. A vault moved between storage locations — out of iCloud Drive, or off an external drive — can arrive as newly created files; VaultSync then takes it for a copy, and step 2 is the way on.
 
 **Fix:**
-1. If the vault's own folder still exists in another place, tap **Reconnect to Obsidian** and select the folder that contains it — or the vault's folder itself, if the card says that the folder you selected is the copy. Selecting another folder cuts every other vault that syncs in the current folder off from the folder it lives in, so do this only when the folder you select contains all your vaults.
+1. If the vault's own folder still exists in another place, tap **Reconnect to Obsidian** and select the folder that contains it — or the vault's folder itself, if the card says that the folder you selected is the copy. The card offers it only while no other vault is set up in the folder you selected — syncing, paused or stopped: another folder would cut those vaults off from the folder they live in, and VaultSync refuses it then. While other vaults are set up there, or while VaultSync cannot tell yet, the card says so, and step 2 is the way on — unless the folder you selected is itself the copy: then the card offers the selection once no other vault is set up there.
 2. Otherwise tap **Remove This Vault**, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under **Pending Shares** once it shows there. If the share says that its folder already holds files, that folder is the copy: do not combine them — tap **Choose Vault…** and give the vault another folder name. The vault then arrives in a folder of its own, complete, from your other devices.
 
 **Afterwards:**
 - The copy stays where it is, untouched. It may hold notes that exist nowhere else: written in the copy, or written on this iPhone and never synced before the vault's folder went away. Compare the two by hand first, then copy over in the Files app only the notes the vault's new folder does not have. If Files asks whether to replace a note, keep both: the one in the new folder is the one your other devices have. Delete the copy only after that.
+- If the vault's own folder still exists in another place and you took step 2, that folder stays untouched too, and it may hold notes written on this iPhone that never synced. Compare it with the vault's new folder in the same way, and copy over only what the new folder does not have.
 - Sync Filters belong to the vault's folder and start fresh in the new one. Set them again on the vault's page before large folders you had excluded start to sync.
 - Never put a copy in a vault's place yourself, under the vault's name in the folder it syncs in. VaultSync stops a vault when it finds another folder in its place ([A Different Folder Is in the Vault's Place](#a-different-folder-is-in-the-vaults-place)), but it cannot tell every copy from the vault, and what a copy it takes for the vault lacks would be deleted on your other devices.
 
@@ -301,7 +302,7 @@ VaultSync re-derives every vault's location from your Obsidian folder on launch,
 **Looks like:** "VaultSync cannot access this folder" / reconnect required; background sync can't access Obsidian; a previously working vault stops.
 
 **Fix:**
-1. Tap **Reconnect to Obsidian** and re-select the same Obsidian folder in the Files picker.
+1. Tap **Reconnect Obsidian Folder** on the card "Obsidian access expired" and select the same Obsidian folder again in the Files picker. VaultSync notices lost access when you return to it or pull down on the Sync tab; until then, a vault's own card offers **Reconnect to Obsidian** only while no other vault is set up in the folder you selected.
 2. Keep VaultSync in the foreground and run a rescan.
 3. If a vault points at storage that's truly gone, use **Remove this vault** (it only stops syncing on this iPhone — your other devices keep their notes).
 

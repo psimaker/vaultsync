@@ -91,7 +91,11 @@ struct Issue315CopiedMarkerTests {
                 reason: "folder_path_missing",
                 hasObsidianMapping: true,
                 foundDirectoryIsNotItsStorage: refused,
-                syncsSelectedFolderItself: wholeFolder
+                syncsSelectedFolderItself: wholeFolder,
+                // No other vault is set up in the selected folder, so the
+                // card offers Reconnect and its text names the selection
+                // (#310: a card names no selection it does not offer).
+                selectedFolderVaults: .known([])
             )
         }
         let gone = folder(refused: false).explanation
