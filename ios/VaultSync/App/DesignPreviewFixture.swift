@@ -8,9 +8,16 @@ import Foundation
 /// a paired peer. `-design-preview-screen <name>` picks the screen.
 ///
 /// Like every UI-audit fixture it runs with engine management disabled (see
-/// `UIAuditFixture`): nothing here starts the engine, touches a bookmark, or
-/// writes to disk, and paths never settle, so the automatic share-accept pass
-/// stays parked (decision 008). Compiled out of release builds.
+/// `UIAuditFixture`): nothing here starts the engine or touches a bookmark.
+/// Paths never settle, so the automatic share-accept pass stays parked
+/// (decision 008) — except on the screens of a vault's card (`earlier-copy`,
+/// `overlapping-vault`, `vault-gone-others-sync`), which settle them as the
+/// reconcile at launch would, because a card offers another folder only on
+/// settled paths (#310). Those screens seed no pending share, so the pass
+/// has nothing to accept. The settled reconcile reads the Obsidian
+/// visibility findings again, which may record what it found in the
+/// standard defaults; with the fixture's two vaults directly in the
+/// selected folder it finds nothing. Compiled out of release builds.
 enum DesignPreviewFixture {
     enum Screen: String {
         /// Everything synced — the calm home screen.
@@ -179,6 +186,11 @@ enum DesignPreviewFixture {
             // runs at launch, with nothing found — what it found is set
             // below.
             syncthingManager._testSetLastReconcileObsidianRoot(root)
+            // The rule looks at the disk for each vault's directory; the
+            // fixture's paths are not on it. Notes is there, Work is gone.
+            syncthingManager.directoryLook = { path in
+                path.hasSuffix("/Notes") ? .there : .notThere
+            }
             syncthingManager._testFinishReconcile(
                 syncthingManager._testBeginReconcile(),
                 finding: FolderPathReconciler.Outcome()

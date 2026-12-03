@@ -3,11 +3,13 @@ import Testing
 @testable import VaultSync
 
 /// The folder picker is offered, and a folder other than the selected one is
-/// taken, only while no other vault syncs in the selected folder (#310,
+/// taken, only while no other vault is set up in the selected folder (#310,
 /// decision 060). A new selection replaces the one grant those vaults are
 /// read through and cuts them off from the folder they live in; the vault
-/// card's "Reconnect to Obsidian" opened the picker without that rule.
-@Suite("The folder picker only while no other vault syncs in the selected folder (#310)")
+/// card's "Reconnect to Obsidian" opened the picker without that rule. A
+/// vault counts unless a look at the disk, made when asking, finds its
+/// directory not there — never by its last polled status.
+@Suite("The folder picker only while no other vault is set up in the selected folder (#310)")
 struct Issue310SelectedFolderVaultsRuleTests {
     private let root = "/vs310/Obsidian"
 
@@ -17,8 +19,8 @@ struct Issue310SelectedFolderVaultsRuleTests {
         pathsSettled: Bool = true,
         folderListPending: Bool = false,
         folders: [(id: String, path: String)],
-        unreachable: Set<String> = [],
-        excluding: String? = nil
+        excluding: String? = nil,
+        look: (String) -> SyncthingManager.DirectoryLook = { _ in .there }
     ) -> SyncthingManager.SelectedFolderVaults {
         SyncthingManager.vaultsSyncing(
             inSelectedFolder: root,
@@ -26,8 +28,8 @@ struct Issue310SelectedFolderVaultsRuleTests {
             pathsSettled: pathsSettled,
             folderListPending: folderListPending,
             folders: folders,
-            unreachable: unreachable,
             excluding: excluding,
+            lookAtDirectory: look,
             canonicalize: { $0 }
         )
     }
@@ -52,7 +54,7 @@ struct Issue310SelectedFolderVaultsRuleTests {
         #expect(!SyncthingManager.SelectedFolderVaults.unknown.allowAnotherFolder)
     }
 
-    @Test("Every other vault in the selected folder counts; one with its own card for an unreachable folder does not")
+    @Test("Every other vault in the selected folder counts; one whose directory a look finds not there does not")
     func whatCounts() {
         let folders = [
             (id: "own", path: "\(root)/Work"),
@@ -63,20 +65,114 @@ struct Issue310SelectedFolderVaultsRuleTests {
             (id: "sibling", path: "\(root)-old/Vault"),
             (id: "gone", path: "\(root)/Gone"),
         ]
-        #expect(rule(root: root, folders: folders, unreachable: ["gone"], excluding: "own")
+        let goneIsNotThere: (String) -> SyncthingManager.DirectoryLook = { $0.hasSuffix("/Gone") ? .notThere : .there }
+        #expect(rule(root: root, folders: folders, excluding: "own", look: goneIsNotThere)
             == .known(["deeper", "inside", "whole"]))
         // Case does not tell two folders apart on the iPhone's data volume.
         #expect(rule(root: "/VS310/obsidian", folders: [(id: "a", path: "\(root)/A")]) == .known(["a"]))
-        // Alone in the selected folder, or with only vaults that cannot be
-        // reached: another folder cuts nothing off.
+        // Alone in the selected folder, or with only vaults whose directory
+        // is not there: another folder cuts nothing off.
         #expect(rule(root: root, folders: [(id: "own", path: "\(root)/Work")], excluding: "own").allowAnotherFolder)
         #expect(rule(
             root: root,
             folders: [(id: "own", path: "\(root)/Work"), (id: "gone", path: "\(root)/Gone")],
-            unreachable: ["gone"],
-            excluding: "own"
+            excluding: "own",
+            look: goneIsNotThere
         ).allowAnotherFolder)
     }
+
+    @Test("A look that cannot tell counts, and only folders in the selected folder are looked at")
+    func aLookThatCannotTellCounts() {
+        var looked: [String] = []
+        let answer = rule(
+            root: root,
+            folders: [(id: "unread", path: "\(root)/Unread"), (id: "elsewhere", path: "/vs310/Other/Vault")],
+            look: { looked.append($0); return .cannotTell }
+        )
+        #expect(answer == .known(["unread"]))
+        #expect(looked == ["\(root)/Unread"])
+    }
+
+    @Test("The look at the disk: a directory is there; a missing path, a file, a path under a file are not; an unreadable parent cannot tell")
+    func theLiveLook() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vs310-look-\(UUID().uuidString)", isDirectory: true)
+        let vault = base.appendingPathComponent("Vault", isDirectory: true)
+        try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let file = base.appendingPathComponent("note.md")
+        try Data("x".utf8).write(to: file)
+
+        #expect(SyncthingManager.lookAtDirectory(vault.path) == .there)
+        #expect(SyncthingManager.lookAtDirectory(base.appendingPathComponent("Gone").path) == .notThere)
+        #expect(SyncthingManager.lookAtDirectory(file.path) == .notThere)
+        #expect(SyncthingManager.lookAtDirectory(file.appendingPathComponent("Vault").path) == .notThere)
+
+        // A folder that cannot be searched: what lies in it cannot be told,
+        // so a vault there counts.
+        let locked = base.appendingPathComponent("Locked", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: locked.appendingPathComponent("Vault", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        #expect(SyncthingManager.lookAtDirectory(locked.appendingPathComponent("Vault").path) == .cannotTell)
+    }
+}
+
+/// The notice about the selected folder: its text, its folder picker and
+/// its keep button follow the one rule, not its own count of vaults.
+@Suite("The notice's text and buttons follow the rule (#310)")
+struct Issue310NoticeTests {
+    private func notice(_ vaults: SyncthingManager.SelectedFolderVaults) throws -> SyncthingManager.SyncIssueItem {
+        try #require(SyncthingManager.obsidianVisibilityIssues(
+            findings: [.init(kind: .selectedFolderNotAnAppFolder, folderIDs: ["a"], tokens: ["t"])],
+            labels: ["a": "Alpha"],
+            selectedFolderVaults: vaults
+        ).first)
+    }
+
+    @Test("No vault there whose directory is there: the picker, its step in the text, and nothing to keep")
+    func anotherFolderMayBeSelected() throws {
+        let allowed = try notice(.known([]))
+        #expect(SyncthingManager.noticeOffersFolderPicker(allowed, selectedFolderVaults: .known([])))
+        #expect(!SyncthingManager.noticeOffersKeeping(allowed, selectedFolderVaults: .known([])))
+        #expect(allowed.remediation.hasPrefix("Tap Select Obsidian's Folder."))
+        #expect(!allowed.remediation.contains("remove the vaults here"))
+        #expect(!allowed.message.contains("Alpha"))
+    }
+
+    @Test("A vault set up there, or no answer yet: no picker, the text says to remove the vaults first, and keeping is offered")
+    func vaultsAreSetUpThere() throws {
+        for vaults: SyncthingManager.SelectedFolderVaults in [.known(["a"]), .unknown] {
+            let held = try notice(vaults)
+            #expect(!SyncthingManager.noticeOffersFolderPicker(held, selectedFolderVaults: vaults))
+            #expect(SyncthingManager.noticeOffersKeeping(held, selectedFolderVaults: vaults))
+            #expect(held.remediation.contains("remove the vaults here"))
+            #expect(held.message.contains("Alpha"))
+        }
+    }
+}
+
+/// A folder status as the bridge reports it.
+fileprivate func folderStatus(_ state: String, reason: String? = nil) -> SyncthingManager.FolderStatusInfo {
+    SyncthingManager.FolderStatusInfo(payload: .init(
+        state: state,
+        stateChanged: "2026-11-27T09:00:00Z",
+        completionPct: 100,
+        globalBytes: 0,
+        globalFiles: 0,
+        localBytes: 0,
+        localFiles: 0,
+        needBytes: 0,
+        needFiles: 0,
+        inProgressBytes: 0,
+        errorReason: reason,
+        errorMessage: nil,
+        errorPath: nil,
+        errorChanged: nil
+    ))
 }
 
 @MainActor
@@ -91,27 +187,27 @@ struct Issue310VaultCardTests {
     }
 
     private func status(_ state: String, reason: String? = nil) -> SyncthingManager.FolderStatusInfo {
-        SyncthingManager.FolderStatusInfo(payload: .init(
-            state: state,
-            stateChanged: "2026-11-27T09:00:00Z",
-            completionPct: 100,
-            globalBytes: 0,
-            globalFiles: 0,
-            localBytes: 0,
-            localFiles: 0,
-            needBytes: 0,
-            needFiles: 0,
-            inProgressBytes: 0,
-            errorReason: reason,
-            errorMessage: nil,
-            errorPath: nil,
-            errorChanged: nil
-        ))
+        folderStatus(state, reason: reason)
+    }
+
+    /// The look at the disk the rule takes: the directories of `notThere`
+    /// are not there, `cannotTell`'s cannot be told, every other one is.
+    private func look(
+        notThere: Set<String>,
+        cannotTell: Set<String> = []
+    ) -> (String) -> SyncthingManager.DirectoryLook {
+        let root = self.root
+        return { path in
+            let id = String(path.dropFirst(root.count + 1))
+            if notThere.contains(id) { return .notThere }
+            return cannotTell.contains(id) ? .cannotTell : .there
+        }
     }
 
     /// A running engine whose last path reconcile was given `root` and has
-    /// completed, with `gone` in folder_path_missing and every other folder
-    /// idle. IDs carry a UUID: nothing here is shared with another suite.
+    /// completed, with `gone` in folder_path_missing and its directory not
+    /// there, and every other folder idle with its directory there. IDs
+    /// carry a UUID: nothing here is shared with another suite.
     private func manager(
         gone: String,
         others: [SyncthingManager.FolderInfo] = [],
@@ -124,6 +220,7 @@ struct Issue310VaultCardTests {
         var statuses = [gone: status("error", reason: "folder_path_missing")]
         for other in others { statuses[other.id] = status("idle") }
         manager._testSetFolderStatuses(statuses)
+        manager.directoryLook = look(notThere: [gone])
         manager._testSetLastReconcileObsidianRoot(root ?? self.root)
         if settle {
             manager._testFinishReconcile(manager._testBeginReconcile(), finding: FolderPathReconciler.Outcome())
@@ -149,8 +246,8 @@ struct Issue310VaultCardTests {
         let notes = folder("notes-\(UUID().uuidString)")
         let card = try self.card(self.manager(gone: gone, others: [notes]), gone, rel: [gone: "Work", notes.id: "Notes"])
         #expect(!card.offersReconnect)
-        #expect(card.explanation == SyncthingManager.UnreachableFolder.goneExplanationWhileOtherVaultsSync)
-        #expect(card.explanation.contains("Other vaults still sync in the folder you selected"))
+        #expect(card.explanation == SyncthingManager.UnreachableFolder.goneExplanationWhileOtherVaultsAreSetUp)
+        #expect(card.explanation.contains("Other vaults are still set up in the folder you selected"))
         #expect(card.explanation.contains("move it back to its place, shown under Location"))
         #expect(card.explanation.contains("wait ten seconds, close VaultSync in the app switcher"))
     }
@@ -163,7 +260,7 @@ struct Issue310VaultCardTests {
         #expect(!card.offersReconnect)
     }
 
-    @Test("Two vaults whose folders are both gone: each one's card offers Reconnect")
+    @Test("Two vaults whose directories a look finds not there: each one's card offers Reconnect, whatever its error says")
     func twoGoneVaults() throws {
         let first = "first-\(UUID().uuidString)"
         let second = "second-\(UUID().uuidString)"
@@ -174,11 +271,34 @@ struct Issue310VaultCardTests {
             first: status("error", reason: "folder_path_missing"),
             second: status("error", reason: "permission_denied"),
         ])
+        manager.directoryLook = look(notThere: [first, second])
         manager._testSetLastReconcileObsidianRoot(root)
         manager._testFinishReconcile(manager._testBeginReconcile(), finding: FolderPathReconciler.Outcome())
         let rel = [first: "First", second: "Second"]
         #expect(try self.card(manager, first, rel: rel).offersReconnect)
         #expect(try self.card(manager, second, rel: rel).offersReconnect)
+    }
+
+    @Test("A vault whose status is fine but whose directory a look finds not there does not count")
+    func aFineStatusDoesNotDecide() throws {
+        let gone = "work-\(UUID().uuidString)"
+        let notes = folder("notes-\(UUID().uuidString)")
+        let manager = self.manager(gone: gone, others: [notes])
+        // The engine has not looked at Notes again since its folder went.
+        manager.directoryLook = look(notThere: [gone, notes.id])
+        #expect(manager.selectedFolderVaults == .known([]))
+        let card = try self.card(manager, gone, rel: [gone: "Work", notes.id: "Notes"])
+        #expect(card.offersReconnect)
+    }
+
+    @Test("A look that fails counts: no Reconnect while another vault's directory cannot be told")
+    func aLookThatFailsCounts() throws {
+        let gone = "work-\(UUID().uuidString)"
+        let notes = folder("notes-\(UUID().uuidString)")
+        let manager = self.manager(gone: gone, others: [notes])
+        manager.directoryLook = look(notThere: [gone], cannotTell: [notes.id])
+        #expect(manager.selectedFolderVaults == .known([notes.id]))
+        #expect(try !self.card(manager, gone, rel: [gone: "Work", notes.id: "Notes"]).offersReconnect)
     }
 
     @Test("A vault in an error without a card of its own counts: the engine refusing its directory (#329) withholds Reconnect")
@@ -192,12 +312,16 @@ struct Issue310VaultCardTests {
             gone: status("error", reason: "folder_path_missing"),
             refused: status("error", reason: "folder_not_its_directory"),
         ])
+        manager.directoryLook = look(notThere: [gone])
         manager._testSetLastReconcileObsidianRoot(root)
         manager._testFinishReconcile(manager._testBeginReconcile(), finding: FolderPathReconciler.Outcome())
-        // Not one of the errors that give a vault its own card: it counts as
-        // a vault that syncs there, and the rule fails closed.
+        // Stopped in its place, with a directory there: it counts as a vault
+        // set up there, and the card does not say that it syncs.
         #expect(manager.selectedFolderVaults == .known([refused]))
-        #expect(try !self.card(manager, gone, rel: [gone: "Work", refused: "Notes"]).offersReconnect)
+        let card = try self.card(manager, gone, rel: [gone: "Work", refused: "Notes"])
+        #expect(!card.offersReconnect)
+        #expect(card.explanation.contains("Other vaults are still set up in the folder you selected"))
+        #expect(!card.explanation.contains("still sync"))
     }
 
     @Test("Case 4: a copy found while another vault syncs there — no Reconnect, the copy's text without another selection")
@@ -208,7 +332,10 @@ struct Issue310VaultCardTests {
         manager._testSetFoldersWithoutTheirStorage([gone])
         let card = try self.card(manager, gone, rel: [gone: "Work", notes.id: "Notes"])
         #expect(!card.offersReconnect)
-        #expect(card.explanation == SyncthingManager.UnreachableFolder.copyExplanationWhileOtherVaultsSync)
+        #expect(card.explanation == SyncthingManager.UnreachableFolder.copyExplanationWithoutAnotherFolder(
+            syncsSelectedFolderItself: false,
+            otherVaultsSetUpThere: true
+        ))
         #expect(!card.explanation.contains("select the folder that contains it"))
         #expect(card.explanation.contains("do not combine them"))
         #expect(card.troubleshootingURL?.fragment == "the-folder-found-is-a-copy")
@@ -219,6 +346,57 @@ struct Issue310VaultCardTests {
         let aloneCard = try self.card(alone, gone, rel: [gone: "Work"])
         #expect(aloneCard.offersReconnect)
         #expect(aloneCard.explanation == SyncthingManager.UnreachableFolder.copyExplanation(syncsSelectedFolderItself: false))
+    }
+
+    @Test("A copy's card names no selection it does not offer: while it cannot be told, and for a vault that syncs the selected folder itself")
+    func aCopyCardNamesNoSelectionItDoesNotOffer() throws {
+        func expectNoSelection(_ card: SyncthingManager.UnreachableFolder) {
+            #expect(!card.offersReconnect)
+            #expect(!card.explanation.contains("select the folder"))
+            #expect(!card.explanation.contains("select that folder"))
+        }
+        let gone = "work-\(UUID().uuidString)"
+        let notes = folder("notes-\(UUID().uuidString)")
+
+        // During a reconcile in flight it cannot be told.
+        let inFlight = self.manager(gone: gone, settle: false)
+        inFlight._testSetFoldersWithoutTheirStorage([gone])
+        let unknown = try self.card(inFlight, gone, rel: [gone: "Work"])
+        expectNoSelection(unknown)
+        #expect(unknown.explanation == SyncthingManager.UnreachableFolder.copyExplanationWithoutAnotherFolder(
+            syncsSelectedFolderItself: false,
+            otherVaultsSetUpThere: false
+        ))
+        #expect(unknown.explanation.contains("cannot tell yet"))
+        #expect(unknown.explanation.contains("do not combine them"))
+
+        // A vault from before 3.0 that syncs the selected folder itself,
+        // with other vaults set up there (legacy vaults inside it).
+        let itself = self.manager(gone: gone, others: [notes])
+        itself._testSetFoldersWithoutTheirStorage([gone])
+        let withOthers = try self.card(itself, gone, rel: [gone: "", notes.id: "Notes"])
+        expectNoSelection(withOthers)
+        #expect(withOthers.explanation == SyncthingManager.UnreachableFolder.copyExplanationWithoutAnotherFolder(
+            syncsSelectedFolderItself: true,
+            otherVaultsSetUpThere: true
+        ))
+
+        // The same while it cannot be told.
+        let itselfInFlight = self.manager(gone: gone, settle: false)
+        itselfInFlight._testSetFoldersWithoutTheirStorage([gone])
+        let itselfUnknown = try self.card(itselfInFlight, gone, rel: [gone: ""])
+        expectNoSelection(itselfUnknown)
+        #expect(itselfUnknown.explanation == SyncthingManager.UnreachableFolder.copyExplanationWithoutAnotherFolder(
+            syncsSelectedFolderItself: true,
+            otherVaultsSetUpThere: false
+        ))
+
+        // Once Reconnect is offered, the card names the selection again.
+        let alone = self.manager(gone: gone)
+        alone._testSetFoldersWithoutTheirStorage([gone])
+        let offered = try self.card(alone, gone, rel: [gone: ""])
+        #expect(offered.offersReconnect)
+        #expect(offered.explanation == SyncthingManager.UnreachableFolder.copyExplanation(syncsSelectedFolderItself: true))
     }
 
     @Test("Cases 5 and 7 are unchanged: no Reconnect for an overlap, nor for a vault without a place under the selected folder")
@@ -261,6 +439,51 @@ struct Issue310VaultCardTests {
         #expect(manager.selectedFolderVaults == .known([]))
         #expect(try self.card(manager, gone, rel: [gone: "Work", notes.id: "Notes"]).offersReconnect)
     }
+
+    @Test("Access lost during a session: the cards judge by the folder the pick will ask with — none — and the access card rules")
+    func accessLostMidSession() throws {
+        // The last reconcile was given the selected folder; access was lost
+        // after it, and nothing has reconciled since.
+        let gone = "work-\(UUID().uuidString)"
+        let notes = folder("notes-\(UUID().uuidString)")
+        let manager = self.manager(gone: gone, others: [notes])
+        let rel = [gone: "Work", notes.id: "Notes"]
+
+        let readable = try #require(manager.unreachableFolders(rel: rel, selectedFolderReadable: true).first)
+        #expect(!readable.offersReconnect)
+
+        let lost = try #require(manager.unreachableFolders(rel: rel, selectedFolderReadable: false).first)
+        #expect(lost.offersReconnect)
+        #expect(lost.explanation == "This vault points to storage that no longer exists on this iPhone, so it can no longer sync.")
+        #expect(!lost.explanation.contains("does not offer another folder"))
+    }
+
+    @Test("The rule is asked once for all cards, not once per card")
+    func theRuleIsAskedOncePerPass() throws {
+        let first = "first-\(UUID().uuidString)"
+        let second = "second-\(UUID().uuidString)"
+        let notes = folder("notes-\(UUID().uuidString)")
+        let manager = SyncthingManager()
+        manager._testSetRunning(true)
+        manager._testSetFolders([folder(first), folder(second), notes])
+        manager._testSetFolderStatuses([
+            first: status("error", reason: "folder_path_missing"),
+            second: status("error", reason: "folder_path_missing"),
+            notes.id: status("idle"),
+        ])
+        let looks = look(notThere: [first, second])
+        var looked = 0
+        manager.directoryLook = { looked += 1; return looks($0) }
+        manager._testSetLastReconcileObsidianRoot(root)
+        manager._testFinishReconcile(manager._testBeginReconcile(), finding: FolderPathReconciler.Outcome())
+        looked = 0
+
+        let cards = manager.unreachableFolders(rel: [first: "First", second: "Second", notes.id: "Notes"])
+        #expect(cards.count == 2)
+        #expect(looked == 3)
+        // Each card leaves its own vault out, and Notes counts for both.
+        #expect(cards.allSatisfy { $0.selectedFolderVaults == .known([notes.id]) })
+    }
 }
 
 @MainActor
@@ -300,8 +523,8 @@ struct Issue310GrantTests {
         return environment
     }
 
-    private static let othersRefusal = "Other vaults still sync in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that sync in the current folder first."
-    private static let unknownRefusal = "VaultSync cannot tell yet which vaults sync in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again once VaultSync has finished starting."
+    private static let othersRefusal = "Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first."
+    private static let unknownRefusal = "VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment."
 
     @Test("While other vaults sync in the selected folder, another folder is refused and the selected one is taken again")
     func otherVaultsSync() throws {
@@ -376,6 +599,68 @@ struct Issue310GrantTests {
         let again = VaultManager(environment: environment(vaults))
         again._testSetAccess(accessible: false, detectedVaults: [], obsidianDirectoryURL: nil)
         #expect(again.grantAccess(url: selected) == nil)
+    }
+
+    /// The review's case: vaults whose folder cannot be read report
+    /// permission_denied, also for a while after access is back, until the
+    /// engine looks at them again. Their directories are there, so they
+    /// count — on their cards, on the notice and at the pick — with the
+    /// real look at the disk.
+    @Test("Vaults that report permission_denied while their directories are there count on the cards, on the notice and at the pick")
+    func vaultsThatCannotBeReadCountEverywhere() throws {
+        let selected = try makeFolder("Obsidian")
+        let other = try makeFolder("Elsewhere")
+        let first = "a-\(UUID().uuidString)"
+        let second = "b-\(UUID().uuidString)"
+        for name in ["A", "B"] {
+            try FileManager.default.createDirectory(
+                at: selected.appendingPathComponent(name, isDirectory: true),
+                withIntermediateDirectories: true
+            )
+        }
+        let syncthing = SyncthingManager()
+        syncthing._testSetRunning(true)
+        syncthing._testSetFolders([
+            SyncthingManager.FolderInfo(id: first, label: "A", path: selected.appendingPathComponent("A").path, type: "sendreceive", paused: false, deviceIDs: []),
+            SyncthingManager.FolderInfo(id: second, label: "B", path: selected.appendingPathComponent("B").path, type: "sendreceive", paused: false, deviceIDs: []),
+        ])
+        syncthing._testSetFolderStatuses([
+            first: folderStatus("error", reason: "permission_denied"),
+            second: folderStatus("error", reason: "permission_denied"),
+        ])
+        syncthing._testSetLastReconcileObsidianRoot(selected.path)
+        syncthing._testFinishReconcile(syncthing._testBeginReconcile(), finding: FolderPathReconciler.Outcome())
+        let rel = [first: "A", second: "B"]
+
+        #expect(syncthing.selectedFolderVaults == .known([first, second].sorted()))
+
+        // The cards: each one counts the other.
+        let cards = syncthing.unreachableFolders(rel: rel)
+        #expect(cards.count == 2)
+        #expect(cards.allSatisfy { !$0.offersReconnect })
+
+        // The notice: no picker, its text says to remove the vaults first,
+        // and it can be kept.
+        let notice = try #require(SyncthingManager.obsidianVisibilityIssues(
+            findings: [.init(kind: .selectedFolderNotAnAppFolder, folderIDs: [first, second], tokens: ["t"])],
+            labels: [first: "A", second: "B"],
+            selectedFolderVaults: syncthing.selectedFolderVaults
+        ).first)
+        #expect(!SyncthingManager.noticeOffersFolderPicker(notice, selectedFolderVaults: syncthing.selectedFolderVaults))
+        #expect(SyncthingManager.noticeOffersKeeping(notice, selectedFolderVaults: syncthing.selectedFolderVaults))
+        #expect(notice.remediation.contains("remove the vaults here"))
+
+        // The pick: another folder is refused, the same one taken again.
+        let manager = VaultManager(environment: environment { syncthing.vaultsSyncingInSelectedFolder(selectedRoot: $0) })
+        manager._testSetAccess(accessible: true, detectedVaults: ["A", "B"], obsidianDirectoryURL: selected)
+        #expect(manager.grantAccess(url: other) == Self.othersRefusal)
+        #expect(manager.obsidianDirectoryURL == selected)
+        #expect(manager.grantAccess(url: selected) == nil)
+
+        // Access really lost: the pick asks with no selected folder and is
+        // not locked out — the access card's picker takes another folder.
+        manager._testSetAccess(accessible: false, detectedVaults: [], obsidianDirectoryURL: selected)
+        #expect(manager.grantAccess(url: other) == nil)
     }
 
     @Test("First setup: nothing is selected, the picked folder is taken")

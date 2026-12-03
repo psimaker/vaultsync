@@ -1160,7 +1160,9 @@ struct ContentView: View {
         // with a context-free "Accept Pending Share" (#187 review). It still
         // drives the hero through the full list (`headerState`).
         let issues = syncthingManager.unresolvedIssues.filter { $0.kind != .pendingShares }
-        let unreachable = syncthingManager.unreachableFolders
+        // The cards judge by the selected folder the folder picker will ask
+        // with: none once access to it is lost (#310).
+        let unreachable = syncthingManager.unreachableFolders(selectedFolderReadable: vaultManager.isAccessible)
         let folderErrorIDs = folderErrorCardIDs(excluding: unreachable)
         if currentSyncError != nil || !unreachable.isEmpty || !folderErrorIDs.isEmpty || !issues.isEmpty {
             VaultSectionHeader(L10n.tr("Sync Issues"))

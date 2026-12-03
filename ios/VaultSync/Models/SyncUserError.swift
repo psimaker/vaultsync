@@ -260,7 +260,7 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
                 category: .permission,
                 title: L10n.tr("Folder Permission Error"),
                 message: L10n.tr("VaultSync cannot access this folder."),
-                remediation: L10n.tr("Reconnect Obsidian access or adjust folder permissions on the host device."),
+                remediation: L10n.tr("Pull to refresh on the Sync tab. If VaultSync then says that Obsidian access expired, tap Reconnect Obsidian Folder and select the same folder again."),
                 technicalDetails: detail
             )
         case "folder_path_missing":

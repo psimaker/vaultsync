@@ -125,8 +125,7 @@ final class VaultManager {
                         engineRunning: false,
                         pathsSettled: false,
                         folderListPending: false,
-                        folders: [],
-                        unreachable: []
+                        folders: []
                     )
                 }
             )
@@ -231,11 +230,13 @@ final class VaultManager {
         case .known(let vaults) where vaults.isEmpty:
             return nil
         case .known:
-            logger.info("Refused another folder while vaults sync in the selected one")
-            return L10n.tr("Other vaults still sync in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that sync in the current folder first.")
+            logger.info("Refused another folder while vaults are set up in the selected one")
+            return L10n.tr("Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first.")
         case .unknown:
-            logger.info("Refused another folder while it cannot be told which vaults sync in the selected one")
-            return L10n.tr("VaultSync cannot tell yet which vaults sync in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again once VaultSync has finished starting.")
+            // Not only while VaultSync starts: also while a path reconcile
+            // runs, as on a return to the app.
+            logger.info("Refused another folder while it cannot be told which vaults are set up in the selected one")
+            return L10n.tr("VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment.")
         }
     }
 
