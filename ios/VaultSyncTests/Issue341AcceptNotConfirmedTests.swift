@@ -199,6 +199,15 @@ struct Issue341AcceptNotConfirmedTests {
         var accepts: [String] = []
     }
 
+    /// Whether the share's accept is still queued, as the coordinator asks
+    /// it. A reference, so the test changes what a closure reads after the
+    /// closure was made.
+    @MainActor
+    private final class Queued {
+        var value: Bool
+        init(_ value: Bool) { self.value = value }
+    }
+
     private static func coordinator(
         pending: [SyncthingManager.PendingFolderInfo],
         awaiting: @escaping @MainActor (String) -> Bool,
@@ -239,11 +248,11 @@ struct Issue341AcceptNotConfirmedTests {
     func automaticPassWaitsThenResumes() {
         let recorder = Recorder()
         let share = SyncthingManager.PendingFolderInfo(id: "issue341-auto", label: "Vault", offeredBy: [])
-        var awaiting = true
-        let c = Self.coordinator(pending: [share], awaiting: { _ in awaiting }, recorder: recorder, outcome: .accepted)
+        let queued = Queued(true)
+        let c = Self.coordinator(pending: [share], awaiting: { _ in queued.value }, recorder: recorder, outcome: .accepted)
         c.runAutomaticPass()
         #expect(recorder.accepts.isEmpty)
-        awaiting = false
+        queued.value = false
         c.runAutomaticPass()
         #expect(recorder.accepts == [share.id])
     }
@@ -252,10 +261,10 @@ struct Issue341AcceptNotConfirmedTests {
     func pickerClosesOnAQueuedAccept() {
         let recorder = Recorder()
         let share = SyncthingManager.PendingFolderInfo(id: "issue341-picker", label: "Vault", offeredBy: [])
-        var awaiting = false
-        let c = Self.coordinator(pending: [share], awaiting: { _ in awaiting }, recorder: recorder, outcome: .accepted,
+        let queued = Queued(false)
+        let c = Self.coordinator(pending: [share], awaiting: { _ in queued.value }, recorder: recorder, outcome: .accepted,
                                  intoTarget: {
-                                     awaiting = true
+                                     queued.value = true
                                      return SyncthingManager.acceptNotConfirmedNote
                                  })
         #expect(c.acceptManually(folder: share, intoTargetNamed: "Chosen") == nil)
