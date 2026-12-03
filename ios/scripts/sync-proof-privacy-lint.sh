@@ -29,6 +29,13 @@
 
 set -uo pipefail
 
+for tool in dirname grep perl find sort; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "❌ The privacy lint could not run: $tool not found" >&2
+    exit 2
+  fi
+done
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CHECK_CORE="$ROOT/ios/VaultSync/Services/RelaySyncPathCheck.swift"
 RELAY_SERVICE="$ROOT/ios/VaultSync/Services/RelayService.swift"
@@ -113,10 +120,6 @@ cannot_run() {
   exit 2
 }
 
-for tool in grep perl find; do
-  command -v "$tool" >/dev/null 2>&1 || cannot_run "$tool not found"
-done
-
 NOTIFY_SOURCES=()
 for file in "$ROOT"/notify/*.go; do
   case "$file" in *_test.go) continue ;; esac
@@ -137,7 +140,7 @@ done
 grep_hits() {
   local pattern=$1 status=0
   shift
-  grep -nE -- "$pattern" "$@" || status=$?
+  grep -nHE -- "$pattern" "$@" || status=$?
   case "$status" in
     0 | 1) return "$status" ;;
     *) cannot_run "grep exited $status on $*" ;;
@@ -301,7 +304,8 @@ sub check_value {
   report($pos, "\\($expr) is logged without privacy: .private ($where) and is not on the reviewed list");
 }
 
-for $path (@ARGV) {
+for my $file (@ARGV) {
+  $path = $file;
   open my $fh, "<", $path or die "cannot read $path: $!\n";
   local $/;
   $src = <$fh>;
