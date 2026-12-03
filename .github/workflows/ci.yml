@@ -54,7 +54,9 @@ jobs:
   go-tests:
     name: Go Tests
     runs-on: ubuntu-latest # pure-Go bridge suite; needs no macOS/Xcode
-    timeout-minutes: 15
+    # The suite's own step takes about seven and a half minutes since #331,
+    # and the whole job about nine and a half.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
 
@@ -81,8 +83,11 @@ jobs:
           VAULTSYNC_BRIDGE_PEER_BIN: /tmp/vaultsync-bridge-peer
         # The status/event schema regression tests (Phase 1/3 fields, folder
         # error details) live in ./bridge and run as part of this package — no
-        # separate runner needed.
-        run: go test -tags noassets ./bridge -count=1
+        # separate runner needed. The suite starts real engines and peers;
+        # it took about five minutes here before #331 added two and a half
+        # more, so the default ten-minute package timeout would leave too
+        # little room for a slow runner.
+        run: go test -tags noassets ./bridge -count=1 -timeout 20m
 
       # The fork race regressions — STUN (#152) and NAT-PMP (#195), decision
       # 043 — have the race detector as their only oracle; without -race they
@@ -130,6 +135,15 @@ jobs:
       - name: go vet (hub)
         working-directory: hub
         run: go vet ./...
+
+      # The release builds vaultsync-hub for Windows too; files behind a
+      # build tag are otherwise compiled only when a hub-v* tag runs.
+      - name: Cross-compile and vet for Windows (hub)
+        working-directory: hub
+        env:
+          GOOS: windows
+          GOARCH: amd64
+        run: go build ./... && go vet ./...
 
   hub-syncthing-e2e:
     name: Hub Syncthing E2E

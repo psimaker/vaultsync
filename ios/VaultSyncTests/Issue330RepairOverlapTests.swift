@@ -259,7 +259,10 @@ struct Issue330RepairOverlapTests {
             hasObsidianMapping: true,
             foundDirectoryIsNotItsStorage: copy,
             syncsSelectedFolderItself: false,
-            foundDirectoryOverlapsAnotherFolder: overlap
+            foundDirectoryOverlapsAnotherFolder: overlap,
+            // The vault is alone in the selected folder: nothing else would
+            // be cut off by another selection (#310).
+            selectedFolderVaults: .known([])
         )
     }
 

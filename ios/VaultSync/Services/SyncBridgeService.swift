@@ -405,6 +405,18 @@ struct SyncBridgeService {
         return result.isEmpty ? nil : result
     }
 
+    /// A vault's label without what hides: the rule of the Hub, the desktop
+    /// agent and the pairing client (#320, decision 089).
+    static func cleanLabel(_ label: String) -> String {
+        BridgeCleanLabel(label)
+    }
+
+    /// The name of a folder made from a cleaned label, cut to at most 143
+    /// bytes between two characters (#320, decision 089 point 8).
+    static func cutFolderName(_ name: String) -> String {
+        BridgeCutFolderName(name)
+    }
+
     // MARK: - Hub pairing (#174, decision 045)
     //
     // The Go bridge runs the pairing protocol with the vaultsync-hub CLI's own
