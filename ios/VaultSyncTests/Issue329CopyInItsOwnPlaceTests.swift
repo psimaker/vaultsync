@@ -302,6 +302,13 @@ extension EngineBridgeSuites {
 
             let rescan = try #require(SyncBridgeService.rescanFolder(folderID: rig.folderID))
             #expect(SyncUserError.from(rawMessage: rescan).category == .folderIsACopy, "\(rescan)")
+            // What the vault page's Rescan Vault row shows for that refusal:
+            // the card's words, not a missing folder.
+            #expect(
+                SyncUserError.from(rawMessage: rescan, fallbackTitle: L10n.tr("Rescan Failed")).userVisibleDescription
+                    == L10n.tr(Issue329CopyInItsOwnPlaceTests.copyKey),
+                "\(rescan)"
+            )
             let filters = try #require(rig.writeFilters(["*.tmp"]))
             #expect(SyncUserError.from(rawMessage: filters).category == .folderIsACopy, "\(filters)")
 
@@ -333,6 +340,11 @@ extension EngineBridgeSuites {
 
             let rescan = try #require(SyncBridgeService.rescanFolder(folderID: rig.folderID))
             #expect(SyncUserError.from(rawMessage: rescan).title == title, "\(rescan)")
+            #expect(
+                SyncUserError.from(rawMessage: rescan, fallbackTitle: L10n.tr("Rescan Failed")).message
+                    == L10n.tr(Issue329CopyInItsOwnPlaceTests.uncheckedKey),
+                "\(rescan)"
+            )
             let filters = try #require(rig.writeFilters(["*.tmp"]))
             #expect(SyncUserError.from(rawMessage: filters).title == title, "\(filters)")
 
@@ -346,14 +358,14 @@ extension EngineBridgeSuites {
         }
 
         /// A return to the app asks the engine to rescan every vault, and
-        /// when every rescan is refused the last refusal becomes the app's
-        /// error above the vault cards ("Could Not Start Sync"). For such a
-        /// vault it says the card's words, never "an unexpected error", and
-        /// it goes with the next request once the vault's own folder is
-        /// back. Until the fix for #374 also leaves these refusals to
-        /// the vault's own card, this is what is shown.
+        /// when every rescan is refused the last refusal was raised above
+        /// the vault cards as "Could Not Start Sync — VaultSync reported an
+        /// unexpected error." For such a vault the refusal belongs to its
+        /// card: what is raised, if anything, says the card's own words —
+        /// nothing at all once the fix for #374 leaves such refusals to the
+        /// card — and nothing stays once the vault's own folder is back.
         @MainActor
-        @Test("A return to the app over a vault with a copy in its place raises the card's words, and nothing stays once its own folder is back")
+        @Test("A return to the app over a vault with a copy in its place raises nothing but the card's words, and nothing stays once its own folder is back")
         func foregroundSyncOverACopyInPlace() async throws {
             let rig = try await Rig()
             let manager = rig.adoptingManager()
@@ -366,10 +378,11 @@ extension EngineBridgeSuites {
             _ = try #require(await rig.status(reason: "folder_not_its_directory"))
 
             await manager.performForegroundSync()
-            let raised = try #require(manager.userError, "nothing raised: \(manager.error ?? "")")
-            #expect(raised.category == .folderIsACopy, "\(manager.error ?? "")")
-            #expect(raised.title == L10n.tr("The Folder Found Is a Copy"))
-            #expect(raised.message == L10n.tr(Issue329CopyInItsOwnPlaceTests.copyKey))
+            if let raised = manager.userError {
+                #expect(raised.category == .folderIsACopy, "\(manager.error ?? "")")
+                #expect(raised.title == L10n.tr("The Folder Found Is a Copy"))
+                #expect(raised.message == L10n.tr(Issue329CopyInItsOwnPlaceTests.copyKey))
+            }
 
             try FileManager.default.removeItem(at: rig.stfolder)
             try FileManager.default.moveItem(at: rig.kept, to: rig.stfolder)
@@ -380,7 +393,7 @@ extension EngineBridgeSuites {
         }
 
         @MainActor
-        @Test("A return to the app over a vault whose check could not be made raises that card's words, and nothing stays once it can be checked")
+        @Test("A return to the app over a vault whose check could not be made raises nothing but that card's words, and nothing stays once it can be checked")
         func foregroundSyncOverAnUncheckedFolder() async throws {
             let rig = try await Rig()
             let manager = rig.adoptingManager()
@@ -390,10 +403,11 @@ extension EngineBridgeSuites {
             _ = try #require(await rig.status(reason: "folder_directory_unchecked"))
 
             await manager.performForegroundSync()
-            let raised = try #require(manager.userError, "nothing raised: \(manager.error ?? "")")
-            #expect(raised.category == .folderUnchecked, "\(manager.error ?? "")")
-            #expect(raised.title == L10n.tr(Issue329CopyInItsOwnPlaceTests.uncheckedTitleKey))
-            #expect(raised.message == L10n.tr(Issue329CopyInItsOwnPlaceTests.uncheckedKey))
+            if let raised = manager.userError {
+                #expect(raised.category == .folderUnchecked, "\(manager.error ?? "")")
+                #expect(raised.title == L10n.tr(Issue329CopyInItsOwnPlaceTests.uncheckedTitleKey))
+                #expect(raised.message == L10n.tr(Issue329CopyInItsOwnPlaceTests.uncheckedKey))
+            }
 
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: rig.stfolder.path)
             _ = try #require(await rig.status(reason: nil))
