@@ -46,20 +46,32 @@ func AddFolder(id, label, path string) string {
 		return "folder ID is required"
 	}
 
-	// Check if folder already exists.
+	// Check if folder already exists — or is on its way, an accept of it
+	// still queued in the engine (#341). The queued accepts are copied
+	// before the configuration is read, so none is missed by both reads
+	// (copyQueuedAccepts).
+	queued := copyQueuedAccepts()
+	queuedAcceptsCopied()
 	folders := stCfg.Folders()
 	if _, exists := folders[id]; exists {
+		return "folder already exists"
+	}
+	if _, ok := queued[id]; ok {
 		return "folder already exists"
 	}
 
 	// Same hard floor as AcceptPendingFolder: never let two folders overlap on
 	// disk — equal paths merge two vaults into one directory (issue #45), and
 	// nested paths make the outer folder sync the inner one's files as its own.
+	// An accept still queued in the engine counts as a folder (#341).
 	candidate := newPlace(path)
 	for _, f := range folders {
 		if msg := candidate.overlapWith(f.Path); msg != "" {
 			return msg
 		}
+	}
+	if msg := queued.overlapError(candidate, ""); msg != "" {
+		return msg
 	}
 
 	// Ensure folder path exists.
@@ -212,6 +224,10 @@ func SetFolderPath(folderID, newPath string) string {
 		return "syncthing not running"
 	}
 
+	// The queued accepts are copied before the configuration is read, so
+	// none is missed by both reads (copyQueuedAccepts).
+	queued := copyQueuedAccepts()
+	queuedAcceptsCopied()
 	folders := stCfg.Folders()
 	folder, exists := folders[folderID]
 	if !exists {
@@ -271,6 +287,11 @@ func SetFolderPath(folderID, newPath string) string {
 		if id != folderID && candidate.overlapWith(other.Path) != "" {
 			return folderPathOverlap
 		}
+	}
+	// An accept still queued in the engine counts as a folder: once it lands
+	// it syncs its path (#341).
+	if queued.overlapError(candidate, folderID) != "" {
+		return folderPathOverlap
 	}
 
 	if err := commitConfigLocked(func(cfg *config.Configuration) {

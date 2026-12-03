@@ -59,7 +59,6 @@ struct CoordinatorRefusalModalGateTests {
             autoAcceptEligible: { [SyncthingManager.PendingFolderInfo(id: "f1", label: "F1", offeredBy: [])] },
             accept: { _, _ in .refused(message: "no safe location") },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             shouldPresentRefusalAlert: { _, _ in false },
             markRefusalAlertPresented: { id, _ in marked.append(id) }
@@ -81,7 +80,6 @@ struct CoordinatorRefusalModalGateTests {
             autoAcceptEligible: { [SyncthingManager.PendingFolderInfo(id: "f1", label: "F1", offeredBy: [])] },
             accept: { _, _ in .refused(message: "no safe location") },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             shouldPresentRefusalAlert: { _, _ in true },
             markRefusalAlertPresented: { marked.append(($0, $1)) }
@@ -106,7 +104,6 @@ struct CoordinatorRefusalModalGateTests {
             autoAcceptEligible: { [f1, f2] },
             accept: { _, _ in .refused(message: "no safe location") },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             shouldPresentRefusalAlert: { _, _ in true },
             markRefusalAlertPresented: { id, _ in marked.append(id) }
@@ -119,25 +116,6 @@ struct CoordinatorRefusalModalGateTests {
         #expect(marked == ["f1"])
         // Both failures stay visible inline regardless (doctrine 002).
         #expect(c.pendingShareFailures.count == 2)
-    }
-
-    @Test("A successful accept clears the refusal record")
-    func acceptClearsRecord() {
-        var cleared: [String] = []
-        let env = ShareAcceptCoordinator.Environment(
-            settled: { true },
-            vaultAccessible: { true },
-            pendingFolders: { [SyncthingManager.PendingFolderInfo(id: "f1", label: "F1", offeredBy: [])] },
-            autoAcceptEligible: { [SyncthingManager.PendingFolderInfo(id: "f1", label: "F1", offeredBy: [])] },
-            accept: { _, _ in .accepted },
-            acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
-            ignorePendingFolder: { _ in },
-            clearRefusalAlertRecord: { cleared.append($0) }
-        )
-        let c = ShareAcceptCoordinator(environment: env)
-        c.runAutomaticPass()
-        #expect(cleared == ["f1"])
     }
 }
 

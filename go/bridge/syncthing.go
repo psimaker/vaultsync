@@ -160,6 +160,15 @@ type configTaken struct {
 // reported the wait's end, and the engine's writer writes the change when it
 // lands, without mu (configWrites).
 func commitConfigLocked(fn config.ModifyFunction) error {
+	return commitConfigLockedTaken(fn, nil)
+}
+
+// commitConfigLockedTaken is commitConfigLocked with onTaken, when not nil,
+// run as soon as the engine has taken the change from its queue — it is in
+// the configuration then, or the engine refused it — and before config.xml
+// is written and the services are waited for (#341). It runs on the commit's
+// own goroutine, also after a wait that timed out, so it must not take mu.
+func commitConfigLockedTaken(fn config.ModifyFunction, onTaken func()) error {
 	cfg, writes := stCfg, stConfigWrites
 	stConfigCommits++
 	timeout := lifecycleTimeouts.configCommit
@@ -175,6 +184,9 @@ func commitConfigLocked(fn config.ModifyFunction) error {
 			fn(c)
 			altered = !reflect.DeepEqual(before, c.Copy())
 		})
+		if onTaken != nil {
+			onTaken()
+		}
 		taken <- configTaken{altered: altered && err == nil, err: err}
 		if err == nil {
 			waiter.Wait()
@@ -406,6 +418,9 @@ func StartSyncthing(configDir string) string {
 	}
 	stExited = false
 	stExitReason = ""
+	// An accept the previous engine never took from its queue is gone with
+	// it (#341): the share may be accepted again.
+	forgetAcceptsInFlight()
 
 	// Set base directories so locations.Get() resolves correctly.
 	if err := locations.SetBaseDir(locations.ConfigBaseDir, configDir); err != nil {

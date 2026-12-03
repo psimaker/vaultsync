@@ -503,11 +503,16 @@ enum HubShareHandoff: Equatable {
         pendingFolderIDs: Set<String>,
         autoAcceptEligibleIDs: Set<String>,
         recordedFailureIDs: Set<String>,
+        awaitingConfirmationIDs: Set<String> = [],
         obsidianConnected: Bool,
         offersUnreadable: Bool = false
     ) -> HubShareHandoff {
         if configuredFolderIDs.contains(folderID) { return .syncing }
         if offersUnreadable { return .offersUnreadable }
+        // Its accept is queued in the engine: it is being added, and asks
+        // nothing of the user (#341) — also once the offer has left the
+        // list, which takes nothing out of the engine's queue.
+        if awaitingConfirmationIDs.contains(folderID) { return .accepting }
         guard pendingFolderIDs.contains(folderID) else { return .waitingForShare }
         if recordedFailureIDs.contains(folderID) || !autoAcceptEligibleIDs.contains(folderID) {
             return .needsDecision

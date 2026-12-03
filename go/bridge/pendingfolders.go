@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/protocol"
@@ -178,9 +179,22 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 		return "folder ID is required"
 	}
 
+	// The accepts still queued are copied before the configuration is read,
+	// so none is missed by both reads (copyQueuedAccepts).
+	queued := copyQueuedAccepts()
+	queuedAcceptsCopied()
+	folders := stCfg.Folders()
+
 	// Reject if folder already configured.
-	if _, exists := stCfg.Folders()[folderID]; exists {
+	if _, exists := folders[folderID]; exists {
 		return "folder already exists"
+	}
+	// An accept of this share the bridge handed to the engine earlier and has
+	// not seen reach the configuration is still queued: queueing a second
+	// one could configure the share twice, or in another place than the one
+	// the first accept chose (#341). Nothing is created or queued for it.
+	if _, ok := queued[folderID]; ok {
+		return folderAcceptNotConfirmed
 	}
 
 	// Reject any path that is not a direct subfolder of the selected folder.
@@ -200,10 +214,20 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	// propagates the deletion into the inner folder everywhere (#45 follow-up).
 	// The local path is the safety boundary, so enforce it here as the hard
 	// floor even if the client computed an overlapping path.
-	for _, f := range stCfg.Folders() {
+	for _, f := range folders {
 		if msg := candidate.overlapWith(f.Path); msg != "" {
 			return msg
 		}
+	}
+	// An accept still queued in the engine counts as a folder already: its
+	// path is not in the configuration yet, and a second share accepted into
+	// it, or into a folder in or around it, would sync one directory with it
+	// once both have landed (#341, decision 001). The same comparison and the
+	// same refusal as for a configured folder; a target a queued accept is
+	// headed for is taken, so the non-empty check below never has to judge
+	// it, merge consent or not.
+	if msg := queued.overlapError(candidate, ""); msg != "" {
+		return msg
 	}
 
 	// Reject a target directory that already holds content unless the caller
@@ -262,16 +286,194 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	}
 
 	// A vault removed and accepted again is not held to its record from
-	// before the removal (#329, decision 084).
+	// before the removal (#329, decision 084). Every refusal, the accept
+	// still in flight among them, comes before this.
 	forgetEarlierIndexLocked(folderID)
-	if err := commitConfigLocked(func(cfg *config.Configuration) {
+	engine := markAcceptInFlight(folderID, path)
+	acceptMarkedInFlight(folderID)
+	err = commitConfigLockedTaken(func(cfg *config.Configuration) {
 		cfg.Folders = append(cfg.Folders, newFolder)
-	}); err != nil {
-		return fmt.Sprintf("modify config: %v", err)
+	}, func() {
+		// The engine has taken the change from its queue: it is in the
+		// configuration now, or the engine refused it — a second folder of
+		// one ID among the refusals. Only from here on does the floor above
+		// see the folder itself instead of the queued accept.
+		clearAcceptInFlight(folderID, engine)
+	})
+	// After a wait that ended first, whether the accept is still queued is
+	// read before the configuration: the engine clears the entry only once
+	// it has swapped the configuration in, so an accept it takes between the
+	// two reads is found by the second as configured, never answered as a
+	// failure (#341). The Swift poll reads in the same order.
+	stillQueued := err != nil && errors.Is(err, errWaitTimedOut) && acceptInFlight(folderID)
+	acceptReadsMade(folderID)
+	// The engine takes a change into its configuration first and then waits
+	// for its services: an accept that reached the configuration before the
+	// wait ended is accepted, whatever the services still do (#341, as for
+	// a removal in #343). Only a folder at this accept's own path is this
+	// accept: another one of the ID is an earlier accept that landed, and
+	// this one was refused as its duplicate.
+	if f, ok := stCfg.Folder(folderID); ok {
+		if filepath.Clean(f.Path) != filepath.Clean(path) {
+			return "folder already exists"
+		}
+		if err != nil {
+			// The wait ended first. If the engine took the accept only
+			// then, its late writer writes the file without mu and may not
+			// have yet; "" says the accept is on disk (#465, decision 096).
+			_ = stConfigWrites.write()
+		}
+		noteFolderStorageLocked(newFolder)
+		return ""
 	}
-	noteFolderStorageLocked(newFolder)
+	if err == nil {
+		// Applied and gone again, or never applied: nothing to confirm.
+		return "accept did not reach the configuration"
+	}
+	if stillQueued {
+		// Still queued behind another change. It lands once that one is
+		// through, or the engine refuses it. The engine works through its
+		// queue while it stops and saves what it applied, so it may also be
+		// configured at the next start; only a stop that ends before the
+		// change is taken loses it. Until it is taken every accept of the
+		// share gets this answer.
+		return folderAcceptNotConfirmed
+	}
+	return fmt.Sprintf("modify config: %v", err)
+}
 
+// acceptMarkedInFlight runs in AcceptPendingFolder once the accept has passed
+// every check and counts as in flight, right before it is handed to the
+// engine. Tests use it to let the change ahead through at that point.
+var acceptMarkedInFlight = func(folderID string) {}
+
+// acceptReadsMade runs in AcceptPendingFolder once its commit has returned,
+// between its read of the queue and its read of the configuration. Tests use
+// it to have the engine take the accept in that instant, and to see that an
+// answer came from the reads after the commit and not from a check before it.
+var acceptReadsMade = func(folderID string) {}
+
+// folderAcceptNotConfirmed is how AcceptPendingFolder answers an accept it
+// handed to the engine and did not see reach the configuration within its
+// wait, and every further accept of that share until it has (#341).
+const folderAcceptNotConfirmed = "folder accept not confirmed yet"
+
+// FolderAcceptNotConfirmedError returns the text AcceptPendingFolder answers
+// such an accept with. The app tells it from a refusal — the accept may
+// still land — and reads the text here instead of keeping a copy of it.
+func FolderAcceptNotConfirmedError() string {
+	return folderAcceptNotConfirmed
+}
+
+// AcceptInFlight reports whether an accept of the share the bridge answered
+// with FolderAcceptNotConfirmedError is still waiting in the engine's queue.
+// Once it is not, the share is configured — the accept landed — or it is
+// not, and the engine refused it or a stop lost it (#341). It takes no
+// engine lock and never waits.
+func AcceptInFlight(folderID string) bool {
+	return acceptInFlight(folderID)
+}
+
+// The shares whose accept the bridge handed to the engine and has not seen
+// taken from the engine's queue, with the path each is headed for. Guarded
+// by its own lock, not mu: the engine's configuration loop clears an entry
+// while a later bridge call may hold mu and wait for that same loop.
+var (
+	acceptsInFlightMu sync.Mutex
+	acceptsInFlight   = map[string]string{}
+	// acceptsInFlightEngine counts the engines started, so that an entry is
+	// cleared only by the engine its accept was queued in.
+	acceptsInFlightEngine uint64
+)
+
+func acceptInFlight(folderID string) bool {
+	acceptsInFlightMu.Lock()
+	defer acceptsInFlightMu.Unlock()
+	_, ok := acceptsInFlight[folderID]
+	return ok
+}
+
+// markAcceptInFlight enters the accept and returns the engine it is queued
+// in, which alone may clear it.
+func markAcceptInFlight(folderID, path string) uint64 {
+	acceptsInFlightMu.Lock()
+	defer acceptsInFlightMu.Unlock()
+	acceptsInFlight[folderID] = path
+	return acceptsInFlightEngine
+}
+
+// queuedAccepts is a copy of the accepts still queued in the engine, by
+// folder ID, with the path each asked for.
+type queuedAccepts map[string]string
+
+// copyQueuedAccepts copies the accepts still queued. A floor that holds a
+// path against them and against the configured folders takes the copy
+// before it reads the configuration: the engine clears an accept from the
+// queue only once it has swapped it into the configuration, so an accept it
+// takes after the copy is in the copy, and one it took before is in the
+// configuration read after it — never in neither, which would let a second
+// folder into its directory (#341, decision 001). The floor runs under mu,
+// so no accept is queued between the two reads.
+func copyQueuedAccepts() queuedAccepts {
+	acceptsInFlightMu.Lock()
+	defer acceptsInFlightMu.Unlock()
+	queued := make(queuedAccepts, len(acceptsInFlight))
+	for id, path := range acceptsInFlight {
+		queued[id] = path
+	}
+	return queued
+}
+
+// queuedAcceptsCopied runs in AcceptPendingFolder, AddFolder and SetFolderPath
+// right after copyQueuedAccepts and before the configuration is read. Tests
+// use it to have the engine take a queued accept in that instant.
+var queuedAcceptsCopied = func() {}
+
+// overlapError holds candidate against every accept in the copy, except the
+// one of folder except, as against a configured folder: by where the paths
+// lead as well as by their text (decision 102), with the refusal a
+// configured folder gets. The comparison reads the disk; the copy keeps it
+// out of the queue's lock, which the engine's configuration loop takes to
+// clear an accept it has taken.
+func (q queuedAccepts) overlapError(candidate *place, except string) string {
+	paths := make([]string, 0, len(q))
+	for id, path := range q {
+		if id != except {
+			paths = append(paths, path)
+		}
+	}
+	slices.Sort(paths)
+	for _, path := range paths {
+		if msg := candidate.overlapWith(path); msg != "" {
+			return msg
+		}
+	}
 	return ""
+}
+
+// clearAcceptInFlight drops the entry of folderID once engine, the engine its
+// accept was queued in, has taken the accept from its queue — unless another
+// engine was started since. The commit's goroutine is not joined at a stop,
+// so an earlier engine can report its accept taken after a start, when the
+// entry of folderID is a later accept of the share, still queued; cleared,
+// its path would leave the overlap floors while it waits (#341).
+func clearAcceptInFlight(folderID string, engine uint64) {
+	acceptsInFlightMu.Lock()
+	defer acceptsInFlightMu.Unlock()
+	if engine != acceptsInFlightEngine {
+		return
+	}
+	delete(acceptsInFlight, folderID)
+}
+
+// forgetAcceptsInFlight drops every entry: a new engine has an empty queue,
+// and an accept the last one never took is gone with it. It runs at every
+// start, which makes the started engine a new one for clearAcceptInFlight.
+func forgetAcceptsInFlight() {
+	acceptsInFlightMu.Lock()
+	acceptsInFlight = map[string]string{}
+	acceptsInFlightEngine++
+	acceptsInFlightMu.Unlock()
 }
 
 // offeringDevicesFor lists the devices currently offering folderID. A
