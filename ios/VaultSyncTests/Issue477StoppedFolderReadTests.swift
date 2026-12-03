@@ -67,6 +67,10 @@ extension EngineBridgeSuites {
                 manager.conflictFiles[folderID]?.count == 1
                     && UserDefaults.standard.integer(forKey: Self.baselineKey) == 1
                     && manager.devices.contains { $0.deviceID == peer }
+                    // A poll that read the folders before the share can
+                    // apply its older list after it (#451): wait for one
+                    // that lists the device.
+                    && manager.folders.first { $0.id == folderID }?.deviceIDs.contains(peer) == true
             })
             #expect(store.load().lastSyncByFolder[folderID] == lastSync)
             try #require(manager.disconnectedRequiredDeviceIDs.isEmpty)
@@ -75,8 +79,11 @@ extension EngineBridgeSuites {
             // configuration on the way: the device list a stopped engine
             // answers is empty, while the vault is kept.
             var deviceReadAsGone = false
+            var trace: [String] = []
             func sample() {
                 if !manager.disconnectedRequiredDeviceIDs.isEmpty { deviceReadAsGone = true }
+                let line = "vaults=\(manager.folders.count) devices=\(manager.devices.count) gone=\(manager.disconnectedRequiredDeviceIDs.count)"
+                if trace.last != line { trace.append(line) }
             }
 
             // Every value the baseline takes from here on: a fall to 0 and
@@ -128,7 +135,7 @@ extension EngineBridgeSuites {
             let seen = baselines.withLock { $0 }
             #expect(!seen.contains(0), "the conflict baseline fell to 0 on the way: \(seen)")
             #expect(store.load().lastSyncByFolder[folderID] == lastSync)
-            #expect(!deviceReadAsGone, "the vault's device read as gone from the configuration on the way")
+            #expect(!deviceReadAsGone, "the vault's device read as gone from the configuration on the way: \(trace)")
         }
 
         @Test("A poll read that began before a reset applies nothing, and the next read after the engine is attached again applies")
