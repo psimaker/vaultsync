@@ -546,9 +546,12 @@ func TestIssue465_ALateWriterEndsWithItsEngine(t *testing.T) {
 	deadline := stopping.Add(5 * time.Second)
 	for issue465LateWriters() != before {
 		if time.Now().After(deadline) {
+			// Counted before the held commit goes: once it goes, the
+			// change lands and the writer leaves anyway.
+			waiting := issue465LateWriters()
 			held.let()
 			<-stopped
-			t.Fatalf("%d writers still wait for a change the stopping engine never took, want %d", issue465LateWriters(), before)
+			t.Fatalf("%d writers still wait for a change the stopping engine never took, want %d", waiting, before)
 		}
 		time.Sleep(time.Millisecond)
 	}
