@@ -47,9 +47,16 @@ func AddFolder(id, label, path string) string {
 	}
 
 	// Check if folder already exists — or is on its way, an accept of it
-	// still queued in the engine (#341).
+	// still queued in the engine (#341). The queued accepts are copied
+	// before the configuration is read, so none is missed by both reads
+	// (copyQueuedAccepts).
+	queued := copyQueuedAccepts()
+	queuedAcceptsCopied()
 	folders := stCfg.Folders()
-	if _, exists := folders[id]; exists || acceptInFlight(id) {
+	if _, exists := folders[id]; exists {
+		return "folder already exists"
+	}
+	if _, ok := queued[id]; ok {
 		return "folder already exists"
 	}
 
@@ -63,7 +70,7 @@ func AddFolder(id, label, path string) string {
 			return msg
 		}
 	}
-	if msg := queuedAcceptOverlapError(candidate, ""); msg != "" {
+	if msg := queued.overlapError(candidate, ""); msg != "" {
 		return msg
 	}
 
@@ -217,6 +224,10 @@ func SetFolderPath(folderID, newPath string) string {
 		return "syncthing not running"
 	}
 
+	// The queued accepts are copied before the configuration is read, so
+	// none is missed by both reads (copyQueuedAccepts).
+	queued := copyQueuedAccepts()
+	queuedAcceptsCopied()
 	folders := stCfg.Folders()
 	folder, exists := folders[folderID]
 	if !exists {
@@ -279,7 +290,7 @@ func SetFolderPath(folderID, newPath string) string {
 	}
 	// An accept still queued in the engine counts as a folder: once it lands
 	// it syncs its path (#341).
-	if queuedAcceptOverlapError(candidate, folderID) != "" {
+	if queued.overlapError(candidate, folderID) != "" {
 		return folderPathOverlap
 	}
 

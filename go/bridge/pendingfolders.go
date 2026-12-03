@@ -179,15 +179,21 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 		return "folder ID is required"
 	}
 
+	// The accepts still queued are copied before the configuration is read,
+	// so none is missed by both reads (copyQueuedAccepts).
+	queued := copyQueuedAccepts()
+	queuedAcceptsCopied()
+	folders := stCfg.Folders()
+
 	// Reject if folder already configured.
-	if _, exists := stCfg.Folders()[folderID]; exists {
+	if _, exists := folders[folderID]; exists {
 		return "folder already exists"
 	}
 	// An accept of this share the bridge handed to the engine earlier and has
 	// not seen reach the configuration is still queued: queueing a second
 	// one could configure the share twice, or in another place than the one
 	// the first accept chose (#341). Nothing is created or queued for it.
-	if acceptInFlight(folderID) {
+	if _, ok := queued[folderID]; ok {
 		return folderAcceptNotConfirmed
 	}
 
@@ -208,7 +214,7 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	// propagates the deletion into the inner folder everywhere (#45 follow-up).
 	// The local path is the safety boundary, so enforce it here as the hard
 	// floor even if the client computed an overlapping path.
-	for _, f := range stCfg.Folders() {
+	for _, f := range folders {
 		if msg := candidate.overlapWith(f.Path); msg != "" {
 			return msg
 		}
@@ -220,7 +226,7 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	// same refusal as for a configured folder; a target a queued accept is
 	// headed for is taken, so the non-empty check below never has to judge
 	// it, merge consent or not.
-	if msg := queuedAcceptOverlapError(candidate, ""); msg != "" {
+	if msg := queued.overlapError(candidate, ""); msg != "" {
 		return msg
 	}
 
@@ -390,23 +396,48 @@ func markAcceptInFlight(folderID, path string) {
 	acceptsInFlightMu.Unlock()
 }
 
-// queuedAcceptOverlapError holds candidate against every accept still queued
-// in the engine, except the one of folder except, as against a configured
-// folder: by where the paths lead as well as by their text (decision 102),
-// with the refusal a configured folder gets. The paths are copied out of the
-// queue's lock first: the comparison reads the disk, and the engine's
-// configuration loop takes that lock to clear an accept it has taken.
-func queuedAcceptOverlapError(candidate *place, except string) string {
+// queuedAccepts is a copy of the accepts still queued in the engine, by
+// folder ID, with the path each asked for.
+type queuedAccepts map[string]string
+
+// copyQueuedAccepts copies the accepts still queued. A floor that holds a
+// path against them and against the configured folders takes the copy
+// before it reads the configuration: the engine clears an accept from the
+// queue only once it has swapped it into the configuration, so an accept it
+// takes after the copy is in the copy, and one it took before is in the
+// configuration read after it — never in neither, which would let a second
+// folder into its directory (#341, decision 001). The floor runs under mu,
+// so no accept is queued between the two reads.
+func copyQueuedAccepts() queuedAccepts {
 	acceptsInFlightMu.Lock()
-	queued := make([]string, 0, len(acceptsInFlight))
+	defer acceptsInFlightMu.Unlock()
+	queued := make(queuedAccepts, len(acceptsInFlight))
 	for id, path := range acceptsInFlight {
+		queued[id] = path
+	}
+	return queued
+}
+
+// queuedAcceptsCopied runs in AcceptPendingFolder, AddFolder and SetFolderPath
+// right after copyQueuedAccepts and before the configuration is read. Tests
+// use it to have the engine take a queued accept in that instant.
+var queuedAcceptsCopied = func() {}
+
+// overlapError holds candidate against every accept in the copy, except the
+// one of folder except, as against a configured folder: by where the paths
+// lead as well as by their text (decision 102), with the refusal a
+// configured folder gets. The comparison reads the disk; the copy keeps it
+// out of the queue's lock, which the engine's configuration loop takes to
+// clear an accept it has taken.
+func (q queuedAccepts) overlapError(candidate *place, except string) string {
+	paths := make([]string, 0, len(q))
+	for id, path := range q {
 		if id != except {
-			queued = append(queued, path)
+			paths = append(paths, path)
 		}
 	}
-	acceptsInFlightMu.Unlock()
-	slices.Sort(queued)
-	for _, path := range queued {
+	slices.Sort(paths)
+	for _, path := range paths {
 		if msg := candidate.overlapWith(path); msg != "" {
 			return msg
 		}

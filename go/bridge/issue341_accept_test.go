@@ -447,6 +447,110 @@ func TestIssue341_AnAcceptTakenBetweenTheAnswersTwoReadsIsAccepted(t *testing.T)
 	}
 }
 
+// A floor reads two lists, the accepts still queued and the configured
+// folders, and the engine clears a queued accept only once it has swapped
+// it into the configuration. An accept the engine takes between the two
+// reads is in the list read second only if the queue is read first; read the
+// other way round it is in neither, and a second folder gets into its
+// directory. The hook lets the engine take the accept in that instant, for
+// each floor that holds a path against the queue.
+func TestIssue341_AnAcceptTakenBetweenAFloorsTwoReadsStillHoldsItsFolder(t *testing.T) {
+	const queued = "issue341-lands-in-the-floor"
+	cases := []struct {
+		name string
+		// call runs the floor once the accept is queued at target; want is
+		// its answer with the accept counted.
+		call func(t *testing.T, configDir, root, target string) (answer, want string)
+	}{
+		{"an accept of another share", func(t *testing.T, _, root, target string) (string, string) {
+			return AcceptPendingFolder("issue341-second", "Vault", target, root, true), issue441Same
+		}},
+		{"a folder added inside", func(t *testing.T, _, _, target string) (string, string) {
+			return AddFolder("issue341-added", "Added", filepath.Join(target, "Inner")), issue441Inside
+		}},
+		{"the same share added", func(t *testing.T, configDir, _, _ string) (string, string) {
+			return AddFolder(queued, "Vault", filepath.Join(configDir, "elsewhere")), "folder already exists"
+		}},
+		{"a repair", func(t *testing.T, _, _, target string) (string, string) {
+			// The folder's directory was moved into the queued accept's,
+			// marker and all, so only the overlap is left to refuse it.
+			return SetFolderPath("issue341-moved", filepath.Join(target, "Moved")), FolderPathOverlapError()
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			configDir, root := startEngineForAccepts(t)
+			ownDir := filepath.Join(configDir, "moved")
+			if c.name == "a repair" {
+				if errMsg := AddFolder("issue341-moved", "Moved", ownDir); errMsg != "" {
+					t.Fatalf("AddFolder(moved) = %q", errMsg)
+				}
+				waitFor(t, "the moved folder's marker", 10*time.Second, func() bool {
+					folder, _ := configuredFolder("issue341-moved")
+					_, err := os.Stat(folderMarkerPath(folder, ownDir))
+					return err == nil
+				})
+			}
+			held := holdTheQueueWithARemoval(t, configDir)
+			defer overrideLifecycleTimeouts(t)()
+			target := filepath.Join(root, "Vault")
+			queueAnAccept(t, queued, target, root)
+			if c.name == "a repair" {
+				if err := os.Rename(ownDir, filepath.Join(target, "Moved")); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			mu.Lock()
+			cfg := stCfg
+			mu.Unlock()
+			saved := queuedAcceptsCopied
+			t.Cleanup(func() { queuedAcceptsCopied = saved })
+			armed, ran, configuredBefore := true, false, false
+			queuedAcceptsCopied = func() {
+				if !armed || ran {
+					return
+				}
+				ran = true
+				_, configuredBefore = cfg.Folder(queued)
+				held.let()
+				waitFor(t, "the engine to take the accept", 10*time.Second, func() bool {
+					return !AcceptInFlight(queued)
+				})
+			}
+			answer, want := c.call(t, configDir, root, target)
+			armed = false
+			if !ran {
+				t.Fatal("the floor answered without reading the queue and the configuration")
+			}
+			if configuredBefore {
+				t.Fatal("the accept was configured before the floor's first read: the instant between the reads was not hit")
+			}
+			if path, ok := configuredPath(t, queued); !ok || path != target {
+				t.Fatalf("the accept the engine took is configured at %q (%v), want %q", path, ok, target)
+			}
+			if answer != want {
+				t.Errorf("the floor = %q while the engine took the queued accept between its reads, want %q", answer, want)
+			}
+			drainTheQueue(t)
+			ids := configuredFolderIDs(t)
+			for _, id := range []string{"issue341-second", "issue341-added"} {
+				if ids[id] {
+					t.Errorf("%s is configured beside the accept whose folder it overlaps", id)
+				}
+			}
+			if path, _ := configuredPath(t, queued); path != target {
+				t.Errorf("the accept's folder was moved to %q", path)
+			}
+			if c.name == "a repair" {
+				if path, _ := configuredPath(t, "issue341-moved"); path != ownDir {
+					t.Errorf("the refused repair moved the folder to %q", path)
+				}
+			}
+		})
+	}
+}
+
 // The engine works through its queue while it stops and saves what it
 // applied; a stop that ends before a queued accept is taken loses it. Here
 // the queue is held through the stop, so the accept is lost: the next engine
