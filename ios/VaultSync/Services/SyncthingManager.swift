@@ -2622,10 +2622,12 @@ final class SyncthingManager {
     /// rescan. A folder whose sync marker is gone cannot — Syncthing refuses
     /// to scan without the marker, by design — so when marker loss is the
     /// only error, the rescan CTA is hidden and the doctrine-002 prose is the
-    /// guidance (#65).
+    /// guidance (#65). Nor can a vault with a copy in its place (#315, #329):
+    /// a rescan asks the engine the same question and is refused again.
     var hasRescanableFolderErrors: Bool {
         folderIDsWithErrors.contains { id in
-            folderUserError(folderID: id)?.category != .folderMarkerMissing
+            let category = folderUserError(folderID: id)?.category
+            return category != .folderMarkerMissing && category != .folderIsACopy
         }
     }
 

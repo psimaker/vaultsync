@@ -33,6 +33,16 @@ enum DesignPreviewFixture {
         /// Path Missing" card, with the engine's path of the folder in the
         /// status as on a device, and the Location row under it.
         case vaultFolderMissing = "vault-folder-missing"
+        /// A vault with another folder in its own place, most likely a copy
+        /// put there (#329): its card under Sync Issues, with no rescan
+        /// offered. The `-page` screen opens the vault's page, where the
+        /// card carries its title.
+        case copyInPlace = "copy-in-place"
+        case copyInPlacePage = "copy-in-place-page"
+        /// A vault whose folder could not be checked because a read failed
+        /// (#329): its card under Sync Issues, and on the vault's page.
+        case folderUnchecked = "folder-unchecked"
+        case folderUncheckedPage = "folder-unchecked-page"
         /// One vault mid-transfer.
         case syncing
         case devices
@@ -159,6 +169,21 @@ enum DesignPreviewFixture {
                 state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0,
                 errorReason: "folder_path_missing",
                 errorMessage: "folder path missing",
+                errorPath: "\(root)/Work"
+            )
+        case .copyInPlace, .copyInPlacePage:
+            // The bridge's reason and text for it (decision 084).
+            workStatus = status(
+                state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0,
+                errorReason: "folder_not_its_directory",
+                errorMessage: "folder directory is not the directory this folder synced in",
+                errorPath: "\(root)/Work"
+            )
+        case .folderUnchecked, .folderUncheckedPage:
+            workStatus = status(
+                state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0,
+                errorReason: "folder_directory_unchecked",
+                errorMessage: "folder directory could not be checked: read the file number of the marker's directory",
                 errorPath: "\(root)/Work"
             )
         default:
