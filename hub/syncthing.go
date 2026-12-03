@@ -216,15 +216,16 @@ func waitForSyncthing(ctx context.Context, apiURLOverride string, timeout time.D
 			}
 		}
 		lastErr = err
+		converts := errors.Is(err, syncthing.ErrDatabaseMigration)
+		if converts && !throughConversion {
+			return nil, detectedSyncthing{}, errSyncthingConverting
+		}
 		if !announced {
 			say("waiting for Syncthing to come up…")
 			announced = true
 		}
 		now := time.Now()
-		if errors.Is(err, syncthing.ErrDatabaseMigration) {
-			if !throughConversion {
-				return nil, detectedSyncthing{}, errSyncthingConverting
-			}
+		if converts {
 			switch {
 			case converting.IsZero():
 				converting, noted = now, now

@@ -143,14 +143,19 @@ func TestIssue448_TheServiceWaitsThroughAConversionLongerThanItsBudget(t *testin
 }
 
 // status and vault ask once: they say at once that Syncthing converts,
-// instead of a decode error after their 10 s.
+// instead of a decode error after their 10 s, and print no line that they
+// wait.
 func TestIssue448_AQuestionToAConvertingSyncthingIsAnsweredAtOnce(t *testing.T) {
 	issue448Fast(t, time.Hour, time.Hour)
 	url := issue448Syncthing(t, issue448Phase{"converting", 0})
+	var log issue448Log
 	t0 := time.Now()
-	_, _, err := waitForSyncthing(issue448Ctx(t), url, 10*time.Second, false, nil)
+	_, _, err := waitForSyncthing(issue448Ctx(t), url, 10*time.Second, false, log.say)
 	if !errors.Is(err, errSyncthingConverting) {
 		t.Fatalf("got %v", err)
+	}
+	if len(log.lines) != 0 {
+		t.Errorf("a question that is answered at once says it waits: %q", log.lines)
 	}
 	if took := time.Since(t0); took > 2*time.Second {
 		t.Errorf("the answer took %s", took)
