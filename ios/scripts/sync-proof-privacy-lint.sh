@@ -53,6 +53,7 @@ LOG_FUNNELS='trace stopEngineIfBackgroundOwned'
 # address, a label, a message or error text, or anything else a person or a
 # peer chose takes `privacy: .private` instead of a line here. Counts
 # (`….count`) and nil checks (`… != nil`) pass anywhere.
+# shellcheck disable=SC2016 # the backticks quote Swift, nothing expands
 LOG_REVIEWED_VALUES='
 AppDelegate.swift              `first`                              a boolean
 AppDelegate.swift              `result.rawValue`                    a fixed result kind
