@@ -1,0 +1,52 @@
+# 098 — One start, stop or removal of the background service at a time
+
+**Context.** `vaultsync start`, `stop` and the service's removal (`uninstall`) each look at the service manager and act on what they see: load the job, leave it alone, stop it, remove it. Nothing made two of them wait for each other (#290's third point). launchd refuses a `launchctl bootstrap` of a job that is already loaded ("Bootstrap failed: 5: Input/output error", exit 5, measured on macOS 27.2). So on macOS 27.2, after `vaultsync stop`, two `vaultsync start` at once failed three times out of three: both found the job gone and loaded it, launchd refused the second load, and one start said it could not start while the service ran. The menu's start runs in a process group of its own and outlives a Quit (decision 057), so a reopened menu or a terminal can start beside it. Since decision 085 a start waits up to about 20 s for the agent's answer, which widened the window. A start in the instant a removal took the service away could also load it again (traced, not measured): on a Mac a bootstrap of the file the removal had not removed yet, a job launchd then keeps until the logout; under systemd an `enable --now` between the removal's `disable --now` and the unit file's removal, a unit that then runs without its file until it is stopped.
+
+**Decision.**
+1. **One look-and-act at a time.** start, stop and the service's removal take `start.lock` in VaultSync's folder for their look-and-act only:
+   - start for its look and its load or leave (`service.start`), and once more for decision 085's guard, which may load the job afresh;
+   - stop for `service.stop`;
+   - the removal for `service.uninstall`.
+
+   start lets the lock go before it waits for the agent's answer. A stop, which a person reaches for when a start hangs, never queues behind that wait.
+2. **A bounded wait.** A command that finds the lock held waits for it, at most the longest one look-and-act can take, with a margin:
+   - 45 s on a Mac: a stop waits at most 30 s for a booted-out job to go (`launchdGone`), and launchd ended a run that ignores TERM about 5 s after `bootout` (measured on macOS 12.7.6 and 27.2, decision 085);
+   - 105 s under systemd: `disable --now` waits for the unit's stop, at most its stop timeout. The unit sets none, and `systemctl --user show` reads `TimeoutStopUSec=1min 30s` on the real unit (measured on Linux). Stops measured there took under a second.
+
+   Past the wait the command refuses, touches nothing of the service, says that another start or stop is at work, and says to run it again. It never goes on without the lock. The wait asks once a second.
+3. **A start that waited takes what the one before it left.** A running job is left alone, also before its run has taken the engine lock: that is the run the other start has just loaded, which decision 085's look alone would load afresh in its first moment. A job that is stopped or gone is loaded. After a removal the service is not installed, and start says so.
+4. **A stop during a start's answer wait stands.** Where that wait ends without an answer and the service is as `vaultsync stop` leaves it (the job disabled on a Mac, the unit disabled under systemd), start says that the service was stopped while it waited, refuses, and its guard loads nothing.
+5. **The file.** `start.lock` is taken as the module's other locks are (decision 051: `O_NOFOLLOW`, never through a link) and never makes VaultSync's folder: without the folder nothing is set up here, nobody holds the lock, and the command goes on and says what it finds. The service's own run never takes it. `uninstall --remove-data` probes it before it asks anything (a held lock is refused at once, with nothing removed), holds it while it takes the folder apart, and removes it last with the other lock files.
+
+**Measured after the change** (unsigned builds of this change):
+- **macOS 27.2 (launchd):**
+  - After `vaultsync stop`, two starts at once, three times: each time one said "running again" and the other "already running", both exited 0, and one run came up per pair.
+  - Two starts beside a running service both said "already running".
+  - A start, and a stop 0.3 s into it: the service ended stopped. Where the stop took the lock first, the start came after it and the service ended running: launchd's log shows the order.
+  - A stop beside a held `start.lock` waited for it, then stopped the service.
+- **Linux (systemd), the same three times:** one "running again" and one "already running".
+  - A stop beside a held `start.lock` waited, then stopped.
+  - An `uninstall` and a start beside a held `start.lock`: the uninstall removed the service, then the start said the service is not installed and exited 1, with no unit and no unit file left.
+  - `uninstall --remove-data` over a folder with `start.lock` removed the folder.
+
+**Why.**
+- Two loads at once fail on launchd, and the failing start's words are false: the service runs.
+- A load in the instant of a removal leaves a service that nothing removes until the logout, or a unit running without its file. And after `--remove-data`, its runs fail every 10 s.
+- The look-and-act is short, so a wait costs a moment. Holding the lock through the answer wait would hold back the stop meant to end a hung start.
+
+**Rejected alternatives.**
+- *Holding the lock through start's answer wait.* A stop would queue behind the start it is meant to end.
+- *`setup.lock`.* The run waits for it before its engine lock, so a start holding it would hold back the very run it started, and setup would refuse with "another setup is running".
+- *`pair.lock`.* It would block the agent's pause and pairing during a start.
+- *`state.lock`.* It would block every write of `agent.json`.
+- *A lock outside VaultSync's folder.* Decision 051 keeps every lock there.
+- *Reading launchctl's exit 5 as "loaded meanwhile".* It covers two starts only on a Mac. It does not cover a start against a removal, or systemd.
+
+**Not covered.**
+- **setup's own install of the service beside a start** (its bootout and bootstrap). That is setup's to take the same lock, if wanted.
+- **A start that comes during another start's answer wait,** after that one's look-and-act. It judges as decision 085 does: a run that has not taken the engine lock yet is loaded afresh.
+- **The order of waiters.** Two commands that wait take their turn in no set order.
+- **The removal's probe.** It holds `start.lock` for an instant (decision 051, point 3). On a Mac, a start in that instant counts as one that waited and leaves a running job alone where it would have loaded it afresh. The removal right behind it takes the service away.
+- **Released builds** take no part. desktop-v0.2.0's and desktop-v0.3.0's `uninstall --remove-data` (run on Linux over a folder where this build's start had made `start.lock`) removed the service, the command link and every file they know. They kept VaultSync's folder with only `start.lock` in it, said "kept … — it holds files VaultSync did not make" and "✓ VaultSync's own files are removed, but its folder stays (see above).", and exited 0. The folder can be removed by hand. Beside a newer setup an older build's removal refuses anyway (decision 091).
+
+**Links.** #290 (point 3); decisions 051, 057, 085, 091, 093.
