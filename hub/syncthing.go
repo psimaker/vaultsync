@@ -158,13 +158,47 @@ func guiURL(address, tls string) string {
 	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
+// The waits for Syncthing. Variables so that tests need not take minutes.
+var (
+	// syncthingPoll is how often waitForSyncthing asks again.
+	syncthingPoll = 2 * time.Second
+	// syncthingConversionNote is how often a wait through Syncthing's
+	// database conversion says it is still waiting.
+	syncthingConversionNote = 5 * time.Minute
+	// syncthingConversionLimit ends a wait through a conversion that has not
+	// ended: five times the slowest one measured (50,204 files in 11 min 51 s
+	// on a fiftieth of a CPU, #363), as the setup link's own wait (decision
+	// 090). Started again by Docker, the service waits once more (decision 100).
+	syncthingConversionLimit = time.Hour
+)
+
+// errSyncthingConverting is what a command that asks Syncthing once — status,
+// vault, pair — says while Syncthing converts its database: at once, instead
+// of a wait that could not end in time.
+var errSyncthingConverting = errors.New("syncthing is converting its database to the 2.x format, which can take minutes on a large vault; try again once it is done (its own log ends the conversion with \"Migration complete\")")
+
 // waitForSyncthing polls until config.xml is readable and the API answers, or
 // the deadline passes. On a fresh Hub the Syncthing container writes its config
 // a few seconds after start; the Hub must ride that out instead of crashing.
-func waitForSyncthing(ctx context.Context, apiURLOverride string, timeout time.Duration, log func(string)) (*SyncthingClient, detectedSyncthing, error) {
+//
+// While Syncthing 2.x converts a 1.x database it answers every request with
+// syncthing.ErrDatabaseMigration (decision 100). throughConversion says what
+// a wait does then. Set (serve, init), it waits: the timeout counts only from
+// the last conversion answer, it says once that Syncthing converts, notes the
+// minutes every syncthingConversionNote and says when Syncthing answers again;
+// after syncthingConversionLimit of conversion it stops, and so does ctx.
+// Unset (status, vault, pair), it returns errSyncthingConverting at the first
+// conversion answer.
+func waitForSyncthing(ctx context.Context, apiURLOverride string, timeout time.Duration, throughConversion bool, log func(string)) (*SyncthingClient, detectedSyncthing, error) {
+	say := func(msg string) {
+		if log != nil {
+			log(msg)
+		}
+	}
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	announced := false
+	var converting, noted time.Time // zero until a conversion answer is seen
 	for {
 		det, err := detectSyncthing(apiURLOverride)
 		if err == nil {
@@ -172,6 +206,9 @@ func waitForSyncthing(ctx context.Context, apiURLOverride string, timeout time.D
 			client, err = newSyncthingClientTLS(det.APIURL, det.APIKey, det.CertPath)
 			if err == nil {
 				if perr := client.Ping(ctx); perr == nil {
+					if !converting.IsZero() {
+						say("Syncthing has finished converting its database.")
+					}
 					return client, det, nil
 				} else {
 					err = perr
@@ -179,17 +216,34 @@ func waitForSyncthing(ctx context.Context, apiURLOverride string, timeout time.D
 			}
 		}
 		lastErr = err
-		if !announced && log != nil {
-			log("waiting for Syncthing to come up…")
+		if !announced {
+			say("waiting for Syncthing to come up…")
 			announced = true
 		}
-		if time.Now().After(deadline) {
+		now := time.Now()
+		if errors.Is(err, syncthing.ErrDatabaseMigration) {
+			if !throughConversion {
+				return nil, detectedSyncthing{}, errSyncthingConverting
+			}
+			switch {
+			case converting.IsZero():
+				converting, noted = now, now
+				say("Syncthing is converting its database to the 2.x format. This can take minutes on a large vault; the Hub waits for it and starts once Syncthing answers again.")
+			case now.Sub(converting) >= syncthingConversionLimit:
+				return nil, detectedSyncthing{}, fmt.Errorf("syncthing was still converting its database after %s; the Hub stops waiting, and started again it waits once more (Syncthing's own log shows whether the conversion goes on)", syncthingConversionLimit)
+			case now.Sub(noted) >= syncthingConversionNote:
+				noted = now
+				say(fmt.Sprintf("The Hub has waited %d min for Syncthing to convert its database.", int(now.Sub(converting)/time.Minute)))
+			}
+			deadline = now.Add(timeout)
+		}
+		if now.After(deadline) {
 			return nil, detectedSyncthing{}, fmt.Errorf("syncthing not reachable after %s: %w", timeout, lastErr)
 		}
 		select {
 		case <-ctx.Done():
 			return nil, detectedSyncthing{}, ctx.Err()
-		case <-time.After(2 * time.Second):
+		case <-time.After(syncthingPoll):
 		}
 	}
 }

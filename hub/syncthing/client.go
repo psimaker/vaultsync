@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -311,6 +312,29 @@ func (c *Client) Get(ctx context.Context, path string, out any) error {
 	return c.do(ctx, http.MethodGet, path, nil, out)
 }
 
+// ErrDatabaseMigration is what every request gets while Syncthing 2.x
+// converts a 1.x database at its first start. A temporary server stands on
+// the GUI port until the conversion is done and answers every path and method,
+// with or without the key, with HTTP 200 and migrationAnswer followed by the
+// engine's log so far. It writes nothing and reads nothing: an answer to a
+// read holds no data, and a write it answers was not made. The log names
+// folders and paths, so it is never carried into an error (decision 100).
+var ErrDatabaseMigration = errors.New("syncthing is converting its database to the 2.x format and answers no request until that is done")
+
+// ErrNotAWriteAnswer is what a write gets when Syncthing answers it with a
+// non-empty text/plain body. A config write Syncthing made answers 200 with an
+// empty body and no content type (1.30.0 and 2.1.7, pinned by
+// TestE2EIssue448_*), so such an answer came from something that did not
+// make the write — the conversion's server under other words, or another
+// program on the port — and nothing counts as written. The body is not
+// carried into the error: it can name paths (decision 100).
+var ErrNotAWriteAnswer = errors.New("the answer is not the one a write gets, so nothing counts as written")
+
+// migrationAnswer opens every answer of Syncthing's temporary server during a
+// database conversion (cmd/syncthing, migratingAPI). A JSON answer never
+// starts with '*', so no folder label or log line in real data can match.
+var migrationAnswer = []byte("*** Database migration in progress ***")
+
 // APIError carries the status code so callers can distinguish "not found"
 // from a transport failure without string matching.
 type APIError struct {
@@ -348,6 +372,9 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	if err != nil {
 		return err
 	}
+	if bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), migrationAnswer) {
+		return fmt.Errorf("%s %s: %w", method, path, ErrDatabaseMigration)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		msg := strings.TrimSpace(string(data))
 		if len(msg) > 200 {
@@ -355,10 +382,24 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		}
 		return &APIError{Status: resp.StatusCode, Body: msg}
 	}
-	if out != nil && len(data) > 0 {
+	if out == nil {
+		// A write: Syncthing answers one it made with an empty body.
+		if len(data) > 0 && isPlainText(resp.Header.Get("Content-Type")) {
+			return fmt.Errorf("%s %s: HTTP %d with %d bytes of text: %w", method, path, resp.StatusCode, len(data), ErrNotAWriteAnswer)
+		}
+		return nil
+	}
+	if len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
 			return fmt.Errorf("decode %s: %w", path, err)
 		}
 	}
 	return nil
+}
+
+// isPlainText reports whether a Content-Type header names text/plain, with or
+// without parameters.
+func isPlainText(contentType string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	return err == nil && mediaType == "text/plain"
 }

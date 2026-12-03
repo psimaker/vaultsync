@@ -172,8 +172,11 @@ Environment: SYNCTHING_CONFIG, SYNCTHING_API_URL, VAULTSYNC_HUB_STATE,
 `)
 }
 
-func connect(ctx context.Context, cfg config, wait time.Duration) (*SyncthingClient, error) {
-	client, det, err := waitForSyncthing(ctx, cfg.apiURL, wait, func(msg string) { fmt.Println(msg) })
+// connect finds the Hub's Syncthing. throughConversion: wait while Syncthing
+// converts its database (serve, init) instead of saying so at once (status,
+// vault) — decision 100.
+func connect(ctx context.Context, cfg config, wait time.Duration, throughConversion bool) (*SyncthingClient, error) {
+	client, det, err := waitForSyncthing(ctx, cfg.apiURL, wait, throughConversion, func(msg string) { fmt.Println(msg) })
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +192,7 @@ func cmdInit(ctx context.Context, cfg config, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	client, err := connect(ctx, cfg, syncthingWaitInit)
+	client, err := connect(ctx, cfg, syncthingWaitInit, true)
 	if err != nil {
 		return err
 	}
@@ -258,7 +261,7 @@ func cmdServe(ctx context.Context, cfg config, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	client, err := connect(ctx, cfg, syncthingWaitInit)
+	client, err := connect(ctx, cfg, syncthingWaitInit, true)
 	if err != nil {
 		return err
 	}
@@ -413,7 +416,7 @@ func fileCount(n int64) string {
 // --- status -----------------------------------------------------------------
 
 func cmdStatus(ctx context.Context, cfg config) error {
-	client, err := connect(ctx, cfg, 10*time.Second)
+	client, err := connect(ctx, cfg, 10*time.Second, false)
 	if err != nil {
 		return err
 	}
@@ -533,7 +536,7 @@ func cmdVault(ctx context.Context, cfg config, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: vault list | vault create NAME | vault adopt NAME")
 	}
-	client, err := connect(ctx, cfg, 10*time.Second)
+	client, err := connect(ctx, cfg, 10*time.Second, false)
 	if err != nil {
 		return err
 	}
@@ -582,7 +585,7 @@ func cmdPair(ctx context.Context, cfg config, args []string) error {
 	}
 
 	// Local Syncthing first: pairing without it has nothing to pair.
-	local, det, err := waitForSyncthing(ctx, "", 5*time.Second, nil)
+	local, det, err := waitForSyncthing(ctx, "", 5*time.Second, false, nil)
 	if err != nil {
 		return fmt.Errorf("no running Syncthing found on this computer (%w)", err)
 	}

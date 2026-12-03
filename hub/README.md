@@ -22,9 +22,9 @@ User documentation: [`docs/hub.md`](../docs/hub.md). Design records:
 | `pairing.go` | the Hub's server side of the protocol: sessions, rate limits, failure counting |
 | `discovery.go` | LAN discovery responder (`VSHUB1?` → `VSHUB1 <port> <name>`) |
 | `provision.go` | guarded Syncthing changes: slugged vault paths under one root, overlap check, pairing refuses non-empty directories (only the operator's `vault adopt` may take one over), never PATCH a folder |
-| `syncthing/` | minimal Syncthing REST client, shared with the device side (`pair`, the desktop agent) |
+| `syncthing/` | minimal Syncthing REST client, shared with the device side (`pair`, the desktop agent); tells Syncthing's database conversion apart and counts no write done whose answer is not a write's (decision 100) |
 | `join/` | device side after pairing: one Hub per code (#204), the Hub as a device, the merge guard that accepts a share (`AcceptShare`) — used by `pair` and the desktop agent |
-| `syncthing.go` | how the Hub finds its own Syncthing (`config.xml` API-key discovery) |
+| `syncthing.go` | how the Hub finds its own Syncthing (`config.xml` API-key discovery) and waits for it, `serve` and `init` also through a database conversion (decision 100) |
 | `state.go` | Hub state file (pairing scalar, paired devices), atomic 0600 |
 | `docker-compose.yml` | the stack `setup.sh` installs (Syncthing + hub + notify), bind mounts only |
 | `scripts/setup.sh` | the one link: menu `1) Obsidian device / 2) Hub` |
