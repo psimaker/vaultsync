@@ -314,21 +314,24 @@ struct ContentView: View {
             alertMessage = message
             showAlert = true
         }
-        .onChange(of: shareAccept.noteAlert) { _, note in
-            // A note, not a failure (#341): the info alert, under its title.
-            guard let note else { return }
-            shareAccept.noteAlert = nil
-            infoTitle = note.title
-            infoMessage = note.message
-            showInfoAlert = true
-        }
-        .onChange(of: syncthingManager.acceptsAwaitingConfirmation) { _, _ in
-            // An accept the engine has not confirmed was settled (#341):
-            // once refused, the share is an ordinary pending one again.
-            if syncthingManager.pathSettlement.settled {
-                shareAccept.runAutomaticPass()
+        .onAcceptsAwaitingConfirmation(
+            note: shareAccept.noteAlert,
+            awaiting: syncthingManager.acceptsAwaitingConfirmation,
+            showNote: { note in
+                // A note, not a failure (#341): the info alert, under its title.
+                shareAccept.noteAlert = nil
+                infoTitle = note.title
+                infoMessage = note.message
+                showInfoAlert = true
+            },
+            awaitingChanged: {
+                // An accept the engine has not confirmed was settled (#341):
+                // once refused, the share is an ordinary pending one again.
+                if syncthingManager.pathSettlement.settled {
+                    shareAccept.runAutomaticPass()
+                }
             }
-        }
+        )
         .onChange(of: syncthingManager.lastSyncTime, initial: true) { old, new in
             maybePresentRelayUpsell()
             maybePresentNotificationPrimer()
@@ -2174,4 +2177,26 @@ struct ContentView: View {
         ),
         hubLinkRouter: HubLinkRouter()
     )
+}
+
+private extension View {
+    /// The shell's two observers of an accept the engine has not confirmed
+    /// (#341) as one modifier: written as two more `onChange` calls in the
+    /// shell's chain, the chain is more than the compiler type-checks in
+    /// reasonable time.
+    func onAcceptsAwaitingConfirmation(
+        note: ShareAcceptNote?,
+        awaiting: [String: String],
+        showNote: @escaping (ShareAcceptNote) -> Void,
+        awaitingChanged: @escaping () -> Void
+    ) -> some View {
+        self
+            .onChange(of: note) { _, note in
+                guard let note else { return }
+                showNote(note)
+            }
+            .onChange(of: awaiting) { _, _ in
+                awaitingChanged()
+            }
+    }
 }
