@@ -27,6 +27,14 @@ var (
 	getegid = os.Getegid
 )
 
+// chownLock and linkLock are fchown(2) on a new lock file and link(2), package
+// vars so tests can stand in for a hand-over that fails and for storage
+// without hard links.
+var (
+	chownLock = func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }
+	linkLock  = os.Link
+)
+
 // lockStateFile takes the lock that every read-modify-write of the state file
 // holds, in whichever process: flock(2) on a lock file beside it. The state
 // file cannot carry the lock itself, because each write replaces it by a
@@ -34,7 +42,7 @@ var (
 func lockStateFile(statePath string) (func(), error) {
 	lockPath := statePath + ".lock"
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-		return nil, fmt.Errorf("the Hub's state lock %s cannot be made (%v); nothing was changed", lockPath, err)
+		return nil, fmt.Errorf("the folder of the Hub's state lock %s cannot be made (%v)", lockPath, err)
 	}
 	want, err := stateOwnerWanted(statePath)
 	if err != nil {
@@ -68,22 +76,26 @@ func lockStateFile(statePath string) (func(), error) {
 	}
 }
 
-// openStateLock opens the lock file for reading and writing (an exclusive
-// lock on NFS needs a descriptor open for writing), never through a link,
-// and only if it is a regular file. A new one is made 0600 for the state's
-// owner; a stray one with another mode or, under root, another owner is put
-// right on the descriptor, so nothing is changed at any other path. A writer
-// that is neither root nor the lock's owner is refused like one for the
-// state file (decideOwner).
+// lockOpenFlags open a lock file for reading and writing (an exclusive lock
+// on NFS needs a descriptor open for writing), never through a link, and
+// without waiting on a pipe.
+const lockOpenFlags = os.O_RDWR | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+
+// openStateLock opens the lock file, only if it is a regular file, or makes
+// it (makeStateLock). A stray one with another mode or, under root, another
+// owner is put right on the descriptor, so nothing is changed at any other
+// path, and only while it has one link: a second link would carry the change
+// to the file that link names. A writer that is neither root nor the lock's
+// owner is refused like one for the state file (decideOwner).
 func openStateLock(lockPath string, want ownerOf) (*os.File, error) {
-	flags := os.O_RDWR | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
-	f, err := os.OpenFile(lockPath, flags, 0)
+	f, err := os.OpenFile(lockPath, lockOpenFlags, 0)
 	if errors.Is(err, os.ErrNotExist) {
-		f, err = os.OpenFile(lockPath, flags|os.O_CREATE|os.O_EXCL, 0o600)
-		if errors.Is(err, os.ErrExist) {
-			// Made by another writer a moment ago.
-			f, err = os.OpenFile(lockPath, flags, 0)
+		f, err = makeStateLock(lockPath, want)
+		if err == nil || !errors.Is(err, os.ErrExist) {
+			return f, err
 		}
+		// Made by another writer a moment ago: theirs is opened like any.
+		f, err = os.OpenFile(lockPath, lockOpenFlags, 0)
 	}
 	if err != nil {
 		switch {
@@ -92,7 +104,7 @@ func openStateLock(lockPath string, want ownerOf) (*os.File, error) {
 		case errors.Is(err, syscall.ELOOP):
 			return nil, fmt.Errorf("the Hub's state lock %s is a link, which the Hub never follows; nothing was changed. Remove the link", lockPath)
 		case errors.Is(err, os.ErrPermission):
-			return nil, fmt.Errorf("the Hub's state lock %s cannot be opened by this user (%v); nothing was changed. %s", lockPath, err, handBack)
+			return nil, notThisUsers("state lock", lockPath, err, want)
 		}
 		return nil, fmt.Errorf("the Hub's state lock %s cannot be opened (%v); nothing was changed", lockPath, err)
 	}
@@ -105,14 +117,22 @@ func openStateLock(lockPath string, want ownerOf) (*os.File, error) {
 		f.Close()
 		return nil, fmt.Errorf("the Hub's state lock %s is not a regular file; nothing was changed. Remove it", lockPath)
 	}
-	have := ownerOf{uid: -1, gid: -1}
+	have, links := ownerOf{uid: -1, gid: -1}, uint64(1)
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		have = ownerOf{uid: int(st.Uid), gid: int(st.Gid)}
+		have, links = ownerOf{uid: int(st.Uid), gid: int(st.Gid)}, uint64(st.Nlink)
 	}
 	owner, err := decideOwner(lockPath, geteuid(), have, want)
 	if err != nil {
 		f.Close()
 		return nil, err
+	}
+	private := fi.Mode().Perm() == 0o600
+	if !owner.change && private {
+		return f, nil
+	}
+	if links != 1 {
+		f.Close()
+		return nil, fmt.Errorf("the Hub's state lock %s has %d links, and the Hub changes the owner or mode only of a lock file with one; nothing was changed. Remove the lock file and its other links", lockPath, links)
 	}
 	if owner.change {
 		if err := f.Chown(owner.uid, owner.gid); err != nil {
@@ -120,13 +140,91 @@ func openStateLock(lockPath string, want ownerOf) (*os.File, error) {
 			return nil, fmt.Errorf("the Hub's state lock %s cannot be given to uid %d (%v); nothing was changed", lockPath, owner.uid, err)
 		}
 	}
-	if fi.Mode().Perm() != 0o600 {
+	if !private {
 		if err := f.Chmod(0o600); err != nil {
 			f.Close()
+			if owner.change {
+				return nil, fmt.Errorf("the Hub's state lock %s was given to uid %d but cannot be made private (%v); the state itself was not changed", lockPath, owner.uid, err)
+			}
 			return nil, fmt.Errorf("the Hub's state lock %s cannot be made private (%v); nothing was changed", lockPath, err)
 		}
 	}
 	return f, nil
+}
+
+// makeStateLock makes the lock file with its final owner and mode before it
+// has its name: a file under a temporary name beside it, 0600 and handed to
+// the state's owner, then link(2) to the lock file's name. So no writer ever
+// finds a lock file of the wrong user or mode, and one that is refused or
+// fails leaves nothing behind. Nothing ever removes the lock file itself:
+// every writer must lock the same file. When another writer made it first,
+// the error wraps os.ErrExist and the lock file is theirs to open.
+func makeStateLock(lockPath string, want ownerOf) (*os.File, error) {
+	euid := geteuid()
+	owner, err := decideOwner(lockPath, euid, ownerOf{uid: euid, gid: getegid()}, want)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(lockPath), "."+filepath.Base(lockPath)+"-*.tmp")
+	if err != nil {
+		return nil, fmt.Errorf("the Hub's state lock %s cannot be made (%v); nothing was changed", lockPath, err)
+	}
+	name := tmp.Name()
+	// fail ends with what is left: nothing, or the temporary file when it
+	// cannot be removed. advice follows it.
+	fail := func(what, advice string) (*os.File, error) {
+		tmp.Close()
+		if err := os.Remove(name); err != nil {
+			return nil, fmt.Errorf("%s; its temporary file %s is left behind (%v) and can be removed%s", what, name, err, advice)
+		}
+		return nil, fmt.Errorf("%s; nothing was changed%s", what, advice)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		return fail(fmt.Sprintf("the Hub's state lock %s cannot be made private (%v)", lockPath, err), "")
+	}
+	if owner.change {
+		if err := chownLock(tmp, owner.uid, owner.gid); err != nil {
+			return fail(fmt.Sprintf("the Hub's state lock %s cannot be given to uid %d (%v)", lockPath, owner.uid, err), "")
+		}
+	}
+	if err := linkLock(name, lockPath); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			tmp.Close()
+			_ = os.Remove(name)
+			return nil, err
+		}
+		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP) {
+			return fail(fmt.Sprintf("the Hub's state is on storage that does not support the hard link the Hub makes its lock file with (%v)", err),
+				". Keep the Hub's folder on a local disk, or on storage that supports hard links and file locks")
+		}
+		return fail(fmt.Sprintf("the Hub's state lock %s cannot be made (%v)", lockPath, err), "")
+	}
+	// The lock file has its name; the temporary one goes. Should that fail,
+	// the lock works all the same, and only a second name of it is left.
+	_ = os.Remove(name)
+	return tmp, nil
+}
+
+// notThisUsers explains a state file or lock file this user may not open.
+// One that belongs to another user names it and the way back (wayBack);
+// any other cause, such as a mode, is named as it is.
+func notThisUsers(what, path string, err error, want ownerOf) error {
+	euid := geteuid()
+	if fi, serr := os.Lstat(path); serr == nil {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != euid {
+			return fmt.Errorf("the Hub's %s %s belongs to uid %d and cannot be opened by this user, uid %d; nothing was changed. %s", what, path, st.Uid, euid, wayBack(euid, want))
+		}
+	}
+	return fmt.Errorf("the Hub's %s %s cannot be opened by this user (%v); nothing was changed. Check the mode of the file and of its folder", what, path, err)
+}
+
+// stateUnreadable is load's error for a state file this user may not read.
+func stateUnreadable(path string, err error) error {
+	want, werr := stateOwnerWanted(path)
+	if werr != nil {
+		return fmt.Errorf("the Hub's state file %s cannot be read by this user (%v)", path, err)
+	}
+	return notThisUsers("state file", path, err, want)
 }
 
 // stateOwnerWanted reads the state file's and its folder's owners and returns

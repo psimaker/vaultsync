@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/psimaker/vaultsync/hub/pairing"
 )
 
 // #490: the server and commands such as `vaultsync-hub code` are two
@@ -35,47 +39,65 @@ func seedCode(t *testing.T, store *stateStore) {
 	}
 }
 
+// writes is one writer's run: its longest write, the wait for the lock
+// included, and the error that ended it.
+type writes struct {
+	longest time.Duration
+	err     error
+}
+
+func (w writes) String() string { return fmt.Sprintf("longest write %s, error %v", w.longest, w.err) }
+
 // The writers pause a moment between writes, as the server and a command
 // do; back to back, one could take the lock again before the other's next
 // look, and the test would measure fairness instead of lost changes.
-func countFailures(store *stateStore, n int) error {
+func writeN(store *stateStore, n int, change func(st *hubState, i int)) writes {
+	var w writes
 	for i := 0; i < n; i++ {
 		time.Sleep(time.Millisecond)
-		if _, err := store.update(func(st *hubState) error {
-			st.Pairing.Failures++
-			return nil
-		}); err != nil {
-			return err
+		began := time.Now()
+		_, err := store.update(func(st *hubState) error { change(st, i); return nil })
+		if took := time.Since(began); took > w.longest {
+			w.longest = took
+		}
+		if err != nil {
+			w.err = err
+			return w
 		}
 	}
-	return nil
+	return w
 }
 
-func recordDevices(store *stateStore, n int) error {
-	for i := 0; i < n; i++ {
-		time.Sleep(time.Millisecond)
-		if _, err := store.update(func(st *hubState) error {
-			st.recordDevice(pairedDevice{DeviceID: fmt.Sprintf("D%04d", i), Name: "d"})
-			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+func countFailures(store *stateStore, n int) writes {
+	return writeN(store, n, func(st *hubState, _ int) { st.Pairing.Failures++ })
 }
 
-func checkNothingLost(t *testing.T, path string) {
-	t.Helper()
+func recordDevices(store *stateStore, n int) writes {
+	return writeN(store, n, func(st *hubState, i int) {
+		st.recordDevice(pairedDevice{DeviceID: fmt.Sprintf("D%04d", i), Name: "d"})
+	})
+}
+
+// lostChanges says what the file lost of both writers' changes, or nothing.
+func lostChanges(path string) string {
 	st, err := newStateStore(path).load()
 	if err != nil {
-		t.Fatal(err)
+		return err.Error()
 	}
 	if st.Pairing == nil || st.Pairing.Failures != issue490Writes || len(st.Devices) != issue490Writes {
 		failures := -1
 		if st.Pairing != nil {
 			failures = st.Pairing.Failures
 		}
-		t.Fatalf("lost changes: %d of %d failed attempts and %d of %d pairings in the file", failures, issue490Writes, len(st.Devices), issue490Writes)
+		return fmt.Sprintf("lost changes: %d of %d failed attempts and %d of %d pairings in the file", failures, issue490Writes, len(st.Devices), issue490Writes)
+	}
+	return ""
+}
+
+func checkNothingLost(t *testing.T, path string) {
+	t.Helper()
+	if lost := lostChanges(path); lost != "" {
+		t.Fatal(lost)
 	}
 }
 
@@ -86,20 +108,21 @@ func TestIssue490_TwoWritersOnOneFileLoseNothing(t *testing.T) {
 	server, command := newStateStore(path), newStateStore(path)
 	seedCode(t, server)
 	var wg sync.WaitGroup
+	var counted, recorded writes
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		if err := countFailures(server, issue490Writes); err != nil {
-			t.Error(err)
-		}
+		counted = countFailures(server, issue490Writes)
 	}()
 	go func() {
 		defer wg.Done()
-		if err := recordDevices(command, issue490Writes); err != nil {
-			t.Error(err)
-		}
+		recorded = recordDevices(command, issue490Writes)
 	}()
 	wg.Wait()
+	t.Logf("counting: %v; recording: %v", counted, recorded)
+	if counted.err != nil || recorded.err != nil {
+		t.Fatalf("counting: %v; recording: %v", counted, recorded)
+	}
 	checkNothingLost(t, path)
 }
 
@@ -110,29 +133,56 @@ func TestIssue490_ChildWriter(t *testing.T) {
 	if path == "" {
 		t.Skip("the second process of TestIssue490_AnotherProcessAndThisOneLoseNothing")
 	}
-	if err := countFailures(newStateStore(path), issue490Writes); err != nil {
-		t.Fatal(err)
+	w := countFailures(newStateStore(path), issue490Writes)
+	t.Logf("the other process: %v", w)
+	if w.err != nil {
+		t.Fatal(w.err)
 	}
 }
 
+// The test failed once, in a batch, and its words were lost with the batch's
+// output. Each run logs both writers' longest write; a failed one says
+// everything, both processes' output included, and with
+// VAULTSYNC_HUB_490_KEEP set also writes it to a file in that folder.
 func TestIssue490_AnotherProcessAndThisOneLoseNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	seedCode(t, newStateStore(path))
-	child := exec.Command(os.Args[0], "-test.run=^TestIssue490_ChildWriter$", "-test.count=1")
+	child := exec.Command(os.Args[0], "-test.run=^TestIssue490_ChildWriter$", "-test.count=1", "-test.v")
 	child.Env = append(os.Environ(), "VAULTSYNC_HUB_490_CHILD="+path)
 	var out bytes.Buffer
 	child.Stdout, child.Stderr = &out, &out
+	began := time.Now()
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
-	err := recordDevices(newStateStore(path), issue490Writes)
-	if werr := child.Wait(); werr != nil {
-		t.Fatalf("the other process: %v\n%s", werr, out.String())
+	recorded := recordDevices(newStateStore(path), issue490Writes)
+	werr := child.Wait()
+	took := time.Since(began)
+	var failed []string
+	if werr != nil {
+		failed = append(failed, fmt.Sprintf("the other process: %v", werr))
 	}
-	if err != nil {
-		t.Fatal(err)
+	if recorded.err != nil {
+		failed = append(failed, fmt.Sprintf("this process: %v", recorded.err))
 	}
-	checkNothingLost(t, path)
+	if lost := lostChanges(path); lost != "" {
+		failed = append(failed, lost)
+	}
+	report := fmt.Sprintf("both writers took %s; this process: %v\nthe other process's output:\n%s", took, recorded, out.String())
+	if len(failed) == 0 {
+		t.Logf("%s", report)
+		return
+	}
+	report = strings.Join(failed, "\n") + "\n" + report
+	if dir := os.Getenv("VAULTSYNC_HUB_490_KEEP"); dir != "" {
+		name := filepath.Join(dir, fmt.Sprintf("490-%s-%d.txt", time.Now().Format("20060102-150405.000"), os.Getpid()))
+		if err := os.WriteFile(name, []byte(report), 0o644); err != nil {
+			t.Errorf("keeping the failure in %s: %v", name, err)
+		} else {
+			t.Logf("kept in %s", name)
+		}
+	}
+	t.Fatal(report)
 }
 
 // A write waits a bounded time for the lock, then fails and changes nothing.
@@ -243,7 +293,9 @@ func TestIssue490_ALockFileIsNeverALinkOrAnythingButAFile(t *testing.T) {
 }
 
 // A lock file or a state file this user cannot use, and a folder it cannot
-// make the lock in, fail closed; the words name the way back.
+// make the lock in, fail closed; the words name the way back. A file of this
+// user's own is named by its mode, and only one of another user's by that
+// user (decision 097).
 func TestIssue490_UnusableStateFailsClosedAndNamesTheWayBack(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens every file; these cases need another user")
@@ -258,12 +310,18 @@ func TestIssue490_UnusableStateFailsClosedAndNamesTheWayBack(t *testing.T) {
 			t.Fatalf("%s changed the state file", what)
 		}
 	}
-	wayBack := func(what string, err error) {
+	says := func(what string, err error, words ...string) {
 		t.Helper()
-		if err == nil || (!strings.Contains(err.Error(), "nothing was changed") && !strings.Contains(err.Error(), "cannot be read by this user")) ||
-			!strings.Contains(err.Error(), "sudo chown --reference=hub hub/state.json hub/state.json.lock") ||
-			!strings.Contains(err.Error(), "docker compose run --rm --no-deps -u 0 hub code") {
-			t.Fatalf("%s: %v", what, err)
+		if err == nil {
+			t.Fatalf("%s: no error", what)
+		}
+		for _, w := range words {
+			if !strings.Contains(err.Error(), w) {
+				t.Fatalf("%s does not say %q: %v", what, w, err)
+			}
+		}
+		if strings.Contains(err.Error(), "belongs to") || strings.Contains(err.Error(), "chown") {
+			t.Fatalf("%s blames another user for this user's own file: %v", what, err)
 		}
 	}
 	lock := path + ".lock"
@@ -271,7 +329,7 @@ func TestIssue490_UnusableStateFailsClosedAndNamesTheWayBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
-	wayBack("an unusable lock file", err)
+	says("an unusable lock file", err, "cannot be opened by this user", "nothing was changed", "Check the mode")
 	unchanged("an unusable lock file")
 	if err := os.Chmod(lock, 0o600); err != nil {
 		t.Fatal(err)
@@ -281,7 +339,16 @@ func TestIssue490_UnusableStateFailsClosedAndNamesTheWayBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
-	wayBack("an unreadable state file", err)
+	says("an unreadable state file", err, "cannot be opened by this user", "Check the mode")
+	// Seen as another user, the same file names its owner and the way back.
+	saved := geteuid
+	geteuid = func() int { return os.Geteuid() + 1 }
+	_, err = store.load()
+	geteuid = saved
+	if want := fmt.Sprintf("belongs to uid %d and cannot be opened by this user, uid %d", os.Geteuid(), os.Geteuid()+1); err == nil ||
+		!strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), fmt.Sprintf("Run the command as uid %d", os.Geteuid())) {
+		t.Fatalf("another user's state file: %v", err)
+	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +363,7 @@ func TestIssue490_UnusableStateFailsClosedAndNamesTheWayBack(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	_, err = store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
-	if err == nil || !strings.Contains(err.Error(), "cannot be opened") || !strings.Contains(err.Error(), "nothing was changed") {
+	if err == nil || !strings.Contains(err.Error(), "cannot be made") || !strings.Contains(err.Error(), "nothing was changed") {
 		t.Fatalf("a folder without room for the lock file: %v", err)
 	}
 	unchanged("a folder without room for the lock file")
@@ -316,6 +383,206 @@ func TestIssue490_AFilesystemWithoutFileLocksFailsClosed(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
 		t.Fatal("a write without the lock changed the file")
+	}
+}
+
+// An attempt starts from the higher of the server's count and the state
+// file's, read before the attempt is verified: a write that then fails
+// before it reads the file counts on from there (decision 097).
+func TestIssue490_AnAttemptCountsOnFromTheFile(t *testing.T) {
+	fx := newPairingFixture(t)
+	// Four wrong attempts this server did not count.
+	if _, err := fx.store.update(func(st *hubState) error { st.Pairing.Failures = maxCodeFailures - 1; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	saved := flock
+	flock = func(int, int) error { return syscall.ENOTSUP }
+	t.Cleanup(func() { flock = saved })
+	ctx := context.Background()
+	if _, err := fx.client().Handshake(ctx, "TULIP-ANCHOR-00"); !errors.Is(err, pairing.ErrCodeRejected) {
+		t.Fatalf("the wrong attempt: %v", err)
+	}
+	var apiErr *pairing.APIError
+	if _, err := fx.client().Handshake(ctx, fx.code); !errors.As(err, &apiErr) || !strings.Contains(apiErr.Body, "locked") {
+		t.Fatalf("the right code after %d wrong attempts in the file and one more: %v", maxCodeFailures-1, err)
+	}
+}
+
+// A writer that is refused makes no lock file: one left to the wrong user
+// would shut the Hub's service out of its state.
+func TestIssue490_ARefusedWriterMakesNoLockFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store := newStateStore(path)
+	seedCode(t, store)
+	lock := path + ".lock"
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	saved := geteuid
+	geteuid = func() int { return os.Geteuid() + 1 }
+	t.Cleanup(func() { geteuid = saved })
+	_, err := store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
+	if err == nil || !strings.Contains(err.Error(), "cannot make it so") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("another user's first write: %v", err)
+	}
+	if _, err := os.Lstat(lock); !os.IsNotExist(err) {
+		t.Fatalf("a refused writer made the lock file: %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
+		t.Fatalf("a refused writer left files behind: %v", entries)
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Fatal("a refused write changed the state file")
+	}
+}
+
+// A new lock file has its owner and mode before it has its name: no writer
+// ever finds one of the wrong user, and one whose hand-over fails, or whose
+// storage refuses the hard link it is made with, leaves nothing behind.
+func TestIssue490_ANewLockFileIsWholeBeforeItHasItsName(t *testing.T) {
+	savedEuid, savedChown, savedLink := geteuid, chownLock, linkLock
+	t.Cleanup(func() { geteuid, chownLock, linkLock = savedEuid, savedChown, savedLink })
+	// Root, as far as the decision goes: the new lock is handed to the
+	// folder's owner, this user, which this user may do as well.
+	geteuid = func() int { return 0 }
+
+	path := filepath.Join(t.TempDir(), "state.json")
+	lock := path + ".lock"
+	handed := 0
+	chownLock = func(f *os.File, uid, gid int) error {
+		handed++
+		if _, err := os.Lstat(lock); !os.IsNotExist(err) {
+			t.Errorf("the lock file had its name before its owner: %v", err)
+		}
+		if fi, err := f.Stat(); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("the lock file was handed over before it was private: %v %v", fi.Mode().Perm(), err)
+		}
+		if uid != os.Geteuid() {
+			t.Errorf("handed to uid %d, want the folder's owner, uid %d", uid, os.Geteuid())
+		}
+		return f.Chown(uid, gid)
+	}
+	seedCode(t, newStateStore(path))
+	if handed != 1 {
+		t.Fatalf("handed over %d times", handed)
+	}
+	if fi, err := os.Lstat(lock); err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the lock file: %v %v", fi, err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 2 {
+		t.Fatalf("a temporary file was left: %v", entries)
+	}
+
+	fails := []struct {
+		name  string
+		stub  func()
+		words []string
+	}{
+		{"a hand-over that fails", func() {
+			chownLock = func(*os.File, int, int) error { return syscall.EPERM }
+		}, []string{"cannot be given to uid", "nothing was changed"}},
+		{"storage without hard links", func() {
+			chownLock = savedChown
+			linkLock = func(string, string) error { return &os.LinkError{Op: "link", Err: syscall.EPERM} }
+		}, []string{"does not support the hard link", "nothing was changed", "Keep the Hub's folder on a local disk"}},
+	}
+	for _, c := range fails {
+		c.stub()
+		fresh := filepath.Join(t.TempDir(), "state.json")
+		_, err := newStateStore(fresh).update(func(st *hubState) error { st.Version = stateVersion; return nil })
+		if err == nil {
+			t.Fatalf("%s: the write went through", c.name)
+		}
+		for _, w := range c.words {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s does not say %q: %v", c.name, w, err)
+			}
+		}
+		if entries, _ := os.ReadDir(filepath.Dir(fresh)); len(entries) != 0 {
+			t.Errorf("%s left files behind: %v", c.name, entries)
+		}
+	}
+}
+
+// A writer that finds the lock file made by another a moment before its own
+// link locks the other's file, so both lock the same one.
+func TestIssue490_AWriterThatComesSecondLocksTheFirstOnesFile(t *testing.T) {
+	saved := linkLock
+	t.Cleanup(func() { linkLock = saved })
+	path := filepath.Join(t.TempDir(), "state.json")
+	var theirs os.FileInfo
+	linkLock = func(old, name string) error {
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			return err
+		}
+		theirs, _ = os.Stat(name)
+		return os.Link(old, name)
+	}
+	seedCode(t, newStateStore(path))
+	linkLock = saved
+	if mine, err := os.Stat(path + ".lock"); err != nil || theirs == nil || !os.SameFile(mine, theirs) {
+		t.Fatalf("the lock file is not the one the first writer made: %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 2 {
+		t.Fatalf("a temporary file was left: %v", entries)
+	}
+	// Writers that all find no lock file end on one and lose nothing.
+	for round := 0; round < 10; round++ {
+		fresh := filepath.Join(t.TempDir(), "state.json")
+		seedCode(t, newStateStore(fresh))
+		if err := os.Remove(fresh + ".lock"); err != nil {
+			t.Fatal(err)
+		}
+		const writers = 8
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := 0; i < writers; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if _, err := newStateStore(fresh).update(func(st *hubState) error { st.Pairing.Failures++; return nil }); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		st, err := newStateStore(fresh).load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Pairing.Failures != writers {
+			t.Fatalf("round %d: %d of %d writes kept", round, st.Pairing.Failures, writers)
+		}
+	}
+}
+
+// A lock file with a second link is never given another owner or mode: the
+// change would reach the file the other link names.
+func TestIssue490_ALockFileWithASecondLinkIsLeftAsItIs(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	store := newStateStore(path)
+	seedCode(t, store)
+	other := filepath.Join(dir, "other")
+	if err := os.Link(path+".lock", other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(other, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	_, err := store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
+	if err == nil || !strings.Contains(err.Error(), "2 links") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("a lock file with a second link: %v", err)
+	}
+	if fi, _ := os.Stat(other); fi.Mode().Perm() != 0o644 {
+		t.Fatalf("the other link's file is %v", fi.Mode().Perm())
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Fatal("the state file changed")
 	}
 }
 
@@ -405,7 +672,7 @@ func TestIssue490_AnotherUsersWriteThatCannotKeepTheOwnerIsRefused(t *testing.T)
 	t.Cleanup(func() { geteuid = saved })
 	_, err := store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
 	want := "must belong to uid " + strconv.Itoa(os.Geteuid()) + ", the user the Hub's service runs as, and this user (uid " + strconv.Itoa(os.Geteuid()+1) + ") cannot make it so"
-	if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "docker compose run --rm --no-deps -u 0 hub code") {
+	if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Run the command as uid "+strconv.Itoa(os.Geteuid())) {
 		t.Fatalf("another user's write: %v", err)
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {

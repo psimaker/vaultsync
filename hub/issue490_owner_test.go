@@ -49,32 +49,45 @@ func TestIssue490_BothFilesBelongToTheServicesUser(t *testing.T) {
 func TestIssue490_AWriterHandsOverOrIsRefused(t *testing.T) {
 	const path = "/srv/vaultsync/hub/state.json.lock"
 	service := ownerOf{uid: 1000, gid: 1000}
+	getsItBack := []string{"sudo chown -h 1000:1000 hub/state.json hub/state.json.lock", "docker compose run --rm --no-deps -u 0 hub code"}
+	runAs := []string{"Run the command as uid 1000", "docker compose exec hub vaultsync-hub"}
 	cases := []struct {
 		name       string
 		euid       int
 		have, want ownerOf
 		got        fileOwner
-		refused    bool
+		wayBack    []string // a refusal, and the words of its way back
 	}{
-		{"the service's user and its own file", 1000, service, service, fileOwner{}, false},
-		{"a group of its own is no reason to refuse", 1000, ownerOf{uid: 1000, gid: 1001}, service, fileOwner{}, false},
-		{"root hands its new file to the service's user", 0, ownerOf{uid: 0, gid: 0}, service, fileOwner{uid: 1000, gid: 1000, change: true}, false},
-		{"root puts a stray owner right", 0, ownerOf{uid: 2000, gid: 2000}, service, fileOwner{uid: 1000, gid: 1000, change: true}, false},
-		{"root and a file that is right", 0, service, service, fileOwner{}, false},
-		{"root keeps the writer's group where none is wanted", 0, ownerOf{uid: 0, gid: 0}, ownerOf{uid: 1000, gid: -1}, fileOwner{uid: 1000, gid: 0, change: true}, false},
-		{"the service's user and root's lock", 1000, ownerOf{uid: 0, gid: 0}, service, fileOwner{}, true},
-		{"another user writing the service's file", 2000, ownerOf{uid: 2000, gid: 2000}, service, fileOwner{}, true},
+		{"the service's user and its own file", 1000, service, service, fileOwner{}, nil},
+		{"a group of its own is no reason to refuse", 1000, ownerOf{uid: 1000, gid: 1001}, service, fileOwner{}, nil},
+		{"root hands its new file to the service's user", 0, ownerOf{uid: 0, gid: 0}, service, fileOwner{uid: 1000, gid: 1000, change: true}, nil},
+		{"root puts a stray owner right", 0, ownerOf{uid: 2000, gid: 2000}, service, fileOwner{uid: 1000, gid: 1000, change: true}, nil},
+		{"root and a file that is right", 0, service, service, fileOwner{}, nil},
+		{"root keeps the writer's group where none is wanted", 0, ownerOf{uid: 0, gid: 0}, ownerOf{uid: 1000, gid: -1}, fileOwner{uid: 1000, gid: 0, change: true}, nil},
+		{"the service's user and root's lock gets the state back", 1000, ownerOf{uid: 0, gid: 0}, service, fileOwner{}, getsItBack},
+		{"another user writing the service's file runs as the service's user", 2000, ownerOf{uid: 2000, gid: 2000}, service, fileOwner{}, runAs},
 	}
 	for _, c := range cases {
 		got, err := decideOwner(path, c.euid, c.have, c.want)
-		switch {
-		case c.refused && (err == nil || !strings.Contains(err.Error(), "nothing was changed") ||
-			!strings.Contains(err.Error(), "sudo chown --reference=hub hub/state.json hub/state.json.lock") ||
-			!strings.Contains(err.Error(), "docker compose run --rm --no-deps -u 0 hub code")):
-			t.Errorf("%s: want a refusal that names the way back, got %+v %v", c.name, got, err)
-		case !c.refused && (err != nil || got != c.got):
-			t.Errorf("%s: got %+v %v, want %+v", c.name, got, err, c.got)
+		if c.wayBack == nil {
+			if err != nil || got != c.got {
+				t.Errorf("%s: got %+v %v, want %+v", c.name, got, err, c.got)
+			}
+			continue
 		}
+		if err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+			t.Errorf("%s: want a refusal, got %+v %v", c.name, got, err)
+			continue
+		}
+		for _, words := range c.wayBack {
+			if !strings.Contains(err.Error(), words) {
+				t.Errorf("%s: the refusal does not say %q: %v", c.name, words, err)
+			}
+		}
+	}
+	// Without a group, the command on the host names the user alone.
+	if got := handBack(ownerOf{uid: 1000, gid: -1}); !strings.Contains(got, "`sudo chown -h 1000 hub/state.json hub/state.json.lock`") {
+		t.Errorf("no group: %s", got)
 	}
 }
 
@@ -212,7 +225,7 @@ func TestIssue490_APairingWhoseRecordCannotBeWrittenLeavesNothing(t *testing.T) 
 		restore := failWrites(fx)
 		reply, err := client.Provision(ctx, 1, fakeDeviceID, "Laptop", "Notes", create)
 		restore()
-		if err != nil || reply.Provisioned != nil || !strings.Contains(reply.Error, "could not record the pairing") || !strings.Contains(reply.Error, "nothing was changed") {
+		if err != nil || reply.Provisioned != nil || !strings.HasPrefix(reply.Error, "could not record the pairing in the Hub's state, so nothing was registered or shared: ") {
 			t.Fatalf("create=%v: %+v %v", create, reply, err)
 		}
 		if fx.fake.hasDevice(fakeDeviceID) {
@@ -231,6 +244,26 @@ func TestIssue490_APairingWhoseRecordCannotBeWrittenLeavesNothing(t *testing.T) 
 	}
 }
 
+// The record is written before a new vault exists, so it names the vault by
+// the label the vault is then made with: the two never differ.
+func TestIssue490_TheRecordNamesANewVaultAsItIsMade(t *testing.T) {
+	fx := newPairingFixture(t)
+	ctx := context.Background()
+	client := fx.client()
+	if _, err := client.Handshake(ctx, fx.code); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := client.Provision(ctx, 1, fakeDeviceID, "Laptop", "  Field\u00a0Notes 2026 ", true)
+	if err != nil || reply.Provisioned == nil {
+		t.Fatalf("%+v %v", reply, err)
+	}
+	folder := fx.fake.folderByLabel(reply.Provisioned.Label)
+	st, err := fx.store.load()
+	if err != nil || folder == nil || len(st.Devices) != 1 || len(st.Devices[0].Vaults) != 1 || st.Devices[0].Vaults[0] != folder.Label {
+		t.Fatalf("the record %+v names %q, the vault is %+v: %v", st.Devices, reply.Provisioned.Label, folder, err)
+	}
+}
+
 // A step after the record that fails says what exists by then.
 func TestIssue490_AStepAfterTheRecordSaysWhatExists(t *testing.T) {
 	fx := newPairingFixture(t)
@@ -241,8 +274,7 @@ func TestIssue490_AStepAfterTheRecordSaysWhatExists(t *testing.T) {
 	}
 	fx.fake.failDeviceAdd = true
 	reply, err := client.Provision(ctx, 1, fakeDeviceID, "Laptop", "Notes", true)
-	if err != nil || reply.Provisioned != nil || !strings.HasPrefix(reply.Error, pairing.RegistrationRefusedPrefix) ||
-		!strings.Contains(reply.Error, "the Hub recorded this pairing; nothing else was changed") {
+	if err != nil || reply.Provisioned != nil || !strings.HasPrefix(reply.Error, pairing.RegistrationRefusedPrefix+": the Hub recorded this pairing and did nothing else: ") {
 		t.Fatalf("a registration that fails after the record: %+v %v", reply, err)
 	}
 	if fx.fake.folderByLabel("Notes") != nil {

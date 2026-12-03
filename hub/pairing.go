@@ -176,7 +176,7 @@ func (s *pairingServer) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code, err := st.activePairing(s.now())
-	if err == nil && s.lockedHere(code.Scalar) {
+	if err == nil && s.lockedHere(code) {
 		err = errCodeLocked
 	}
 	if err != nil {
@@ -227,7 +227,7 @@ func (s *pairingServer) handleFinish(w http.ResponseWriter, r *http.Request) {
 	// verification and the count are one step, whatever session the attempt
 	// comes in on.
 	s.countMu.Lock()
-	if s.lockedLocked(sess.code) {
+	if s.countLocked(sess.code) >= maxCodeFailures {
 		s.countMu.Unlock()
 		s.dropSession(sess.id)
 		writeError(w, http.StatusForbidden, errCodeLocked.Error())
@@ -331,12 +331,15 @@ func (s *pairingServer) provision(ctx context.Context, sess *pairingSession, p p
 		})
 		return nil
 	}); err != nil {
-		s.logf("pairing: could not record the pairing, nothing was changed: %v", err)
-		return nil, "could not record the pairing in the Hub's state: " + err.Error() + " (nothing was changed)"
+		s.logf("pairing: could not record the pairing, so nothing was registered or shared: %v", err)
+		return nil, "could not record the pairing in the Hub's state, so nothing was registered or shared: " + err.Error()
 	}
+	// A device sees the first 300 bytes of a reply's error (#324), so what
+	// exists by then comes before the error it quotes; the prefix a client
+	// tells a refused registration by stays first.
 	if err := s.prov.ensureDevice(ctx, sess.deviceID, sess.deviceName); err != nil {
 		s.logf("pairing: could not register a device whose pairing is recorded: %v", err)
-		return nil, pairing.RegistrationRefusedPrefix + ": " + err.Error() + " (the Hub recorded this pairing; nothing else was changed)"
+		return nil, pairing.RegistrationRefusedPrefix + ": the Hub recorded this pairing and did nothing else: " + err.Error()
 	}
 	if target == nil {
 		// Pairing may create only fresh, empty directories; adopting existing
@@ -344,14 +347,14 @@ func (s *pairingServer) provision(ctx context.Context, sess *pairingSession, p p
 		created, err := s.prov.createVault(ctx, p.Vault, false)
 		if err != nil {
 			s.logf("pairing: could not create a vault for a registered device: %v", err)
-			return nil, "could not create the vault: " + err.Error() + " (this device is registered with the Hub; nothing was shared)"
+			return nil, "could not create the vault: the device is registered with the Hub, and nothing was shared: " + err.Error()
 		}
 		target = &created
 		s.logf("pairing: created vault %s for a paired device", target.ID)
 	}
 	if err := s.prov.shareVault(ctx, target.ID, sess.deviceID); err != nil {
 		s.logf("pairing: could not share vault %s with a registered device: %v", target.ID, err)
-		return nil, "could not share the vault: " + err.Error() + fmt.Sprintf(" (this device is registered with the Hub and the vault %q exists; nothing was shared)", target.Label)
+		return nil, "could not share the vault: the device is registered with the Hub and the vault exists there, but nothing was shared: " + err.Error()
 	}
 	s.logf("pairing: shared vault %s with a paired device", target.ID)
 	// The device decides whether it may accept into a non-empty directory
@@ -436,8 +439,10 @@ func (s *pairingServer) allowStart(ip string) bool {
 }
 
 // countFailureLocked counts one wrong attempt on the code whose scalar is
-// code, with countMu held: the new count is the higher of this process's and
-// the state file's, plus one. This process keeps it, and the file is written
+// code, with countMu held, after countLocked took the state file's count
+// into this process's: the new count is this process's plus one, or the
+// file's plus one where the file, read again under its lock, holds more.
+// This process keeps it, and the file is written
 // with it, so each attempt is one step also when the write fails, and a
 // failed write is still counted here. An attempt on a session from an older
 // code counts against that code only.
@@ -462,28 +467,39 @@ func (s *pairingServer) countFailureLocked(code []byte) {
 	}
 }
 
-// lockedLocked reports, with countMu held, whether the code whose scalar is
-// code has reached the limit: in this process's count or in the state file's.
-func (s *pairingServer) lockedLocked(code []byte) bool {
-	if s.failures[string(code)] >= maxCodeFailures {
-		return true
-	}
+// countLocked returns, with countMu held, the count of wrong attempts on the
+// code whose scalar is code: the higher of this process's and the state
+// file's. This process takes the file's when it is higher, so an attempt
+// whose write fails before it reads the file still counts on from it.
+func (s *pairingServer) countLocked(code []byte) int {
 	st, err := s.store.load()
-	return err == nil && st.Pairing != nil && bytes.Equal(st.Pairing.Scalar, code) && st.Pairing.Failures >= maxCodeFailures
+	if err == nil && st.Pairing != nil && bytes.Equal(st.Pairing.Scalar, code) {
+		s.raiseLocked(code, st.Pairing.Failures)
+	}
+	return s.failures[string(code)]
 }
 
-// lockedHere reports whether this process counted the limit for the code
-// whose scalar is code, and then brings the state file up to that count
-// where its write had failed.
-func (s *pairingServer) lockedHere(code []byte) bool {
+// raiseLocked takes a count of the state file's into this process's, with
+// countMu held, where it is higher.
+func (s *pairingServer) raiseLocked(code []byte, inFile int) {
+	if inFile > s.failures[string(code)] {
+		s.failures[string(code)] = inFile
+	}
+}
+
+// lockedHere reports whether the open code has reached the limit in this
+// process's count, after taking the count read with it from the state file,
+// and then brings the file up to that count where its write had failed.
+func (s *pairingServer) lockedHere(code *pairingCodeState) bool {
 	s.countMu.Lock()
 	defer s.countMu.Unlock()
-	counted := s.failures[string(code)]
+	s.raiseLocked(code.Scalar, code.Failures)
+	counted := s.failures[string(code.Scalar)]
 	if counted < maxCodeFailures {
 		return false
 	}
 	_, err := s.store.update(func(st *hubState) error {
-		if st.Pairing != nil && bytes.Equal(st.Pairing.Scalar, code) && st.Pairing.Failures < counted {
+		if st.Pairing != nil && bytes.Equal(st.Pairing.Scalar, code.Scalar) && st.Pairing.Failures < counted {
 			st.Pairing.Failures = counted
 		}
 		return nil

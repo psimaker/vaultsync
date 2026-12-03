@@ -123,12 +123,30 @@ func decideOwner(path string, euid int, have, want ownerOf) (fileOwner, error) {
 		}
 		return fileOwner{uid: want.uid, gid: gid, change: true}, nil
 	default:
-		return fileOwner{}, fmt.Errorf("the Hub's state %s must belong to uid %d, the user the Hub's service runs as, and this user (uid %d) cannot make it so; nothing was changed. %s", path, want.uid, euid, handBack)
+		return fileOwner{}, fmt.Errorf("the Hub's state %s must belong to uid %d, the user the Hub's service runs as, and this user (uid %d) cannot make it so; nothing was changed. %s", path, want.uid, euid, wayBack(euid, want))
 	}
 }
 
-// handBack says how the Hub's state goes back to the service's user.
-const handBack = "Hand the Hub's state back to the user its service runs as, once, as root: on the host, in the Hub's folder, `sudo chown --reference=hub hub/state.json hub/state.json.lock`; or `docker compose run --rm --no-deps -u 0 hub code`, which as root gives both files to the owner of their folder (and opens a new pairing code)."
+// wayBack says what a user does whom the Hub's state shuts out. The user the
+// state must belong to gets it back from root (handBack); any other user runs
+// the command as that user.
+func wayBack(euid int, want ownerOf) string {
+	if euid != want.uid {
+		return fmt.Sprintf("Run the command as uid %d, the user the Hub's service runs as, as `docker compose exec hub vaultsync-hub …` does.", want.uid)
+	}
+	return handBack(want)
+}
+
+// handBack says how the Hub's state goes back to the service's user, want.
+// The command on the host names the owner by its numbers, which every chown
+// takes, and with -h changes a link it is given, never the link's target.
+func handBack(want ownerOf) string {
+	owner := fmt.Sprint(want.uid)
+	if want.gid >= 0 {
+		owner += fmt.Sprintf(":%d", want.gid)
+	}
+	return "Hand the Hub's state back to the user its service runs as, once, as root: on the host, in the Hub's folder, `sudo chown -h " + owner + " hub/state.json hub/state.json.lock`; or `docker compose run --rm --no-deps -u 0 hub code`, which as root gives both files to the owner of their folder (and opens a new pairing code)."
+}
 
 func (s *stateStore) load() (*hubState, error) {
 	data, err := os.ReadFile(s.path)
@@ -136,7 +154,7 @@ func (s *stateStore) load() (*hubState, error) {
 		return &hubState{Version: stateVersion}, nil
 	}
 	if errors.Is(err, os.ErrPermission) {
-		return nil, fmt.Errorf("the Hub's state file %s cannot be read by this user (%v): it belongs to another user. %s", s.path, err, handBack)
+		return nil, stateUnreadable(s.path, err)
 	}
 	if err != nil {
 		return nil, err
