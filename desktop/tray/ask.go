@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -30,19 +31,67 @@ type runner func(ctx context.Context, name string, args []string, stdin string) 
 // Linux zenity, else kdialog — nil when there are none, and the menu then
 // says to pair in a terminal.
 func NewAsker(goos, home string, lookPath func(string) (string, error)) Asker {
+	return newAsker(goos, home, lookPath, os.Getenv, envRunner)
+}
+
+// newAsker is NewAsker with this app's environment (getenv) and the runner of
+// a program with extra environment entries (run) given.
+func newAsker(goos, home string, lookPath func(string) (string, error), getenv func(string) string, run func(extra []string) runner) Asker {
 	switch goos {
 	case "darwin":
-		return &scriptAsker{run: execRunner, home: home}
+		return &scriptAsker{run: run(nil), home: home}
 	case "linux":
 		if _, err := lookPath("zenity"); err == nil {
-			return &zenityAsker{run: execRunner, home: home}
+			return &zenityAsker{run: run(zenityEnv(getenv)), home: home}
 		}
 		if _, err := lookPath("kdialog"); err == nil {
-			return &kdialogAsker{run: execRunner, home: home}
+			return &kdialogAsker{run: run(kdialogEnv), home: home}
 		}
 	}
 	return nil
 }
+
+// zenityEnv is what zenity's environment needs beside this app's: a UTF-8
+// locale where the session is in the C locale (#479). zenity reads every
+// --text in the locale's character set, and in C or POSIX refuses one with a
+// character outside ASCII — status 255 and "This option is not available",
+// every version measured, 3.42.1 to 4.2.2 — while nearly every text the
+// pairing shows holds one (a dash, a quote mark, "✓", a vault's name). LC_ALL,
+// because it outranks what the session sets, and because LC_CTYPE alone did
+// not help where LANG named a locale that is not installed. C.UTF-8 is not
+// built into the C library: it has to be installed, as most current
+// distributions do, and where it is not, zenity stays in C, as before. A
+// session that names a locale keeps it, whatever its codeset: in an 8-bit
+// locale zenity showed the text, and there C.UTF-8 would turn that into a
+// refusal wherever it is not installed.
+func zenityEnv(getenv func(string) string) []string {
+	if !cLocale(getenv) {
+		return nil
+	}
+	return []string{"LC_ALL=C.UTF-8"}
+}
+
+// cLocale reports whether the session's character type locale is C: the
+// first of LC_ALL, LC_CTYPE and LANG that is set and not empty — the order in
+// which the C library takes them — is C or POSIX, or none is.
+func cLocale(getenv func(string) string) bool {
+	for _, name := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		if v := getenv(name); v != "" {
+			return v == "C" || v == "POSIX"
+		}
+	}
+	return true
+}
+
+// kdialogEnv is what kdialog's environment needs beside this app's: Qt's
+// messages on its standard error (#480). Qt 6 built to log to the journal
+// (Arch's 6.12) writes them there when the process has no controlling
+// terminal, as a menu-bar app started by the desktop has none, and kdialog
+// that found no display then aborts with nothing for the menu to say. With
+// the variable, Qt writes them to standard error, where the menu finds the
+// line that names the display (programFailed). Qt 5 and a Qt 6 built without
+// the journal write there anyway.
+var kdialogEnv = []string{"QT_FORCE_STDERR_LOGGING=1"}
 
 // --- the texts both share ---------------------------------------------------
 

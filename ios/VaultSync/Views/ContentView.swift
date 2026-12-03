@@ -1302,7 +1302,10 @@ struct ContentView: View {
         for id in uniqueIDs {
             if let err = syncthingManager.rescanFolder(id: id) {
                 let folderName = syncthingManager.folders.first(where: { $0.id == id })?.label ?? id
-                let userError = mappedError(err, fallbackTitle: L10n.tr("Rescan Failed"))
+                let userError = SyncUserError.forRefusedRescan(
+                    rawMessage: err,
+                    vaultCard: syncthingManager.folderUserError(folderID: id)
+                )
                 failures.append(L10n.fmt("%@: %@", folderName, userError.message))
             }
         }
@@ -1970,7 +1973,10 @@ struct ContentView: View {
             // scan state from the engine, not a fixed timer.
             Button {
                 if let err = syncthingManager.rescanFolder(id: folder.id) {
-                    alertMessage = mappedError(err, fallbackTitle: L10n.tr("Rescan Failed")).userVisibleDescription
+                    alertMessage = SyncUserError.forRefusedRescan(
+                        rawMessage: err,
+                        vaultCard: syncthingManager.folderUserError(folderID: folder.id)
+                    ).userVisibleDescription
                     showAlert = true
                 }
             } label: {

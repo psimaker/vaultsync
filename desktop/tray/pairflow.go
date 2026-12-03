@@ -123,7 +123,8 @@ func Pair(ctx context.Context, c *Client, ask Asker) (string, error) {
 			}
 			// Nothing to choose is said in the menu's own words, and they
 			// stay in the notice when the message cannot be shown: zenity
-			// shows no text outside ASCII without a UTF-8 locale (#291, #381).
+			// shows no text outside ASCII where it runs in the C locale
+			// (#291, #381, #479).
 			if line, text, ok := nothingToChoose(*res.Menu); ok {
 				_ = ask.Inform(ctx, text)
 				return line, nil

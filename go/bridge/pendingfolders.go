@@ -277,6 +277,10 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 		Devices:          devices,
 	}
 
+	// A vault removed and accepted again is not held to its record from
+	// before the removal (#329, decision 084). Every refusal, the accept
+	// still in flight among them, comes before this.
+	forgetEarlierIndexLocked(folderID)
 	markAcceptInFlight(folderID, path)
 	err = commitConfigLockedTaken(func(cfg *config.Configuration) {
 		cfg.Folders = append(cfg.Folders, newFolder)
@@ -296,6 +300,12 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	if f, ok := stCfg.Folder(folderID); ok {
 		if filepath.Clean(f.Path) != filepath.Clean(path) {
 			return "folder already exists"
+		}
+		if err != nil {
+			// The wait ended first. If the engine took the accept only
+			// then, its late writer writes the file without mu and may not
+			// have yet; "" says the accept is on disk (#465, decision 096).
+			_ = stConfigWrites.write()
 		}
 		noteFolderStorageLocked(newFolder)
 		return ""
