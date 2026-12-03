@@ -371,6 +371,28 @@ func TestIssue290_AStartThatWaitedLeavesTheJustLoadedRunAlone(t *testing.T) {
 	}
 }
 
+// Decision 085's guard looks at launchd once more where a run left alone
+// gave no answer, and may load the job afresh: a look-and-act of its own,
+// under start.lock. A stop that comes in that instant waits for it — it
+// would otherwise disable and boot out the job between the guard's look and
+// its load, and launchd refuses the load of a disabled job (exit 5) — and
+// then stops the service (#290, point 3).
+func TestIssue290_AStopWaitsForTheGuardsLookAndAct(t *testing.T) {
+	a, run := darwinServiceOfThisBuild(t)
+	holdEngineLock(t, a) // a living run: start leaves it alone
+	quickAnswerWait(t)   // and it gives no answer
+	stop := twin(a)
+	during, done := meanwhile(t, run, "launchctl print-disabled", stop.stopService)
+	_ = a.startService()
+	stopErr := done()
+	if got := during(); len(got) != 0 {
+		t.Fatalf("a stop asked launchd while the guard looked and acted: %v", got)
+	}
+	if stopErr != nil || !run.disabled || run.loaded {
+		t.Fatalf("the stop after the guard: %v, disabled=%v loaded=%v %v", stopErr, run.disabled, run.loaded, run.callsSoFar())
+	}
+}
+
 // A wait for start.lock ends: past startLockWait start, stop and the
 // service's removal refuse, say that another start or stop is at work and to
 // run the command again, and touch nothing of the service (decision 098).
