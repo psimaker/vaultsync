@@ -239,7 +239,7 @@ var removeTryHook func()
 // rest; and last, under state.lock (removeOwnData), bin with VaultSync's
 // own copy, then the record. A removal that stops keeps the record and the
 // vaultsync command, so running the removal again finishes it.
-var ownedEntries = []string{"syncthing", "pairing.json", "last-error.txt", "agent.lock", "pair.lock", "setup.lock", "agent.sock", "control-socket.log", "control-socket-error.txt", "tray.lock", "bin", recordName, recordLockName}
+var ownedEntries = []string{"syncthing", "pairing.json", "last-error.txt", "agent.lock", "pair.lock", "setup.lock", "agent.sock", "control-socket.log", "control-socket-error.txt", engineStartedLockName, "tray.lock", "bin", recordName, recordLockName}
 
 // recordName and recordLockName: VaultSync's record and the lock every
 // write of it holds (updateState, updateStateIfSetUp).

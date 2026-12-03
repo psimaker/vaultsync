@@ -159,8 +159,9 @@ func (c *controlServer) serve(ctx context.Context) (path string, stop func() err
 			// socket until the next start. The words stay in the folder.
 			// The same record a start that could not make the socket
 			// leaves: without it, the menu-bar app would read "nobody
-			// answers" as "not running" while the engine syncs on.
-			logSocketError(c.logf, c.a.lay, fmt.Errorf("the control socket stopped serving: %w", err))
+			// answers" as "not running" while the engine syncs on. Written
+			// once the run has started its engine (runState.socketFailed).
+			c.rs.socketFailed(c.logf, c.a.lay, fmt.Errorf("the control socket stopped serving: %w", err))
 			fmt.Fprintf(diag, "%s serve: %v\n", time.Now().Format(time.RFC3339), err)
 		}
 		close(done)
@@ -418,6 +419,16 @@ func peerUIDOf(c *net.UnixConn) (int, error) {
 // port is asked (#419, decision 086).
 var errEngineNotStarted = errors.New("the sync engine is not ready yet: VaultSync is still starting it")
 
+// errNoRun: no vaultsync run holds the engine lock, so no run of
+// VaultSync's has started an engine to ask: setup's wait for the service it
+// started, before that service's run is there, or one that never came up.
+var errNoRun = errors.New("the sync engine is not running: no vaultsync run has started it yet")
+
+// errEnginePortMoved: agent.json records another port than the one a wait
+// for the engine was about to ask — a run moved it meanwhile (#419). The
+// command can simply be run again.
+var errEnginePortMoved = errors.New("the sync engine moved to another local port")
+
 // errEarlierEngine: the run waits for an engine an earlier run left behind
 // to end before it starts its own (#419, decision 086).
 var errEarlierEngine = errors.New("the sync engine is not ready yet: an engine an earlier vaultsync run left behind still holds the engine's folder, and VaultSync starts its own once that one has ended")
@@ -477,7 +488,9 @@ func (c *controlServer) currentStatus(ctx context.Context) (controlStatus, error
 		return cs, nil
 	case !c.rs.engineStarted():
 		// The run has not started its engine yet: starting, nothing asked.
-		cs.Report = c.a.offlineReport()
+		// Whether an engine an earlier run left syncs the vaults, it has not
+		// looked yet: not known, as status says with no agent answering.
+		cs.Report = c.a.notKnownReport()
 		return cs, nil
 	}
 	client, err := c.client()
@@ -812,6 +825,12 @@ var serviceBuildAskTimeout = 3 * time.Second
 // — without the error's words, which name paths (the log is read by
 // others; the folder is not) — and keeps the words in VaultSync's folder.
 func logSocketError(logf func(string, ...any), lay layout, err error) {
+	sayNoSocket(logf, err)
+	recordSocketError(logf, lay, err)
+}
+
+// sayNoSocket is logSocketError's lines in the service's log.
+func sayNoSocket(logf func(string, ...any), err error) {
 	// Every cause on its own line: a summary of several at once names only
 	// the first, and the file with the full words may be unwritable.
 	causes := eachCause(err)
@@ -819,6 +838,11 @@ func logSocketError(logf func(string, ...any), lay layout, err error) {
 	for _, c := range causes[1:] {
 		logf("no control socket — also: %s", serviceSummary(c))
 	}
+}
+
+// recordSocketError is logSocketError's record in VaultSync's folder,
+// control-socket-error.txt, and the line that says where it is.
+func recordSocketError(logf func(string, ...any), lay layout, err error) {
 	if werr := writeFileAtomic(lay.SocketErrorFile(), []byte(err.Error()+"\n"), 0o600); werr != nil {
 		logf("no control socket — the details could not be written to control-socket-error.txt: %s", serviceSummary(werr))
 		return

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -306,6 +307,12 @@ type runState struct {
 	started atomic.Bool
 	// earlier: it waits for an engine an earlier run left to end.
 	earlier atomic.Bool
+	// mu orders a control socket that could not be made or kept against
+	// the start (socketFailed, markStarted).
+	mu sync.Mutex
+	// socketErr is that socket's error, its record held back until the
+	// run starts its own engine.
+	socketErr error
 }
 
 // engineStarted says whether rs's run has started its own engine; a nil
@@ -316,6 +323,42 @@ func (rs *runState) engineStarted() bool { return rs == nil || rs.started.Load()
 // earlier run left.
 func (rs *runState) waitsForAnEarlierEngine() bool { return rs != nil && rs.earlier.Load() }
 
+// socketFailed says in the log that the run has no control socket, and
+// keeps the error's words in control-socket-error.txt (logSocketError) —
+// that record only once the run has started its own engine: a command
+// whose agent does not answer asks the recorded port of a run that left
+// that record (lookAtTheEngine), and until its engine starts, that port is
+// no engine of this run's (#419, decision 086). A nil rs writes it at once.
+func (rs *runState) socketFailed(logf func(string, ...any), lay layout, err error) {
+	if rs != nil {
+		rs.mu.Lock()
+		if !rs.started.Load() {
+			rs.socketErr = err
+			rs.mu.Unlock()
+			sayNoSocket(logf, err)
+			return
+		}
+		rs.mu.Unlock()
+	}
+	logSocketError(logf, lay, err)
+}
+
+// markStarted tells rs's run that it starts its own engine now, and writes
+// the record of a control socket it could not make or keep before.
+func (rs *runState) markStarted(logf func(string, ...any), lay layout) {
+	if rs == nil {
+		return
+	}
+	rs.mu.Lock()
+	rs.started.Store(true)
+	err := rs.socketErr
+	rs.socketErr = nil
+	rs.mu.Unlock()
+	if err != nil {
+		recordSocketError(logf, lay, err)
+	}
+}
+
 // superviseLocked is supervise for a caller that holds the engine lock
 // already (run, which serves the control socket under the same lock).
 // rs, when not nil, is told what it does.
@@ -323,15 +366,21 @@ func (e engine) superviseLocked(ctx context.Context, st agentState, logf func(st
 	if st.GUIPort <= 0 {
 		return errors.New("the sync engine is not set up yet — run vaultsync setup")
 	}
-	for {
+	for first := true; ; first = false {
 		if !e.waitForAnEarlierEngine(ctx, logf, rs) {
 			return nil
 		}
-		if err := e.leaveATakenPort(&st, logf); err != nil {
+		if first {
+			release, err := e.startTheFirstEngine(ctx, &st, logf, rs)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil
+				}
+				return err
+			}
+			defer release()
+		} else if err := e.leaveATakenPort(&st, logf); err != nil {
 			return err
-		}
-		if rs != nil {
-			rs.started.Store(true)
 		}
 		code, err := e.runOnce(ctx, st.GUIPort, st.Syncthing.Version, logf)
 		if ctx.Err() != nil {
@@ -378,13 +427,70 @@ func (e engine) leaveATakenPortWith(st *agentState, logf func(string, ...any), w
 }
 
 // runStateLockWait is how long a run waits for state.lock as it takes the
-// engine lock. Its holders hold it for a moment; past the wait the run
-// ends, owning nothing, and the service manager starts it again. A
-// variable for the tests.
+// engine lock, and as it starts its engine the first time. Its holders
+// hold it for a moment; past the wait the run ends and the service
+// manager starts it again. A variable for the tests.
 var runStateLockWait = 10 * time.Second
 
 // errRunStateLockHeld: a run found state.lock held past runStateLockWait.
-var errRunStateLockHeld = errors.New("state.lock, the lock on VaultSync's record, stayed held by another VaultSync process, so the sync engine was not started — try again in a moment; the background service starts again by itself")
+// The service's log adds that the service starts again by itself
+// (serviceSummary).
+var errRunStateLockHeld = errors.New("state.lock, the lock on VaultSync's record, stayed held by another VaultSync process, so the sync engine was not started — try again in a moment")
+
+// takeRunsStateLock is a run's take of state.lock (runStateLockWait): ctx's
+// end, errRunStateLockHeld, or the lock. A handle taken as ctx ends is
+// still returned, and let go by the caller like any other.
+func takeRunsStateLock(ctx context.Context, path string) (*lock.Handle, error) {
+	h, err := takeStateLock(ctx, path, runStateLockWait)
+	switch {
+	case err == nil:
+		return h, nil
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.Is(err, errStateLockHeld):
+		return nil, errRunStateLockHeld
+	}
+	return nil, err
+}
+
+// engineStartedLockName is the lock the vaultsync run that holds the
+// engine lock — or setup's own engine — holds from the first start of its
+// own engine until it stops supervising it (startTheFirstEngine): a
+// command whose agent does not answer asks the recorded port of such a run
+// as decision 079 says, and takes one without it for a run on its way up
+// (#419, decision 086). A lock, not a file that says so: one is never left
+// held by a run that has ended.
+const engineStartedLockName = "engine-started.lock"
+
+func engineStartedLockOf(lay layout) string { return filepath.Join(lay.Base, engineStartedLockName) }
+
+// startTheFirstEngine is what a run does right before it starts its own
+// engine the first time, under state.lock, which a command holds as it
+// looks (lookAtTheEngine): it leaves a taken port, takes the lock that
+// says it has started its engine (engineStartedLockName), and tells rs,
+// which writes the record of a control socket the run could not make or
+// keep. release lets go of that lock when the run stops supervising its
+// engine. A lock that cannot be taken is said in the log, and the engine
+// starts all the same: a command whose agent does not answer then asks it
+// nothing.
+func (e engine) startTheFirstEngine(ctx context.Context, st *agentState, logf func(string, ...any), rs *runState) (release func(), err error) {
+	h, err := takeRunsStateLock(ctx, stateLockOf(e.lay.State))
+	if err != nil {
+		return nil, err
+	}
+	defer h.Release()
+	if err := e.leaveATakenPortWith(st, logf, updateStateHeld); err != nil {
+		return nil, err
+	}
+	release = func() {}
+	if started, err := lock.Take(engineStartedLockOf(e.lay)); err != nil {
+		logf("%s could not be taken — %s; a command that finds no agent answering takes this run for one still starting", engineStartedLockName, serviceSummary(err))
+	} else {
+		release = started.Release
+	}
+	rs.markStarted(logf, e.lay)
+	return release, nil
+}
 
 // takeEngineLockLeavingATakenPort takes the engine lock and leaves a taken
 // port, both under state.lock: taken just before the engine lock and let go
@@ -399,13 +505,8 @@ var errRunStateLockHeld = errors.New("state.lock, the lock on VaultSync's record
 // pin's download among them. A refusal at the engine lock is
 // ErrEngineRunning, and the run then owns nothing.
 func (e engine) takeEngineLockLeavingATakenPort(ctx context.Context, st *agentState, logf func(string, ...any)) (func(), error) {
-	h, err := takeStateLock(ctx, stateLockOf(e.lay.State), runStateLockWait)
-	switch {
-	case ctx.Err() != nil:
-		return nil, ctx.Err()
-	case errors.Is(err, errStateLockHeld):
-		return nil, errRunStateLockHeld
-	case err != nil:
+	h, err := takeRunsStateLock(ctx, stateLockOf(e.lay.State))
+	if err != nil {
 		return nil, err
 	}
 	defer h.Release()
@@ -413,7 +514,7 @@ func (e engine) takeEngineLockLeavingATakenPort(ctx context.Context, st *agentSt
 	if err != nil {
 		return nil, err
 	}
-	removeEarlierSocketRecord(e.lay)
+	removeEarlierSocketRecord(e.lay, logf)
 	if err := e.leaveATakenPortWith(st, logf, updateStateHeld); err != nil {
 		unlock()
 		return nil, err
@@ -656,11 +757,10 @@ type engineLook struct {
 	// run: a vaultsync run, or setup's own engine, holds the engine lock.
 	run bool
 	// starting: a vaultsync run — or setup's own engine — holds the engine
-	// lock, and nothing says it answers nowhere: a run that has not served
-	// its control socket yet is on its way up, its engine perhaps not
-	// started — a pin still to install, an engine an earlier run left
-	// behind to wait for. A command whose agent does not answer asks no
-	// port then (#419, decision 086).
+	// lock and has not started its own engine yet (runStartedItsEngine): it
+	// is on its way up — a pin still to install, an engine an earlier run
+	// left behind to wait for. A command whose agent does not answer asks
+	// no port then (#419, decision 086).
 	starting bool
 	// st: agent.json, read when an engine may run.
 	st agentState
@@ -668,21 +768,21 @@ type engineLook struct {
 
 // lookAtTheEngine is engineMayRunAtItsPort, also telling whether a run that
 // holds the engine lock is on its way up (engineLook.starting). A run that
-// holds it and answers nowhere — it recorded that it could not make its
-// control socket, or the record is desktop-v0.1.0's, whose run serves none
-// — is asked as decision 079 says. A record of a socket that could not be
-// made is removed by the run that takes the engine lock, under the same
-// state.lock, before it is read here: one an earlier run left is never
-// taken for the new run's.
+// holds it and has started its own engine is asked as decision 079 says,
+// whether its control socket never served, stopped serving, or is gone.
+// A run takes the engine lock and starts its engine the first time each
+// under state.lock, which this look holds: what it reads of a run of this
+// build is never from the middle of either.
 func lookAtTheEngine(ctx context.Context, lay layout) (engineLook, error) {
 	path := stateLockOf(lay.State)
 	h, err := takeStateLock(ctx, path, stateLockWait)
 	switch {
+	case err == nil:
 	case ctx.Err() != nil:
 		return engineLook{}, ctx.Err()
 	case errors.Is(err, fs.ErrNotExist):
 		return engineLook{}, nil
-	case err != nil:
+	default:
 		return engineLook{}, &lockLookError{path: path, err: err}
 	}
 	if _, err := os.Stat(lay.State); errors.Is(err, fs.ErrNotExist) {
@@ -699,29 +799,50 @@ func lookAtTheEngine(ctx context.Context, lay layout) (engineLook, error) {
 	if err != nil {
 		return engineLook{}, err
 	}
-	return engineLook{may: true, run: run, starting: run && !runAnswersNowhere(lay, st), st: st}, nil
+	if !run {
+		return engineLook{may: true, st: st}, nil
+	}
+	started, err := runStartedItsEngine(lay, st)
+	if err != nil {
+		return engineLook{}, err
+	}
+	return engineLook{may: true, run: true, starting: !started, st: st}, nil
 }
 
-// runAnswersNowhere says whether a vaultsync run that holds the engine lock
-// runs its engine with no control socket that will answer: it recorded
-// that it could not make one (control-socket-error.txt), or the record is
-// desktop-v0.1.0's, whose run serves none. Its engine is then asked as
-// decision 079 says.
-func runAnswersNowhere(lay layout, st agentState) bool {
-	if _, err := os.Lstat(lay.SocketErrorFile()); err == nil {
-		return true
+// runStartedItsEngine says whether the vaultsync run — or setup's own
+// engine — that holds the engine lock has started its own engine: it holds
+// engineStartedLockName (startTheFirstEngine). A run of an earlier build
+// takes no such lock. One that recorded that it could not make or keep its
+// control socket (control-socket-error.txt), and one of desktop-v0.1.0,
+// whose run serves none, are asked as before. This build writes that
+// record only once it has started its engine (runState.socketFailed), and
+// a run removes one an earlier run left as it takes the engine lock. A
+// lock that cannot be looked at is a *lockLookError: not known.
+func runStartedItsEngine(lay layout, st agentState) (bool, error) {
+	path := engineStartedLockOf(lay)
+	held, err := lock.Probe(path)
+	switch {
+	case err != nil:
+		return false, &lockLookError{path: path, err: err}
+	case held:
+		return true, nil
 	}
-	return st.Version == v010StateVersion
+	if _, err := os.Lstat(lay.SocketErrorFile()); err == nil {
+		return true, nil
+	}
+	return st.Version == v010StateVersion, nil
 }
 
 // removeEarlierSocketRecord removes the record of a control socket that
-// could not be made, which a run that ended without its way out left: it
-// is no longer true once the engine lock is taken again, and a command
-// reads it as "this run answers nowhere" (lookAtTheEngine). Called under
-// state.lock, right after the engine lock; a record that cannot be removed
-// stays, and the run says so as it makes its socket.
-func removeEarlierSocketRecord(lay layout) {
-	_ = os.Remove(lay.SocketErrorFile())
+// could not be made or kept, which a run that ended without its way out
+// left: it is no longer true once the engine lock is taken again, and a
+// command reads it as a run that has started its engine
+// (runStartedItsEngine). Called under state.lock, right after the engine
+// lock; a record that cannot be removed stays, and the log says so.
+func removeEarlierSocketRecord(lay layout, logf func(string, ...any)) {
+	if err := os.Remove(lay.SocketErrorFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		logf("control socket: control-socket-error.txt, left by an earlier run, could not be removed — %s", serviceSummary(err))
+	}
 }
 
 // takeStateLock takes state.lock without making VaultSync's folder,

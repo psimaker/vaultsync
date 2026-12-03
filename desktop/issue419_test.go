@@ -163,6 +163,10 @@ func TestIssue419_ARunWaitsForAnEngineAnEarlierRunLeft(t *testing.T) {
 		if !strings.Contains(said, earlierEngineLine) || strings.Contains(said, "Vaults") || strings.Contains(said, "the installed one is") {
 			t.Fatalf("status while the run waits reports what it did not ask:\n%s", said)
 		}
+		// What ends the wait: a quit of that engine, named by its folder.
+		if !strings.Contains(said, fmt.Sprintf(earlierEngineRemedy, tildePath(a.home, a.lay.Home))) {
+			t.Fatalf("status while the run waits names no way to end the wait:\n%s", said)
+		}
 		// The menu's poll, as the menu-bar app asks it.
 		for range 3 {
 			cs, err := socketOf(t, a).Status(context.Background())
@@ -790,7 +794,7 @@ func TestIssue419_NoCommandAsksThePortBeforeTheRunsSocket(t *testing.T) {
 	}
 	// setup's wait for the engine of the service it started, as setup waits.
 	b := *a
-	if err := waitEngine(context.Background(), syncthingClientAt(port), 700*time.Millisecond, nil, b.runEngineGate); !errors.Is(err, errEngineNotStarted) {
+	if err := waitEngine(context.Background(), syncthingClientAt(port), 700*time.Millisecond, nil, b.runEngineGate(port)); !errors.Is(err, errEngineNotStarted) {
 		t.Fatalf("setup's wait before the run's socket: %v", err)
 	}
 	if n := reached.Load(); n > 0 {
@@ -922,15 +926,17 @@ func TestIssue419_E2EARunBesideAnEngineThatOutlivedItsRun(t *testing.T) {
 	if err := outlived.Start(); err != nil {
 		t.Fatal(err)
 	}
+	// One Wait for that engine, which the test and its cleanup both wait
+	// on: a cleanup after a timed-out wait still ends it.
+	exited := make(chan struct{})
+	go func() { _ = outlived.Wait(); close(exited) }()
 	t.Cleanup(func() {
 		_ = outlived.Process.Signal(syscall.SIGTERM)
-		done := make(chan struct{})
-		go func() { _ = outlived.Wait(); close(done) }()
 		select {
-		case <-done:
+		case <-exited:
 		case <-time.After(20 * time.Second):
 			_ = outlived.Process.Kill()
-			<-done
+			<-exited
 		}
 	})
 	client, err := eng.client(st)
@@ -993,8 +999,10 @@ func TestIssue419_E2EARunBesideAnEngineThatOutlivedItsRun(t *testing.T) {
 
 	// That engine ends; the run starts its own, on the same port.
 	_ = outlived.Process.Signal(syscall.SIGTERM)
-	if err := waitForExit(outlived, 30*time.Second); err != nil {
-		t.Fatal(err)
+	select {
+	case <-exited:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("pid %d did not exit within 30s", outlived.Process.Pid)
 	}
 	e2eWait(t, "the run's own engine", 60*time.Second, func() bool {
 		pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -1013,18 +1021,6 @@ func TestIssue419_E2EARunBesideAnEngineThatOutlivedItsRun(t *testing.T) {
 	})
 }
 
-// waitForExit waits for a started command to exit, at most timeout.
-func waitForExit(cmd *exec.Cmd, timeout time.Duration) error {
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
-	select {
-	case <-done:
-		return nil
-	case <-time.After(timeout):
-		return fmt.Errorf("pid %d did not exit within %s", cmd.Process.Pid, timeout)
-	}
-}
-
 // lastLines is the last n lines of s.
 func lastLines(s string, n int) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
@@ -1032,4 +1028,332 @@ func lastLines(s string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// A run whose control socket served and is gone later — its file removed,
+// or cleaned out of the temporary folder it lies in — has started its own
+// engine: a command whose agent does not answer asks the recorded port as
+// decision 079 says, and is not told the engine is starting (#419,
+// decision 086). Beside setup's own engine, which serves no socket, a
+// command asks once that engine was started.
+func TestIssue419_ACommandAsksARunWhoseSocketIsGone(t *testing.T) {
+	saved := pairEngineWait
+	pairEngineWait = 300 * time.Millisecond
+	t.Cleanup(func() { pairEngineWait = saved })
+	inATerminal(t)
+	commands := []struct {
+		name string
+		run  func(b *app) error
+	}{
+		{"status", func(b *app) error { return b.status(context.Background()) }},
+		{"pause", func(b *app) error { return b.pauseSync(context.Background(), true) }},
+		{"resume", func(b *app) error { return b.pauseSync(context.Background(), false) }},
+		{"vaultsync pair", func(b *app) error {
+			return b.pair(context.Background(), []string{"--code", "TULIP-ANCHOR-42", "--hub", "127.0.0.1:1"})
+		}},
+	}
+	t.Run("a run", func(t *testing.T) {
+		a, _ := runFixture(t)
+		st, err := loadState(a.lay.State)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop := inBackground(t, func(ctx context.Context) error { return a.run(ctx, nil) })
+		untilTheRunServes(t, a)
+		e2eWait(t, "the run's engine", 10*time.Second, func() bool { return len(fakeEnginePIDs(t, a.lay)) > 0 })
+		if _, err := socketOf(t, a).Status(context.Background()); err != nil {
+			t.Fatalf("the run's socket before its file goes: %v", err)
+		}
+		now, err := loadState(a.lay.State)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(now.ControlSocket); err != nil {
+			t.Fatal(err)
+		}
+		// Answered at the recorded port once the run's engine was started
+		// there, to see whether a command asks it.
+		reached, _ := answeringAtTheRecordedPort(t, st.GUIPort)
+		for _, c := range commands {
+			before := reached.Load()
+			said := withCopy(a, c.run)
+			if strings.Contains(said, "starting") || reached.Load() == before {
+				t.Fatalf("%s beside a run whose socket is gone asked the port %d times:\n%s", c.name, reached.Load()-before, said)
+			}
+		}
+		_ = stop()
+	})
+	t.Run("setup's own engine", func(t *testing.T) {
+		a, _ := runFixture(t)
+		st, err := loadState(a.lay.State)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sup := superviseInBackground(context.Background(), a.engine(), st)
+		t.Cleanup(func() { sup.stop(30 * time.Second) })
+		e2eWait(t, "setup's engine", 10*time.Second, func() bool { return len(fakeEnginePIDs(t, a.lay)) > 0 })
+		reached, _ := answeringAtTheRecordedPort(t, st.GUIPort)
+		if said := statusBeside(a); strings.Contains(said, "starting") || reached.Load() == 0 {
+			t.Fatalf("status beside setup's own engine asked the port %d times:\n%s", reached.Load(), said)
+		}
+	})
+}
+
+// A run without its control socket that waits for an engine an earlier run
+// left behind has not started its own: no command asks the recorded port
+// meanwhile, and the record that it has no socket is written only once its
+// engine starts (#419, decision 086) — for a socket that could not be made
+// and for one that stopped serving alike.
+func TestIssue419_NoCommandAsksARunWithoutItsSocketWhileItWaits(t *testing.T) {
+	saved, savedLook := pairEngineWait, earlierEngineLook
+	pairEngineWait, earlierEngineLook = 300*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { pairEngineWait, earlierEngineLook = saved, savedLook })
+	inATerminal(t)
+	for _, c := range []struct {
+		name string
+		// set makes the run's socket fail, and closes failed once it has
+		set func(t *testing.T, failed func())
+	}{
+		{"a socket that could not be made", func(t *testing.T, failed func()) {
+			real := chmodEntry
+			chmodEntry = func(p string, m os.FileMode) error {
+				if filepath.Base(p) == "agent.sock" {
+					failed()
+					return &os.PathError{Op: "chmod", Path: p, Err: syscall.EPERM}
+				}
+				return real(p, m)
+			}
+			t.Cleanup(func() { chmodEntry = real })
+		}},
+		{"a socket that stopped serving", func(t *testing.T, failed func()) {
+			controlListenerHook = func(l net.Listener) {
+				l.Close()
+				failed()
+			}
+			t.Cleanup(func() { controlListenerHook = nil })
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := runFixture(t)
+			st, err := loadState(a.lay.State)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reached, earlier := answeringAtTheRecordedPort(t, st.GUIPort)
+			homeLock, err := lockFile(filepath.Join(a.lay.Home, syncthingHomeLock))
+			if err != nil {
+				t.Fatal(err)
+			}
+			let := sync.OnceFunc(homeLock)
+			t.Cleanup(let)
+			failed := make(chan struct{})
+			c.set(t, sync.OnceFunc(func() { close(failed) }))
+			stop := inBackground(t, func(ctx context.Context) error { return a.run(ctx, nil) })
+			select {
+			case <-failed:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the run's socket never failed")
+			}
+			// The run lets go of setup.lock as it goes on to its engine.
+			e2eWait(t, "the run to go on to its engine", 10*time.Second, func() bool {
+				held, err := lock.Probe(filepath.Join(a.lay.Base, "setup.lock"))
+				return err == nil && !held
+			})
+			time.Sleep(300 * time.Millisecond)
+			for _, cmd := range []struct {
+				name, says string
+				run        func(b *app) error
+			}{
+				{"status", startingLine, func(b *app) error { return b.status(context.Background()) }},
+				{"pause", "nothing was paused", func(b *app) error { return b.pauseSync(context.Background(), true) }},
+				{"resume", "nothing was resumed", func(b *app) error { return b.pauseSync(context.Background(), false) }},
+				{"vaultsync pair", "still starting its sync engine", func(b *app) error {
+					return b.pair(context.Background(), []string{"--code", "TULIP-ANCHOR-42", "--hub", "127.0.0.1:1"})
+				}},
+			} {
+				if said := withCopy(a, cmd.run); !strings.Contains(said, cmd.says) {
+					t.Fatalf("%s while the run waits without its socket:\n%s", cmd.name, said)
+				}
+			}
+			if n := reached.Load(); n > 0 {
+				t.Fatalf("the recorded port was asked %d times while the run waits", n)
+			}
+			if _, err := os.Stat(a.lay.SocketErrorFile()); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the record that the run has no socket is there before its engine starts: %v", err)
+			}
+			if pids := fakeEnginePIDs(t, a.lay); len(pids) > 0 {
+				t.Fatalf("the run started an engine (%v) while another held the engine's home", pids)
+			}
+			earlier.Close()
+			let()
+			e2eWait(t, "the run's own engine", 10*time.Second, func() bool { return len(fakeEnginePIDs(t, a.lay)) > 0 })
+			e2eWait(t, "the record that the run has no socket", 10*time.Second, func() bool {
+				_, err := os.Stat(a.lay.SocketErrorFile())
+				return err == nil
+			})
+			_ = stop()
+		})
+	}
+}
+
+// vaultsync pair asks the engine only at the port agent.json records as it
+// asks: a run that moved the port after pair read it — as it takes the
+// engine lock, or before a start of its engine — ends pair's wait with a
+// line that says so, and the port pair read is not asked (#419).
+func TestIssue419_PairAsksOnlyThePortRecordedAsItAsks(t *testing.T) {
+	saved := pairEngineWait
+	pairEngineWait = 5 * time.Second
+	t.Cleanup(func() { pairEngineWait = saved })
+	a, _ := runFixture(t)
+	st, err := loadState(a.lay.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reached, _ := answeringAtTheRecordedPort(t, st.GUIPort)
+	holdLock(t, a.lay.Lock)
+	moved, err := freeLoopbackPort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var running atomic.Bool
+	agentSaying(t, a, func() controlStatus {
+		if running.Load() {
+			return controlStatus{Engine: "running"}
+		}
+		return controlStatus{Engine: "starting"}
+	})
+	// The run moves the port under state.lock, as it does, after pair has
+	// read it, and then its agent says its engine runs.
+	timer := time.AfterFunc(600*time.Millisecond, func() {
+		unlock, err := lockFileWait(stateLockOf(a.lay.State))
+		if err != nil {
+			return
+		}
+		_ = updateStateHeld(a.lay.State, func(s *agentState) { s.GUIPort = moved })
+		unlock()
+		running.Store(true)
+	})
+	t.Cleanup(func() { timer.Stop() })
+	said := withCopy(a, func(b *app) error {
+		return b.pair(context.Background(), []string{"--code", "TULIP-ANCHOR-42", "--hub", "127.0.0.1:1"})
+	})
+	if n := reached.Load(); n > 0 || !strings.Contains(said, "moved to another local port") {
+		t.Fatalf("pair asked the port it read %d times after the run moved off it:\n%s", n, said)
+	}
+}
+
+// setup asks the engine only at the port agent.json records as it asks: the
+// service's run that moved the port after setup chose it ends setup's wait
+// with a line that says so, and setup goes no further (#419).
+func TestIssue419_SetupAsksOnlyThePortRecordedAsItAsks(t *testing.T) {
+	a, _, _ := macSetupFixture(t)
+	moved, err := freeLoopbackPort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	agentSaying(t, a, func() controlStatus {
+		once.Do(func() {
+			unlock, err := lockFileWait(stateLockOf(a.lay.State))
+			if err != nil {
+				return
+			}
+			_ = updateStateHeld(a.lay.State, func(s *agentState) { s.GUIPort = moved })
+			unlock()
+		})
+		return controlStatus{Engine: "running"}
+	})
+	out, err := setupFrom(t, a)
+	if said := refusalText(err) + fmt.Sprint(err); !strings.Contains(said, "moved to another local port") || strings.Contains(said, "did not answer") {
+		t.Fatalf("setup after the service's run moved the port: %v\n%s", err, out)
+	}
+}
+
+// endsAfterItsFirstLook is a context that has not ended at its first look
+// and has at every later one: a stop that arrives between a lock's take and
+// the taker's own look at the context.
+type endsAfterItsFirstLook struct {
+	context.Context
+	looks atomic.Int32
+}
+
+func (c *endsAfterItsFirstLook) Err() error {
+	if c.looks.Add(1) > 1 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// A stop that arrives right after state.lock was taken leaves it held by
+// nobody: a command's look and a run's take of the engine lock let it go
+// on every way out (#419).
+func TestIssue419_AStopRightAfterStateLockWasTakenLetsItGo(t *testing.T) {
+	a, _ := runFixture(t)
+	path := stateLockOf(a.lay.State)
+	_, _, _ = engineMayRunAtItsPort(&endsAfterItsFirstLook{Context: context.Background()}, a.lay)
+	if held, err := lock.Probe(path); err != nil || held {
+		t.Fatalf("a command's look left state.lock held: %v %v", held, err)
+	}
+	st, err := loadState(a.lay.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, _ := a.engine().takeEngineLockLeavingATakenPort(&endsAfterItsFirstLook{Context: context.Background()}, &st, t.Logf)
+	if unlock != nil {
+		unlock()
+	}
+	if held, err := lock.Probe(path); err != nil || held {
+		t.Fatalf("a run's take left state.lock held: %v %v", held, err)
+	}
+}
+
+// Beside an engine that outlived its run, with no vaultsync run there and
+// no agent answering, setup's gate — it waits for the service it has just
+// started — asks nothing and says no run has started the engine, and
+// pair's asks that engine as decision 079 says, at the port agent.json
+// records and no other (#419, decision 086).
+func TestIssue419_TheGatesBesideAnEngineWithoutItsRun(t *testing.T) {
+	a, _ := runFixture(t)
+	st, err := loadState(a.lay.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdLock(t, filepath.Join(a.lay.Home, syncthingHomeLock))
+	if err := a.runEngineGate(st.GUIPort)(context.Background()); !errors.Is(err, errNoRun) {
+		t.Fatalf("setup's gate beside an engine without its run: %v", err)
+	}
+	if err := a.pairEngineGate(st.GUIPort)(context.Background()); err != nil {
+		t.Fatalf("pair's gate beside an engine without its run: %v", err)
+	}
+	if err := a.pairEngineGate(st.GUIPort + 1)(context.Background()); !errors.Is(err, errEnginePortMoved) || !errors.Is(err, errStopWaiting) {
+		t.Fatalf("pair's gate for a port agent.json does not record: %v", err)
+	}
+	// No engine at all: neither asks.
+	b, _ := runFixture(t)
+	bst, err := loadState(b.lay.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, gate := range map[string]func(context.Context) error{"setup's": b.runEngineGate(bst.GUIPort), "pair's": b.pairEngineGate(bst.GUIPort)} {
+		if err := gate(context.Background()); !errors.Is(err, errNoRun) {
+			t.Fatalf("%s gate with no engine at all: %v", name, err)
+		}
+	}
+}
+
+// A record that cannot be read leaves the gate's caller asking nothing: a
+// port read before is never asked (decision 079, #419).
+func TestIssue419_TheGateAsksNothingOnARecordItCannotRead(t *testing.T) {
+	a, _ := runFixture(t)
+	st, err := loadState(a.lay.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdLock(t, filepath.Join(a.lay.Home, syncthingHomeLock))
+	if err := os.WriteFile(a.lay.State, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.pairEngineGate(st.GUIPort)(context.Background()); !errors.Is(err, errEngineNotStarted) {
+		t.Fatalf("pair's gate on a record it cannot read: %v", err)
+	}
 }

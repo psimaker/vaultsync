@@ -192,7 +192,7 @@ func Render(st Status, err error, o Options) View {
 		if st.EarlierRun {
 			// The agent waits for an engine an earlier run left behind, and
 			// asks it nothing (#419, decision 086).
-			v.Detail = "An engine an earlier vaultsync run left behind still holds the engine's folder and may still sync; VaultSync starts its own once that one has ended"
+			v.Detail = "An engine an earlier vaultsync run left behind still holds the engine's folder and may still sync; VaultSync starts its own once that one has ended, or a moment after that engine is quit — vaultsync status in a terminal names it"
 		}
 		return v
 	}

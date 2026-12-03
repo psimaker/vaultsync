@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -308,10 +309,10 @@ func aProgramAtTheRecordedPort(t *testing.T, h http.HandlerFunc) (*app, *atomic.
 // the engine's port only while a lock says an engine of VaultSync's may run
 // (#413, decision 079): a run holds the engine lock, or, with that lock
 // free, a Syncthing that outlived its run holds the engine's home. A run
-// that holds the engine lock while no agent answers is on its way up, and
-// nothing is asked unless it recorded that it could not make its control
-// socket (#419, decision 086). With the engine lock held, Syncthing's lock
-// is not looked at: a link in its place changes nothing. With neither held,
+// that holds the engine lock while no agent answers is asked once it has
+// started its engine, and is on its way up before, with nothing asked
+// (#419, decision 086). With the engine lock held, Syncthing's lock is not
+// looked at: a link in its place changes nothing. With neither held,
 // nothing is asked; a lock that cannot be looked at asks nothing either.
 func TestIssue413_CommandsWithoutAnAgentAskOnlyARunningEngine(t *testing.T) {
 	saved := pairEngineWait
@@ -343,9 +344,7 @@ func TestIssue413_CommandsWithoutAnAgentAskOnlyARunningEngine(t *testing.T) {
 		}, "vaultsync start resumes the background service", "could not confirm whether the sync engine runs", "still starting its sync engine, and nothing was resumed"},
 	}
 	home := func(lay layout) string { return filepath.Join(lay.Home, syncthingHomeLock) }
-	noSocket := func(t *testing.T, lay layout) {
-		writeFile(t, lay.SocketErrorFile(), "listen unix: bind: address already in use\n")
-	}
+	started := func(t *testing.T, lay layout) { holdLock(t, engineStartedLockOf(lay)) }
 	locks := []struct {
 		name  string
 		set   func(t *testing.T, lay layout)
@@ -358,15 +357,27 @@ func TestIssue413_CommandsWithoutAnAgentAskOnlyARunningEngine(t *testing.T) {
 			holdLock(t, lay.Lock)
 			linkInPlaceOf(t, home(lay))
 		}, false, func(c command) string { return c.starting }},
-		{"a run without its control socket holds the engine lock", func(t *testing.T, lay layout) {
+		{"a run that has started its engine holds the engine lock", func(t *testing.T, lay layout) {
 			holdLock(t, lay.Lock)
-			noSocket(t, lay)
+			started(t, lay)
 		}, true, nil},
-		{"a run without its control socket holds the engine lock, a link in place of Syncthing's", func(t *testing.T, lay layout) {
+		{"a run that has started its engine holds the engine lock, a link in place of Syncthing's", func(t *testing.T, lay layout) {
 			holdLock(t, lay.Lock)
-			noSocket(t, lay)
+			started(t, lay)
 			linkInPlaceOf(t, home(lay))
 		}, true, nil},
+		{"a run of an earlier build that recorded it has no control socket holds the engine lock", func(t *testing.T, lay layout) {
+			holdLock(t, lay.Lock)
+			writeFile(t, lay.SocketErrorFile(), "listen unix: bind: address already in use\n")
+		}, true, nil},
+		{"a run of desktop-v0.1.0, which serves no control socket, holds the engine lock", func(t *testing.T, lay layout) {
+			holdLock(t, lay.Lock)
+			stateInFormat(t, lay, v010StateVersion)
+		}, true, nil},
+		{"a run holds the engine lock, whether it has started its engine cannot be looked at", func(t *testing.T, lay layout) {
+			holdLock(t, lay.Lock)
+			linkInPlaceOf(t, engineStartedLockOf(lay))
+		}, false, func(c command) string { return c.notKnown }},
 		{"a Syncthing that outlived its run holds its home", func(t *testing.T, lay layout) { holdLock(t, home(lay)) }, true, nil},
 		{"the engine lock cannot be looked at", func(t *testing.T, lay layout) { linkInPlaceOf(t, lay.Lock) }, false, func(c command) string { return c.notKnown }},
 		{"Syncthing's home lock cannot be looked at, the engine lock free", func(t *testing.T, lay layout) { linkInPlaceOf(t, home(lay)) }, false, func(c command) string { return c.notKnown }},
@@ -393,6 +404,24 @@ func TestIssue413_CommandsWithoutAnAgentAskOnlyARunningEngine(t *testing.T) {
 			})
 		}
 	}
+}
+
+// stateInFormat gives lay's agent.json the format version, its fields kept.
+func stateInFormat(t *testing.T, lay layout, version int) {
+	t.Helper()
+	data, err := os.ReadFile(lay.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["version"] = version
+	if data, err = json.Marshal(fields); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lay.State, string(data))
 }
 
 // linkInPlaceOf puts a link where the lock at path goes: a lock that cannot
@@ -616,9 +645,7 @@ func TestIssue413_TakeEngineLockWaitsOnlyItsGrace(t *testing.T) {
 
 // With a lock held, pair says what the engine does when it does not answer
 // (#413): nothing listening yet is a run still starting; an answer that is
-// no engine's, beside a run that could not make its control socket and
-// is asked as before (#419), is said as the engine not answering; a Ctrl-C
-// ends the wait.
+// no engine's is said as the engine not answering; a Ctrl-C ends the wait.
 func TestIssue413_PairSaysWhatTheEngineDoesWhenItDoesNotAnswer(t *testing.T) {
 	saved := pairEngineWait
 	pairEngineWait = 300 * time.Millisecond
@@ -637,7 +664,8 @@ func TestIssue413_PairSaysWhatTheEngineDoesWhenItDoesNotAnswer(t *testing.T) {
 	t.Run("an answer that is no engine's", func(t *testing.T) {
 		a, _, _ := aProgramAtTheRecordedPort(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, "forbidden", http.StatusForbidden) })
 		holdLock(t, a.lay.Lock)
-		writeFile(t, a.lay.SocketErrorFile(), "listen unix: bind: address already in use\n")
+		// The run has started its engine; its agent does not answer.
+		holdLock(t, engineStartedLockOf(a.lay))
 		if err := pair(context.Background(), a); !strings.Contains(refusalText(err), "The sync engine does not answer") || strings.Contains(refusalText(err), "still starting") {
 			t.Fatalf("a refused answer: %v", err)
 		}
@@ -660,9 +688,9 @@ func TestIssue413_PairSaysWhatTheEngineDoesWhenItDoesNotAnswer(t *testing.T) {
 func TestIssue413_ARecordReadAgainWithoutAPortAsksNothing(t *testing.T) {
 	a, asked := anotherProgramAtTheRecordedPort(t)
 	holdLock(t, a.lay.Lock)
-	// A run without its control socket: one on its way up would be asked
+	// A run that has started its engine: one on its way up would be asked
 	// nothing anyway (#419).
-	writeFile(t, a.lay.SocketErrorFile(), "listen unix: bind: address already in use\n")
+	holdLock(t, engineStartedLockOf(a.lay))
 	before, err := loadState(a.lay.State)
 	if err != nil {
 		t.Fatal(err)

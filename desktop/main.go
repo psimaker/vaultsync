@@ -182,6 +182,8 @@ func serviceSummary(err error) string {
 		return errAppGone.Error()
 	case errors.Is(err, errOlderAgent):
 		return errOlderAgent.Error()
+	case errors.Is(err, errRunStateLockHeld) && serviceMode:
+		return errRunStateLockHeld.Error() + "; the background service starts again by itself"
 	case errors.Is(err, errRunStateLockHeld):
 		return errRunStateLockHeld.Error()
 	case errors.As(err, &ee):
@@ -583,12 +585,17 @@ func (a *app) setup(ctx context.Context, args []string) error {
 	// been started by the run that runs it, as that run's agent or setup's
 	// own engine says: never in a run's stretch before its socket, nor
 	// beside an engine an earlier run left behind (#419, decision 086).
-	gate := a.runEngineGate
+	// It is asked at the port agent.json records at that moment: one a run
+	// moved meanwhile ends the wait (#419).
+	gate := a.runEngineGate(st.GUIPort)
 	if temporary != nil {
-		temporary.beside = a.runEngineGate
-		gate = temporary.notReadyYet
+		temporary.beside = gate
+		gate = a.ownEngineGate(temporary, st.GUIPort)
 	}
 	if err := waitEngine(ctx, client, setupEngineWait, temporary, gate); err != nil {
+		if errors.Is(err, errEnginePortMoved) {
+			return refuse("The sync engine moved to another local port while setup waited for it. Run vaultsync setup again.")
+		}
 		return fmt.Errorf("the sync engine did not start: %w — see %s", err, a.logHint())
 	}
 	noServiceNote := func() {
@@ -838,12 +845,8 @@ func superviseInBackground(ctx context.Context, eng engine, st agentState) *supe
 // supervisor that found another run of VaultSync's holding the engine
 // defers to that run's agent (beside).
 func (s *supervision) notReadyYet(ctx context.Context) error {
-	select {
-	case <-s.done:
-		if errors.Is(s.err, ErrEngineRunning) && s.beside != nil {
-			return s.beside(ctx)
-		}
-	default:
+	if s.defersToAnotherRun() {
+		return s.beside(ctx)
 	}
 	switch {
 	case s.rs.waitsForAnEarlierEngine():
@@ -854,30 +857,60 @@ func (s *supervision) notReadyYet(ctx context.Context) error {
 	return nil
 }
 
+// defersToAnotherRun says whether the supervisor gave up because another
+// run of VaultSync's holds the engine — a vaultsync run in a terminal — and
+// defers to that run's agent (beside).
+func (s *supervision) defersToAnotherRun() bool {
+	select {
+	case <-s.done:
+		return errors.Is(s.err, ErrEngineRunning) && s.beside != nil
+	default:
+		return false
+	}
+}
+
+// ownEngineGate is setup --no-service's gate: its own engine's, asked once
+// it was started, at the port agent.json records at that moment
+// (recordedPortIs) — or, where another run of VaultSync's holds the engine,
+// that run's (beside), which compares the port itself.
+func (a *app) ownEngineGate(s *supervision, port int) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := s.notReadyYet(ctx); err != nil || s.defersToAnotherRun() {
+			return err
+		}
+		return a.recordedPortIs(ctx, port)
+	}
+}
+
 // errStopWaiting, wrapped into a gate's error, ends a wait for the engine
 // at once instead of at its deadline.
 var errStopWaiting = errors.New("stop waiting")
 
 // agentEngineGate asks, briefly, the agent of the vaultsync run that may
 // run the engine whether that run has started its engine, and is the gate
-// for a wait for the engine's API (waitReadyGated): nil lets the caller ask
-// the recorded port (#419, decision 086).
-//   - An agent that answers its engine runs: nil.
+// for a wait for the engine's API at port (waitReadyGated): nil lets the
+// caller ask port, and only where agent.json records port at that moment
+// (#419, decision 086).
+//   - An agent that answers its engine runs: the recorded port is compared
+//     with port (recordedPortIs).
 //   - One that answers it waits for an engine an earlier run left behind:
 //     errEarlierEngine; one that answers starting: errEngineNotStarted.
-//   - No agent (lookAtTheEngine): a run that holds the engine lock is on
-//     its way up, errEngineNotStarted, unless it answers nowhere, and is
-//     then asked as before. With the engine lock free no run of VaultSync's
-//     is there: noRunAsks says whether an engine that outlived its run is
-//     asked (decision 079, vaultsync pair) or waited past (setup, which has
-//     just started the service whose agent it waits for). Nothing that may
-//     run, or locks that cannot be looked at: errEngineNotStarted.
+//   - No agent (lookAtTheEngine): a run that holds the engine lock and has
+//     started its engine is asked as before, one that has not is on its
+//     way up, errEngineNotStarted. With the engine lock free no run of
+//     VaultSync's is there: noRunAsks says whether an engine that outlived
+//     its run is asked (decision 079, vaultsync pair) or waited past
+//     (setup, which has just started the service whose agent it waits
+//     for), errNoRun. Neither lock held: errNoRun. Locks that cannot be
+//     looked at: errEngineNotStarted. Where the port is asked, the record
+//     read in the same look is compared with port.
 //   - An agent busy asking its engine (its answer takes longer), an older
-//     one, or any other failure: nil, as before.
-func (a *app) agentEngineGate(ctx context.Context, noRunAsks bool) error {
+//     one, or any other failure: the recorded port is compared, as above.
+//   - A record that cannot be read: errEngineNotStarted, nothing asked.
+func (a *app) agentEngineGate(ctx context.Context, port int, noRunAsks bool) error {
 	st, err := loadState(a.lay.State)
 	if err != nil {
-		return nil
+		return errEngineNotStarted
 	}
 	actx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -886,38 +919,75 @@ func (a *app) agentEngineGate(ctx context.Context, noRunAsks bool) error {
 	case err == nil && cs.EarlierRun:
 		return errEarlierEngine
 	case err == nil && cs.Engine == "running":
-		return nil
+		return a.recordedPortIs(ctx, port)
 	case err == nil:
 		return errEngineNotStarted
 	case !errors.Is(err, errNoAgent):
-		return nil
+		return a.recordedPortIs(ctx, port)
 	}
 	l, err := lookAtTheEngine(ctx, a.lay)
 	switch {
-	case err != nil, !l.may, l.starting:
+	case err != nil, l.starting:
 		return errEngineNotStarted
+	case !l.may:
+		return errNoRun
 	case l.run, noRunAsks:
-		return nil
+		return recordsPort(l.st, port)
 	}
-	return errEngineNotStarted
+	return errNoRun
 }
 
-// runEngineGate is setup's gate for the run that runs its engine — the
-// background service it started, or a vaultsync run in a terminal beside
-// setup --no-service: the port is asked once that run's agent says its
-// engine runs.
-func (a *app) runEngineGate(ctx context.Context) error {
-	return a.agentEngineGate(ctx, false)
+// recordedPortIs is nil where agent.json, read under state.lock, records
+// port, the one the caller is about to ask: a run records a port it moves
+// to under that lock, as it takes the engine lock or before a start of its
+// engine (#419). Another port is errEnginePortMoved, which ends the wait
+// for the engine; a record that cannot be read, or state.lock held past
+// stateLockWait, is errEngineNotStarted, and nothing is asked.
+func (a *app) recordedPortIs(ctx context.Context, port int) error {
+	h, err := takeStateLock(ctx, stateLockOf(a.lay.State), stateLockWait)
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return ctx.Err()
+	default:
+		return errEngineNotStarted
+	}
+	defer h.Release()
+	st, err := loadState(a.lay.State)
+	if err != nil {
+		return errEngineNotStarted
+	}
+	return recordsPort(st, port)
 }
 
-// pairEngineGate is vaultsync pair's gate: as the service's, and a run that
-// waits for an engine an earlier run left behind ends the wait at once.
-func (a *app) pairEngineGate(ctx context.Context) error {
-	err := a.agentEngineGate(ctx, true)
-	if errors.Is(err, errEarlierEngine) {
-		return fmt.Errorf("%w: %w", errStopWaiting, err)
+// recordsPort is nil where st records port, and errEnginePortMoved, which
+// ends the wait for the engine, where it does not.
+func recordsPort(st agentState, port int) error {
+	if st.GUIPort != port {
+		return fmt.Errorf("%w: %w", errStopWaiting, errEnginePortMoved)
 	}
-	return err
+	return nil
+}
+
+// runEngineGate is setup's gate for the run that runs its engine at port —
+// the background service it started, or a vaultsync run in a terminal
+// beside setup --no-service: the port is asked once that run's agent says
+// its engine runs.
+func (a *app) runEngineGate(port int) func(context.Context) error {
+	return func(ctx context.Context) error { return a.agentEngineGate(ctx, port, false) }
+}
+
+// pairEngineGate is vaultsync pair's gate for the engine at port: as the
+// service's, and a run that waits for an engine an earlier run left behind
+// ends the wait at once.
+func (a *app) pairEngineGate(port int) func(context.Context) error {
+	return func(ctx context.Context) error {
+		err := a.agentEngineGate(ctx, port, true)
+		if errors.Is(err, errEarlierEngine) {
+			return fmt.Errorf("%w: %w", errStopWaiting, err)
+		}
+		return err
+	}
 }
 
 // stop ends the engine and waits for it (at most grace).
@@ -952,7 +1022,7 @@ func waitEngine(ctx context.Context, c *syncthing.Client, timeout time.Duration,
 			// in a terminal: setup waits for that run's engine instead, as
 			// it does for the service's, its port asked once that run's
 			// agent says its engine runs (the gate defers to beside, #419).
-			if errors.Is(sup.err, ErrEngineRunning) && sup.beside != nil {
+			if sup.defersToAnotherRun() {
 				gaveUp = nil
 				continue
 			}
@@ -1341,13 +1411,15 @@ func (a *app) pair(ctx context.Context, args []string) error {
 	// does pair: it waits while that run is on its way up, and stops at once
 	// where the run waits for an engine an earlier run left behind (#419,
 	// decision 086).
-	if err := waitReadyGated(ctx, client, max(time.Until(deadline), 3*time.Second), a.pairEngineGate); err != nil {
+	if err := waitReadyGated(ctx, client, max(time.Until(deadline), 3*time.Second), a.pairEngineGate(st.GUIPort)); err != nil {
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
+		case errors.Is(err, errEnginePortMoved):
+			return refuse("The sync engine moved to another local port while vaultsync pair waited for it, and nothing was paired. Try again.")
 		case errors.Is(err, errEarlierEngine):
 			return refuse("The sync engine is not ready yet: an engine an earlier vaultsync run left behind still holds the engine's folder, and VaultSync starts its own once that one has ended. Try again shortly; vaultsync status says more.")
-		case errors.Is(err, errEngineNotStarted), nobodyListens(err):
+		case errors.Is(err, errEngineNotStarted), errors.Is(err, errNoRun), nobodyListens(err):
 			// A lock is held, and nothing listens yet: a run still starting.
 			return refuse("VaultSync is still starting its sync engine. Try again in a moment; vaultsync status says more.")
 		}
@@ -1757,7 +1829,7 @@ func (a *app) run(ctx context.Context, args []string) (retErr error) {
 	removeSocketRecord("before the socket is made")
 	defer removeSocketRecord("on the way out")
 	if socket, stop, err := ctl.serve(ctx); err != nil {
-		logSocketError(logf, a.lay, err)
+		rs.socketFailed(logf, a.lay, err)
 	} else {
 		// On the way out the place is taken out of agent.json again: a
 		// recorded place nobody serves is one another account could take.
