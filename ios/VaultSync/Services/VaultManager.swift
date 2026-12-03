@@ -613,8 +613,9 @@ final class VaultManager {
         syncthingManager: SyncthingManager,
         mergeConfirmed: Bool
     ) -> SharePlacementResult {
-        let rawName = label.isEmpty ? folderID : label
-        let folderName = Self.sanitizeDirectoryName(rawName)
+        // The label as decision 089 point 8 cleans and cuts it, the ID where
+        // nothing is left (#320).
+        let ruleName = Self.shareFolderName(folderID: folderID, label: label)
 
         // A manually chosen target (#52) wins over the label-derived mapping.
         // The record survives folder removal, so remove + re-accept lands the
@@ -624,8 +625,8 @@ final class VaultManager {
         // The label has to name a folder only when the target is derived
         // from it: a recorded target keeps its place whatever the offering
         // device calls the share now.
-        guard manualTarget != nil || Self.isUsableDirectoryName(folderName) else {
-            return .refused(L10n.fmt("Invalid folder name: '%@'", rawName))
+        guard manualTarget != nil || Self.isUsableDirectoryName(ruleName) else {
+            return .refused(L10n.fmt("Invalid folder name: '%@'", ruleName))
         }
 
         guard let basePath = obsidianBasePath,
@@ -648,6 +649,21 @@ final class VaultManager {
         let occupied = Set(syncthingManager.folders.map {
             FolderPathReconciler.canonical($0.path).lowercased()
         })
+
+        // A vault an earlier VaultSync accepted goes back to its folder
+        // (#320).
+        let folderName = Self.placedShareFolderName(
+            ruleName: ruleName,
+            earlierName: Self.shareFolderNameBefore320(folderID: folderID, label: label),
+            rawRoot: basePath,
+            occupiedCanonLower: occupied,
+            canonicalize: FolderPathReconciler.canonical,
+            directoryExists: { path in
+                var isDirectory: ObjCBool = false
+                return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+                    && isDirectory.boolValue
+            }
+        )
 
         let decision = Self.resolveAcceptPath(
             manualTarget: manualTarget,
@@ -1082,6 +1098,96 @@ final class VaultManager {
     /// turn guidance into "unexpected error" (#270).
     nonisolated static func presentable(engineRefusal raw: String) -> String {
         SyncUserError.from(rawMessage: raw, fallbackTitle: L10n.tr("Could Not Accept Share")).userVisibleDescription
+    }
+
+    /// The name of the folder a share's label gives (decision 089 point 8,
+    /// #320): the label without what hides (`CleanLabel`, the rule of the
+    /// Hub, the desktop agent and the pairing client), with the separators
+    /// every folder name loses (`sanitizeDirectoryName`), cut to at most
+    /// 143 bytes between two characters (`CutFolderName`, where the
+    /// desktop's folder is cut). Where nothing is left, the vault's ID takes
+    /// the same steps. On this iPhone the name is also the vault's label
+    /// (`acceptPendingShare`). `clean` and `cut` are the bridge's, injected
+    /// for tests.
+    nonisolated static func shareFolderName(
+        folderID: String,
+        label: String,
+        clean: (String) -> String = SyncBridgeService.cleanLabel,
+        cut: (String) -> String = SyncBridgeService.cutFolderName
+    ) -> String {
+        func named(_ text: String) -> String {
+            cut(sanitizeDirectoryName(clean(text)))
+        }
+        let fromLabel = named(label)
+        return fromLabel.isEmpty ? named(folderID) : fromLabel
+    }
+
+    /// The name the rule before #320 gave a share's folder: the label as
+    /// the offering device sent it, or the ID for no label, with `/`, `:`
+    /// and NUL replaced and whitespace trimmed. Frozen as it was, for one
+    /// use: a vault an earlier VaultSync accepted lies under this name, and
+    /// `placedShareFolderName` leads it back there when it is accepted
+    /// again. Do not remove it: installs from before keep such folders for
+    /// as long as their vaults exist. Do not call `sanitizeDirectoryName`
+    /// from it either: that is the live rule for a typed name, and a change
+    /// there would move this name with it — the vault would then land in a
+    /// new, empty folder beside its own.
+    nonisolated static func shareFolderNameBefore320(folderID: String, label: String) -> String {
+        let invalid = CharacterSet(charactersIn: "/:\0")
+        return (label.isEmpty ? folderID : label)
+            .components(separatedBy: invalid)
+            .joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Which name a share's folder takes under the selected folder: the
+    /// rule's (`shareFolderName(folderID:label:)`), or the earlier rule's
+    /// where the vault still lies under it (#320).
+    ///
+    /// A vault removed on this iPhone and accepted again, the way the app's
+    /// own texts lead (#316), goes back to its folder, and the merge
+    /// question asks before anything is combined (#54, decision 007). A
+    /// vault accepted before #320 lies under the earlier rule's name; for a
+    /// label with something that hides, or one past 143 bytes, that is
+    /// another name than the rule's. Without this the vault would start in
+    /// a new, empty folder beside its own, under a name that looks the
+    /// same, and download everything again.
+    ///
+    /// The two are compared where the share would go (`resolveSharePath`):
+    /// the earlier name is taken where its folder lies on disk and the
+    /// rule's does not. A vault whose rule name another vault already syncs
+    /// under so goes back to its own folder, not to a numbered new one.
+    /// Where both lie on disk the rule's name is taken: nothing on disk
+    /// tells which one the vault synced in last, the rule's may be where
+    /// this version put it, and whatever lies there is held to the same
+    /// rules — a numbered name beside a folder another vault syncs in, the
+    /// merge question for a folder with files.
+    nonisolated static func placedShareFolderName(
+        ruleName: String,
+        earlierName: String,
+        rawRoot: String,
+        occupiedCanonLower: Set<String>,
+        canonicalize: (String) -> String,
+        directoryExists: (String) -> Bool
+    ) -> String {
+        guard earlierName != ruleName, isUsableDirectoryName(earlierName) else {
+            return ruleName
+        }
+        func target(_ name: String) -> String? {
+            resolveSharePath(
+                rawRoot: rawRoot,
+                folderName: name,
+                occupiedCanonLower: occupiedCanonLower,
+                canonicalize: canonicalize
+            )
+        }
+        guard let earlierTarget = target(earlierName), directoryExists(earlierTarget) else {
+            return ruleName
+        }
+        if let ruleTarget = target(ruleName), directoryExists(ruleTarget) {
+            return ruleName
+        }
+        return earlierName
     }
 
     /// Replace characters that are invalid in iOS directory names.

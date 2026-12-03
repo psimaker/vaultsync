@@ -271,7 +271,7 @@ struct ContentView: View {
         .sheet(item: $shareTargetPickerFolder) { folder in
             ShareTargetPickerView(
                 shareLabel: folder.label.isEmpty ? folder.id : folder.label,
-                defaultName: VaultManager.sanitizeDirectoryName(folder.label.isEmpty ? folder.id : folder.label),
+                defaultName: VaultManager.shareFolderName(folderID: folder.id, label: folder.label),
                 eligibleVaults: vaultManager.eligibleShareTargets(syncthingManager: syncthingManager),
                 onConfirm: { targetName in
                     shareAccept.acceptManually(folder: folder, intoTargetNamed: targetName)
