@@ -357,7 +357,9 @@ func (c *Controller) logf(format string, args ...any) {
 
 // notify shows text in a notification, on one line, cleaned and bounded
 // (notificationText): it leaves this app for the system's notification
-// service. Called on the loop only.
+// service. The text is cut here, before Notify escapes it on Linux
+// (notifyCommand), so a cut never falls inside an entity. Called on the loop
+// only.
 func (c *Controller) notify(ctx context.Context, text string) {
 	if c.Notify != nil {
 		c.Notify(ctx, notificationText(text))
