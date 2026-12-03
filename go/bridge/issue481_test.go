@@ -50,11 +50,11 @@ func TestIssue481_WaitForFolderMarkerWaitsForWhatTheFiltersNeed(t *testing.T) {
 	// again, not before, and the filters are written then.
 	const backAfter = 600 * time.Millisecond
 	movedBack := make(chan error, 1)
+	start := time.Now()
 	go func() {
 		time.Sleep(backAfter)
 		movedBack <- os.Rename(aside, folderPath)
 	}()
-	start := time.Now()
 	waitForFolderMarker(t, folderID)
 	waited := time.Since(start)
 	if err := <-movedBack; err != nil {

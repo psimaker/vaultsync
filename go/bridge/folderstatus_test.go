@@ -23,10 +23,10 @@ func waitForFolderMarker(t *testing.T, folderID string) {
 	})
 }
 
-// folderMarkerThere is the check SetFolderIgnores makes before it writes.
+// folderMarkerThere asks the bridge's own check before a filters write.
 func folderMarkerThere(folderID string) bool {
 	folder, running, exists := getFolderConfig(folderID)
-	return running && exists && folder.CheckPath() == nil
+	return running && exists && folderDirectoryRefusal(folder) == ""
 }
 
 func TestDiagnosticsUploadPathAvailableIsExactAndReadOnly(t *testing.T) {
