@@ -318,7 +318,7 @@ with a coordinator next to it.
 ```
  server / NAS  (/srv/vaultsync, bind mounts only)
  ┌──────────────────────────────────────────────────────────────┐
- │ syncthing (official image)   ./syncthing  ./vaults/<slug>    │
+ │ syncthing (official image)   ./syncthing  ./vaults/<dir>     │
  │ hub  (vaultsync-hub serve)   host network: udp/tcp 8390      │
  │       ├─ discovery   answers "VSHUB1?" broadcasts on the LAN │
  │       ├─ pairing     SPAKE2 (RFC 9382) with the short code   │
@@ -333,10 +333,14 @@ with a coordinator next to it.
 - **Coordinator, not a proxy.** After pairing, devices talk to the Hub's
   Syncthing directly; the coordinator only exchanged the two device IDs and
   configured the folder. Nothing routes through it.
-- **Guards mirror the app** (`hub/provision.go`): vaults only under one root
-  with slugged names, overlap check against every folder, no vault over
-  existing content without `vault adopt`, never repoint, never delete, never
-  PATCH a folder (decision 037).
+- **Guards mirror the app** (`hub/provision.go`): vaults only under one root,
+  each in a directory named in ASCII (the name's slug; beside a vault that
+  has it, the slug and six characters of the folder ID; without a slug, the
+  folder ID — decision 099), overlap check against every folder, no vault
+  over existing content without `vault adopt`, never repoint, never PATCH a
+  folder, and never delete — except the empty directory a failed vault
+  creation made itself, once Syncthing's folder list, read again, holds no
+  such folder (decisions 037, 099).
 - **Pairing** (`hub/pairing.go`, `hub/pake`): discovery → SPAKE2 → mutual
   confirmation → AES-GCM boxes; codes expire after 24 h and lock after five
   failures (decision 036).

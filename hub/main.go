@@ -790,7 +790,7 @@ func acceptShareLocally(ctx context.Context, local *SyncthingClient, prov *provi
 	return join.AcceptShare(ctx, join.Local{
 		Client:   local,
 		DirState: prov.dirState,
-		Mkdir:    prov.mkdir,
+		Mkdir:    func(path string) error { _, err := prov.mkdir(path); return err },
 		Reporter: join.TextReporter{W: os.Stdout},
 	}, hubID, myID, v, path)
 }

@@ -75,7 +75,13 @@ func newTestProvisionerRoots(t *testing.T, f *fakeSyncthing, client *SyncthingCl
 		nonEmpty, ok := dirs[path]
 		return ok, !nonEmpty, nil
 	}
-	p.mkdir = func(path string) error { dirs[path] = false; return nil }
+	p.mkdir = func(path string) (bool, error) {
+		if _, ok := dirs[path]; ok {
+			return false, nil
+		}
+		dirs[path] = false
+		return true, nil
+	}
 	// rmdir as the system does it: an empty directory goes, anything else
 	// stays and is refused.
 	p.rmdir = func(path string) error {

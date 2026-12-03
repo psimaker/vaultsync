@@ -166,6 +166,45 @@ func TestIssue438_AdoptTakesOnlyTheDirectoryNamedAfterTheVault(t *testing.T) {
 	}
 }
 
+// vault adopt with the name of a vault that exists says that it exists, in
+// any script, before it looks for a directory named after it.
+func TestIssue438_AdoptOfAnExistingVaultSaysItExists(t *testing.T) {
+	f, srv := newFakeSyncthing(t, fakeHubID)
+	p := newTestProvisioner(t, f, f.client(srv))
+	ctx := context.Background()
+	for _, name := range []string{"笔记", "Notes"} {
+		if _, err := p.createVault(ctx, name, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.createVault(ctx, name, true); !errors.Is(err, errVaultExists) {
+			t.Errorf("adopt of the existing vault %q: %v", name, err)
+		}
+	}
+	if len(f.folders) != 2 {
+		t.Fatalf("folders: %+v", f.folders)
+	}
+}
+
+// A letter that shows nothing does not count: a name of the Hangul fillers
+// alone — letters to Unicode, blank on screen — is refused as having no
+// letter, as it was before #438 for having no slug. A visible letter beside
+// them makes the name.
+func TestIssue438_ANameOfLettersThatShowNothingIsRefused(t *testing.T) {
+	for name, want := range map[string]error{
+		"\u3164":             errVaultNameInvalid,
+		"\u115F\u1160":       errVaultNameInvalid,
+		"\uFFA0 \u3164":      errVaultNameInvalid,
+		"\u3164\u3164\u3164": errVaultNameInvalid,
+		"\u3164Notes":        nil,
+		"\u3164 笔记":          nil,
+		"\u3164 7":           nil,
+	} {
+		if err := checkVaultName(name); !errors.Is(err, want) {
+			t.Errorf("checkVaultName(%+q) = %v, want %v", name, err, want)
+		}
+	}
+}
+
 // A slug directory that holds files but is no vault is still refused for a
 // new vault, with the way to adopt it: it is not taken by a vault's path,
 // and only its operator knows whose files they are.
@@ -255,24 +294,54 @@ func TestIssue438_PairTakesANameInAnyScript(t *testing.T) {
 
 // --- a vault Syncthing refuses, on a real file system -----------------------
 
-// issue438Refusing is a Hub's Syncthing that answers every request as the
-// fake does, except the one that adds a folder: that one goes to answer.
-func issue438Refusing(t *testing.T, answer func(w http.ResponseWriter, f folderConfig)) *SyncthingClient {
+// issue438Syncthing is a Hub's Syncthing that answers every request as the
+// fake does, except those hook answers itself (it returns true for them).
+func issue438Syncthing(t *testing.T, hook func(w http.ResponseWriter, r *http.Request, fake *fakeSyncthing) bool) *SyncthingClient {
 	t.Helper()
 	f, _ := newFakeSyncthing(t, fakeHubID)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/rest/config/folders" {
-			var fc folderConfig
-			if err := json.NewDecoder(r.Body).Decode(&fc); err != nil {
-				t.Errorf("decode the added folder: %v", err)
-			}
-			answer(w, fc)
+		if hook(w, r, f) {
 			return
 		}
 		f.serve(w, r)
 	}))
 	t.Cleanup(srv.Close)
 	return NewSyncthingClient(srv.URL, f.apiKey)
+}
+
+// issue438Refusing is a Hub's Syncthing that answers every request as the
+// fake does, except the one that adds a folder: that one goes to answer.
+func issue438Refusing(t *testing.T, answer func(w http.ResponseWriter, f folderConfig, fake *fakeSyncthing)) *SyncthingClient {
+	t.Helper()
+	return issue438Syncthing(t, func(w http.ResponseWriter, r *http.Request, fake *fakeSyncthing) bool {
+		if r.Method != http.MethodPost || r.URL.Path != "/rest/config/folders" {
+			return false
+		}
+		var fc folderConfig
+		if err := json.NewDecoder(r.Body).Decode(&fc); err != nil {
+			t.Errorf("decode the added folder: %v", err)
+		}
+		answer(w, fc, fake)
+		return true
+	})
+}
+
+// issue438Take adds the folder to the fake's configuration, as Syncthing
+// does before it saves its configuration and answers.
+func issue438Take(fake *fakeSyncthing, f folderConfig) {
+	fake.mu.Lock()
+	fake.folders = append(fake.folders, f)
+	fake.mu.Unlock()
+}
+
+// issue438Lose ends the connection without an answer.
+func issue438Lose(t *testing.T, w http.ResponseWriter) {
+	conn, _, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	conn.Close()
 }
 
 func issue438Entries(t *testing.T, dir string) []string {
@@ -288,17 +357,27 @@ func issue438Entries(t *testing.T, dir string) []string {
 	return names
 }
 
-// A directory the call made goes when Syncthing refuses the vault, so
-// refusals do not pile up directories named after IDs that were never used.
+// issue438OneVaultDirectoryStays fails the test unless the vaults root holds
+// exactly one directory named by a folder ID.
+func issue438OneVaultDirectoryStays(t *testing.T, root string) {
+	t.Helper()
+	if left := issue438Entries(t, root); len(left) != 1 || !strings.HasPrefix(left[0], folderIDPrefix) {
+		t.Fatalf("left in the vaults root: %v", left)
+	}
+}
+
+// A directory the call made goes when Syncthing refuses the vault and its
+// folder list, read again, holds no such folder: refusals do not pile up
+// directories named after IDs that were never used.
 func TestIssue438_ARefusedVaultLeavesNoDirectoryItMade(t *testing.T) {
 	root := t.TempDir()
 	var mu sync.Mutex
 	var asked []string
-	client := issue438Refusing(t, func(w http.ResponseWriter, f folderConfig) {
+	client := issue438Refusing(t, func(w http.ResponseWriter, f folderConfig, _ *fakeSyncthing) {
 		mu.Lock()
 		asked = append(asked, f.Path)
 		mu.Unlock()
-		http.Error(w, "config locked", http.StatusInternalServerError)
+		http.Error(w, "folder refused", http.StatusBadRequest)
 	})
 	p := newProvisioner(client, root, root)
 	for _, name := range []string{"笔记", "笔记", "Notes"} {
@@ -316,15 +395,58 @@ func TestIssue438_ARefusedVaultLeavesNoDirectoryItMade(t *testing.T) {
 	}
 }
 
+// An error status does not prove that nothing was added: Syncthing takes
+// the folder, fails to save its configuration and answers 500. The folder
+// is in its list then, and the directory stays.
+func TestIssue438_ADirectoryStaysWhenSyncthingTookTheFolderDespiteAnError(t *testing.T) {
+	root := t.TempDir()
+	client := issue438Refusing(t, func(w http.ResponseWriter, f folderConfig, fake *fakeSyncthing) {
+		issue438Take(fake, f)
+		http.Error(w, "saving the configuration failed", http.StatusInternalServerError)
+	})
+	p := newProvisioner(client, root, root)
+	if _, err := p.createVault(context.Background(), "笔记", false); err == nil {
+		t.Fatal("the failure was not reported")
+	}
+	issue438OneVaultDirectoryStays(t, root)
+}
+
+// When Syncthing's folder list cannot be read after the failure, nothing
+// shows that the folder is not there: the directory stays.
+func TestIssue438_ADirectoryStaysWhenTheFolderListCannotBeReadAfterTheFailure(t *testing.T) {
+	root := t.TempDir()
+	var mu sync.Mutex
+	failed := false
+	client := issue438Syncthing(t, func(w http.ResponseWriter, r *http.Request, _ *fakeSyncthing) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/rest/config/folders":
+			failed = true
+			http.Error(w, "folder refused", http.StatusBadRequest)
+			return true
+		case failed && r.Method == http.MethodGet && r.URL.Path == "/rest/config/folders":
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return true
+		}
+		return false
+	})
+	p := newProvisioner(client, root, root)
+	if _, err := p.createVault(context.Background(), "笔记", false); err == nil {
+		t.Fatal("a refused vault was taken")
+	}
+	issue438OneVaultDirectoryStays(t, root)
+}
+
 // What the call removes is an empty directory it made itself, and nothing
 // else: a file put into it before the refusal keeps it.
 func TestIssue438_ADirectoryThatHoldsAFileWhenTheVaultIsRefusedStays(t *testing.T) {
 	root := t.TempDir()
-	client := issue438Refusing(t, func(w http.ResponseWriter, f folderConfig) {
+	client := issue438Refusing(t, func(w http.ResponseWriter, f folderConfig, _ *fakeSyncthing) {
 		if err := os.WriteFile(filepath.Join(f.Path, "arrived.md"), []byte("# kept\n"), 0o644); err != nil {
 			t.Error(err)
 		}
-		http.Error(w, "config locked", http.StatusInternalServerError)
+		http.Error(w, "folder refused", http.StatusBadRequest)
 	})
 	p := newProvisioner(client, root, root)
 	if _, err := p.createVault(context.Background(), "笔记", false); err == nil {
@@ -347,8 +469,8 @@ func TestIssue438_ADirectoryThatWasThereBeforeStaysWhenTheVaultIsRefused(t *test
 	if err := os.Mkdir(filepath.Join(root, "notes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	client := issue438Refusing(t, func(w http.ResponseWriter, _ folderConfig) {
-		http.Error(w, "config locked", http.StatusInternalServerError)
+	client := issue438Refusing(t, func(w http.ResponseWriter, _ folderConfig, _ *fakeSyncthing) {
+		http.Error(w, "folder refused", http.StatusBadRequest)
 	})
 	p := newProvisioner(client, root, root)
 	if _, err := p.createVault(context.Background(), "Notes", false); err == nil {
@@ -359,25 +481,59 @@ func TestIssue438_ADirectoryThatWasThereBeforeStaysWhenTheVaultIsRefused(t *test
 	}
 }
 
-// When Syncthing's answer is lost, the folder may have been added and
-// expect its directory: the directory stays.
-func TestIssue438_ADirectoryStaysWhenSyncthingsAnswerIsLost(t *testing.T) {
+// A directory that another call made between this call's look and its own
+// mkdir — two creations at the same moment (#534) — was not made by this
+// call, and it stays when this call's vault is refused: the other call's
+// vault may be about to live in it.
+func TestIssue438_ADirectoryAnotherCallMadeInBetweenStays(t *testing.T) {
 	root := t.TempDir()
-	client := issue438Refusing(t, func(w http.ResponseWriter, _ folderConfig) {
-		conn, _, err := w.(http.Hijacker).Hijack()
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		conn.Close()
+	client := issue438Refusing(t, func(w http.ResponseWriter, _ folderConfig, _ *fakeSyncthing) {
+		http.Error(w, "folder refused", http.StatusBadRequest)
 	})
 	p := newProvisioner(client, root, root)
-	_, err := p.createVault(context.Background(), "笔记", false)
-	var apiErr *apiError
-	if err == nil || errors.As(err, &apiErr) {
-		t.Fatalf("createVault with the answer lost: %v", err)
+	dir := filepath.Join(root, "notes")
+	p.dirState = func(path string) (bool, bool, error) {
+		exists, empty, err := dirStateFS(path)
+		if path == dir && !exists {
+			// The other call makes it right after this one looked.
+			if merr := os.Mkdir(dir, 0o755); merr != nil {
+				t.Error(merr)
+			}
+		}
+		return exists, empty, err
 	}
-	if left := issue438Entries(t, root); len(left) != 1 || !strings.HasPrefix(left[0], folderIDPrefix) {
-		t.Fatalf("left in the vaults root: %v", left)
+	if _, err := p.createVault(context.Background(), "Notes", false); err == nil {
+		t.Fatal("a refused vault was taken")
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		t.Fatalf("the directory the other call made: %v", err)
+	}
+}
+
+// A lost answer proves nothing either way: the directory stays when the
+// folder was added before the connection ended, and goes when Syncthing's
+// folder list, read again, holds no such folder.
+func TestIssue438_ALostAnswerKeepsTheDirectoryOnlyForAFolderThatWasAdded(t *testing.T) {
+	for _, added := range []bool{true, false} {
+		root := t.TempDir()
+		client := issue438Refusing(t, func(w http.ResponseWriter, f folderConfig, fake *fakeSyncthing) {
+			if added {
+				issue438Take(fake, f)
+			}
+			issue438Lose(t, w)
+		})
+		p := newProvisioner(client, root, root)
+		_, err := p.createVault(context.Background(), "笔记", false)
+		var apiErr *apiError
+		if err == nil || errors.As(err, &apiErr) {
+			t.Fatalf("added=%v: createVault with the answer lost: %v", added, err)
+		}
+		left := issue438Entries(t, root)
+		if added && (len(left) != 1 || !strings.HasPrefix(left[0], folderIDPrefix)) {
+			t.Errorf("the folder was added: left in the vaults root: %v", left)
+		}
+		if !added && len(left) != 0 {
+			t.Errorf("no folder was added: left in the vaults root: %v", left)
+		}
 	}
 }

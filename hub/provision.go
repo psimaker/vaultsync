@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,7 +68,9 @@ type provisioner struct {
 	// dirState reports whether a directory exists and whether it is empty; a
 	// package var so tests run without a filesystem.
 	dirState func(path string) (exists, empty bool, err error)
-	mkdir    func(path string) error
+	// mkdir makes a vault's directory and says whether this call made it
+	// (mkdirVault); a package var so tests run without a filesystem.
+	mkdir func(path string) (made bool, err error)
 	// rmdir removes an empty directory and nothing else (syscall.Rmdir); a
 	// package var so tests run without a filesystem.
 	rmdir func(path string) error
@@ -82,7 +85,7 @@ func newProvisioner(client *SyncthingClient, vaultsRoot, localRoot string) *prov
 		vaultsRoot: filepath.Clean(vaultsRoot),
 		localRoot:  filepath.Clean(localRoot),
 		dirState:   dirStateFS,
-		mkdir:      func(p string) error { return os.MkdirAll(p, 0o755) },
+		mkdir:      mkdirVault,
 		rmdir:      syscall.Rmdir,
 		isLink:     isLinkFS,
 	}
@@ -96,6 +99,26 @@ func isLinkFS(path string) (bool, error) {
 	return fi.Mode()&os.ModeSymlink != 0, nil
 }
 
+// mkdirVault makes a vault's directory: its parents as needed, then the
+// directory itself with os.Mkdir, so that made says whether this call made
+// it. A directory that is there already, made by someone else since the
+// call looked, is no error and not made by this call; anything else at
+// that place is an error.
+func mkdirVault(path string) (made bool, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return false, err
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			if fi, serr := os.Stat(path); serr == nil && fi.IsDir() {
+				return false, nil
+			}
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // dirStateFS is the shared emptiness rule (join.DirState): Syncthing's own
 // marker and version store do not count as content.
 func dirStateFS(path string) (bool, bool, error) { return join.DirState(path) }
@@ -106,7 +129,9 @@ type vaultInfo = pairing.VaultInfo
 // checkVaultName is the Hub's rule for a new vault's name, which
 // `vaultsync-hub pair` checks too before it sends one: not empty, at most
 // maxVaultNameLength characters, and at least one letter or digit, in any
-// script (#438). Which directory the vault gets is vaultDir's.
+// script (#438). A letter that shows nothing does not count: the four Hangul
+// fillers (invisibleLetter), a short list, not a rule for every invisible
+// character. Which directory the vault gets is vaultDir's.
 func checkVaultName(name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -116,11 +141,22 @@ func checkVaultName(name string) error {
 		return errVaultNameTooLong
 	}
 	for _, r := range name {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		if (unicode.IsLetter(r) && !invisibleLetter(r)) || unicode.IsDigit(r) {
 			return nil
 		}
 	}
 	return errVaultNameInvalid
+}
+
+// invisibleLetter reports the Hangul fillers, which Unicode counts as
+// letters (Lo) but which draw nothing: a name of them alone was refused
+// before #438 for having no slug, and a label of them would show blank.
+func invisibleLetter(r rune) bool {
+	switch r {
+	case 0x115F, 0x1160, 0x3164, 0xFFA0:
+		return true
+	}
+	return false
 }
 
 // slugify maps a human vault name onto a safe directory name: ASCII letters
@@ -329,15 +365,15 @@ func (p *provisioner) createVault(ctx context.Context, name string, adopt bool) 
 		return folderConfig{}, err
 	}
 	slug := slugify(name)
-	if adopt && slug == "" {
-		return folderConfig{}, errAdoptNoDirectory
-	}
 	folders, err := p.client.Folders(ctx)
 	if err != nil {
 		return folderConfig{}, err
 	}
 	if findVaultByLabel(folders, name) != nil {
 		return folderConfig{}, errVaultExists
+	}
+	if adopt && slug == "" {
+		return folderConfig{}, errAdoptNoDirectory
 	}
 	myID, err := p.client.MyID(ctx)
 	if err != nil {
@@ -376,8 +412,9 @@ func (p *provisioner) createVault(ctx context.Context, name string, adopt bool) 
 	if exists && !empty && !adopt {
 		return folderConfig{}, errPathNotEmpty
 	}
+	made := false
 	if !exists {
-		if err := p.mkdir(localPath); err != nil {
+		if made, err = p.mkdir(localPath); err != nil {
 			return folderConfig{}, fmt.Errorf("create vault directory: %w", err)
 		}
 	}
@@ -397,17 +434,30 @@ func (p *provisioner) createVault(ctx context.Context, name string, adopt bool) 
 	}
 	if err := p.client.AddFolder(ctx, f); err != nil {
 		// A directory named after the folder ID is new on every attempt, so
-		// one left behind by each refusal would pile up. Only one this call
-		// made itself goes, and only while it is empty (rmdir refuses
-		// anything else), and only when Syncthing answered with a refusal:
-		// after a lost answer the folder may exist and expect its directory.
-		var apiErr *apiError
-		if !exists && errors.As(err, &apiErr) {
-			_ = p.rmdir(localPath)
+		// one left behind by each failure would pile up. It goes only when
+		// this call made it, Syncthing's folder list read again holds no
+		// folder with the new ID, and it is empty (rmdir refuses anything
+		// else). The failure alone proves nothing: Syncthing answers 500
+		// when saving its configuration fails after it took the folder, and
+		// a lost answer says nothing at all. A failed read keeps it.
+		if made {
+			if after, rerr := p.client.Folders(ctx); rerr == nil && !hasFolderID(after, id) {
+				_ = p.rmdir(localPath)
+			}
 		}
 		return folderConfig{}, err
 	}
 	return f, nil
+}
+
+// hasFolderID reports whether folders holds a folder with this ID.
+func hasFolderID(folders []folderConfig, id string) bool {
+	for _, f := range folders {
+		if f.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func hubVersioning() versioningConfig {
