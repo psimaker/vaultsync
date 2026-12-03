@@ -21,7 +21,7 @@ User documentation: [`docs/hub.md`](../docs/hub.md). Design records:
 | `pairing/` | device side of pairing protocol v1 and the shared wire types, boxes, code words, discovery, QR link (decision 045) — also linked by the iOS bridge |
 | `pairing.go` | the Hub's server side of the protocol: sessions, rate limits, failure counting |
 | `discovery.go` | LAN discovery responder (`VSHUB1?` → `VSHUB1 <port> <name>`) |
-| `provision.go` | guarded Syncthing changes: slugged vault paths under one root, overlap check, pairing refuses non-empty directories (only the operator's `vault adopt` may take one over), never PATCH a folder |
+| `provision.go` | guarded Syncthing changes: vault directories under one root named in ASCII only (the slug, the slug with six characters of the folder ID beside a vault that has it, or the folder ID — decision 099), overlap check, pairing refuses non-empty directories (only the operator's `vault adopt` may take one over), never PATCH a folder |
 | `syncthing/` | minimal Syncthing REST client, shared with the device side (`pair`, the desktop agent) |
 | `join/` | device side after pairing: one Hub per code (#204), the Hub as a device, the merge guard that accepts a share (`AcceptShare`) — used by `pair` and the desktop agent |
 | `syncthing.go` | how the Hub finds its own Syncthing (`config.xml` API-key discovery) |

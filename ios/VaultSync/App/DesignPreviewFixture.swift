@@ -8,9 +8,16 @@ import Foundation
 /// a paired peer. `-design-preview-screen <name>` picks the screen.
 ///
 /// Like every UI-audit fixture it runs with engine management disabled (see
-/// `UIAuditFixture`): nothing here starts the engine, touches a bookmark, or
-/// writes to disk, and paths never settle, so the automatic share-accept pass
-/// stays parked (decision 008). Compiled out of release builds.
+/// `UIAuditFixture`): nothing here starts the engine or touches a bookmark.
+/// Paths never settle, so the automatic share-accept pass stays parked
+/// (decision 008) — except on the screens of a vault's card (`earlier-copy`,
+/// `overlapping-vault`, `vault-gone-others-sync`), which settle them as the
+/// reconcile at launch would, because a card offers another folder only on
+/// settled paths (#310). Those screens seed no pending share, so the pass
+/// has nothing to accept. The settled reconcile reads the Obsidian
+/// visibility findings again, which may record what it found in the
+/// standard defaults; with the fixture's two vaults directly in the
+/// selected folder it finds nothing. Compiled out of release builds.
 enum DesignPreviewFixture {
     enum Screen: String {
         /// Everything synced — the calm home screen.
@@ -33,6 +40,10 @@ enum DesignPreviewFixture {
         /// Path Missing" card, with the engine's path of the folder in the
         /// status as on a device, and the Location row under it.
         case vaultFolderMissing = "vault-folder-missing"
+        /// A vault whose folder is gone while another vault still syncs in
+        /// the selected folder (#310): its card says why it offers no other
+        /// folder, and names the ways on.
+        case vaultGoneOthersSync = "vault-gone-others-sync"
         /// One vault mid-transfer.
         case syncing
         case devices
@@ -152,7 +163,7 @@ enum DesignPreviewFixture {
         switch screen {
         case .syncing:
             workStatus = status(state: "syncing", pct: 63, files: 307, bytes: 9_437_184, need: 3)
-        case .earlierCopy, .overlappingVault:
+        case .earlierCopy, .overlappingVault, .vaultGoneOthersSync:
             workStatus = status(state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0, errorReason: "folder_path_missing")
         case .vaultFolderMissing:
             workStatus = status(
@@ -168,6 +179,32 @@ enum DesignPreviewFixture {
             notesID: status(state: "idle", pct: 100, files: 1284, bytes: 44_040_192, need: 0),
             workID: workStatus,
         ])
+        let cardScreens: Set<Screen> = [.earlierCopy, .overlappingVault, .vaultGoneOthersSync]
+        if cardScreens.contains(screen) {
+            // A card offers another folder only on settled paths, by what
+            // syncs in the selected folder (#310): the reconcile the app
+            // runs at launch, with nothing found — what it found is set
+            // below.
+            syncthingManager._testSetLastReconcileObsidianRoot(root)
+            // The rule looks at the disk for each vault's directory; the
+            // fixture's paths are not on it. Notes is there, Work is gone.
+            syncthingManager.directoryLook = { path in
+                path.hasSuffix("/Notes") ? .there : .notThere
+            }
+            syncthingManager._testFinishReconcile(
+                syncthingManager._testBeginReconcile(),
+                finding: FolderPathReconciler.Outcome()
+            )
+        }
+        if screen == .outsideObsidian {
+            // The notice judges by the vaults set up in the selected folder
+            // (#310); on paths that never settle that cannot be told, so the
+            // preview gives the answer a device would: Notes and Work.
+            syncthingManager._previewSelectedFolderVaults = .known([notesID, workID].sorted())
+        }
+        if screen == .vaultGoneOthersSync {
+            FolderPathReconciler._previewSetRel([workID: "Work", notesID: "Notes"])
+        }
         if screen == .earlierCopy {
             // Only a vault with a known place under the selected folder is
             // ever looked for there, so the card comes with its mapping.
