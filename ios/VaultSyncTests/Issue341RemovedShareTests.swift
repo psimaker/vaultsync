@@ -114,6 +114,45 @@ extension EngineBridgeSuites {
             #expect(rig.manager.pendingFolders.isEmpty)
         }
 
+        @Test("Only a list the manager read itself sets aside a poll's older read of the offers")
+        func onlyAListSetsAnOlderPollAside() {
+            Self.startEngine()
+            defer { TestSupport.resetSyncthingState() }
+            let rig = Rig()
+            defer { rig.tearDown() }
+            let offer = SyncthingManager.PendingFolderInfo(
+                id: rig.folderID,
+                label: "Vault",
+                offeredBy: [SyncthingManager.PendingDeviceInfo(deviceID: "PEER", name: "Hub", time: "2026-11-27T12:00:00Z")]
+            )
+
+            // A poll begins. Meanwhile the manager reads the offers itself,
+            // and the engine cannot read them: nothing newer was read, so
+            // the poll's list is applied.
+            let pollBegan = rig.manager._testPendingFolderRefreshes()
+            rig.pendingJSON = "error: the offers could not be read"
+            let generation = SyncBridgeService.eventStreamGeneration()
+            #expect(generation != 0)
+            #expect(SyncthingManager.pendingFolderRead(generationBefore: generation, json: rig.pendingJSON, generationAfter: generation) == .unreadable)
+            rig.manager._testRefreshPendingFolders()
+            #expect(rig.manager._testPendingFolderRefreshes() == pollBegan)
+            rig.manager._testApplyPolledPendingRead(.list([offer]), refreshesBeforeRead: pollBegan)
+            #expect(rig.manager.pendingFolders.map(\.id) == [rig.folderID])
+
+            // A list read by the manager itself sets an older poll aside.
+            rig.pendingJSON = "[]"
+            rig.manager._testRefreshPendingFolders()
+            #expect(rig.manager._testPendingFolderRefreshes() == pollBegan + 1)
+            rig.manager._testApplyPolledPendingRead(.list([offer]), refreshesBeforeRead: pollBegan)
+            #expect(rig.manager.pendingFolders.isEmpty)
+
+            // No one engine answered the manager's read: the count stays.
+            _ = SyncBridgeService.stopSyncthing()
+            rig.pendingJSON = rig.offerJSON
+            rig.manager._testRefreshPendingFolders()
+            #expect(rig.manager._testPendingFolderRefreshes() == pollBegan + 1)
+        }
+
         @Test("A later start finds the offer waiting for a tap too")
         func laterStartLeavesItAlone() {
             Self.startEngine()
@@ -131,6 +170,15 @@ extension EngineBridgeSuites {
             #expect(later.userRemovedFolderIDs.contains(rig.folderID))
             #expect(later.autoAcceptEligiblePendingFolders.isEmpty)
             #expect(rig.automaticallyAccepted(by: later).isEmpty)
+            // The note that a pending share was seen is kept where the
+            // record is, in the test's own defaults, and read from there.
+            #expect(later.hasSeenPendingFolderOffer)
+            let freshSuite = "issue341-fresh-\(UUID().uuidString)"
+            let fresh = UserDefaults(suiteName: freshSuite)!
+            defer { fresh.removePersistentDomain(forName: freshSuite) }
+            let another = SyncthingManager()
+            another._testUseRemoval(bridge: { _ in nil }, defaults: fresh)
+            #expect(!another.hasSeenPendingFolderOffer)
         }
     }
 }

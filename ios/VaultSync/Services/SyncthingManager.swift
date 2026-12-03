@@ -207,11 +207,12 @@ final class SyncthingManager {
     /// applied after it (#464). The manager's own count, so the poll's apply
     /// on the main actor compares without asking the bridge.
     private var engineAttachment = 0
-    /// Raised by every `refreshPendingFolders`: a poll's read of the offered
-    /// shares that began before one is older than what the refresh read, and
-    /// is not applied after it (#341) — a removal's refresh lists the share
-    /// that is back at once, and a poll that read the list before the
-    /// removal would take it away again until its next read.
+    /// Raised by every `refreshPendingFolders` that read the list: a poll's
+    /// read of the offered shares that began before one is older than what
+    /// the refresh read, and is not applied after it (#341) — a removal's
+    /// refresh lists the share that is back at once, and a poll that read
+    /// the list before the removal would take it away again until its next
+    /// read. A refresh that read no list leaves the poll's read standing.
     private var pendingFolderRefreshes = 0
     private var rescanTask: Task<Void, Never>?
     /// True once this externally initiated engine generation has used its one
@@ -2145,14 +2146,17 @@ final class SyncthingManager {
     }
 
     private func refreshPendingFolders() {
-        pendingFolderRefreshes += 1
         let generationBefore = SyncBridgeService.eventStreamGeneration()
         let json = bridgePendingFoldersJSON()
         let generationAfter = SyncBridgeService.eventStreamGeneration()
-        applyPendingFolderRead(
-            Self.pendingFolderRead(generationBefore: generationBefore, json: json, generationAfter: generationAfter),
-            attachment: engineAttachment
-        )
+        let read = Self.pendingFolderRead(generationBefore: generationBefore, json: json, generationAfter: generationAfter)
+        // Only a list is newer than what a poll under way read: a read no
+        // one engine answered, or one it could not read, changes nothing
+        // the poll's read could undo (#341).
+        if case .list = read {
+            pendingFolderRefreshes += 1
+        }
+        applyPendingFolderRead(read, attachment: engineAttachment)
     }
 
     /// What one read of the offered shares found (#464, decision 039).
@@ -3598,12 +3602,14 @@ final class SyncthingManager {
 
     /// Answers every removal with `bridge` instead of the engine and keeps
     /// the record of removed folders in `defaults`, read from there at once
-    /// the way a manager reads it at launch (#343). A test then needs
-    /// neither the engine nor the standard defaults, which other suites
-    /// write at the same time.
+    /// the way a manager reads it at launch (#343), and with it the note
+    /// that a pending share was seen, which a removal's refresh writes
+    /// there (#341). A test then needs neither the engine nor the standard
+    /// defaults, which other suites write at the same time.
     func _testUseRemoval(bridge: @escaping (String) -> String?, defaults: UserDefaults) {
         _testRemoval = (bridge, defaults)
         userRemovedFolderIDs = Self.loadUserRemovedFolderIDs(from: defaults)
+        hasSeenPendingFolderOffer = defaults.bool(forKey: Self.hasSeenPendingOfferDefaultsKey)
     }
 
     /// What `_testUsePendingRead` put in the place of the bridge's list of
@@ -3636,6 +3642,11 @@ final class SyncthingManager {
 
     func _testPendingFolderRefreshes() -> Int {
         pendingFolderRefreshes
+    }
+
+    /// Reads the offered shares again, as a removal or an accept does.
+    func _testRefreshPendingFolders() {
+        refreshPendingFolders()
     }
 
     func _testEngineAttachment() -> Int {
