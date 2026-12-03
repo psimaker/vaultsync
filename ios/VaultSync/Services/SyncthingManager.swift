@@ -1463,6 +1463,11 @@ final class SyncthingManager {
         // a new share.
         userRemovedFolderIDs.insert(id)
         persistUserRemovedFolderIDs()
+        // A waiting accept of the share is settled by nothing after this: a
+        // poll that read the folder list before the removal would find it
+        // landed and lift the record just written, and the automatic pass
+        // would take the share the person removed (#341).
+        acceptsAwaitingConfirmation.removeValue(forKey: id)
         // If a copy was found in the folder's place, a folder name
         // remembered for its share stops standing for consent: the
         // directory of that name is the copy, and accepting the share into
@@ -3547,6 +3552,10 @@ final class SyncthingManager {
     func ignorePendingFolder(id: String) {
         ignoredPendingFolderIDs.insert(id)
         persistIgnoredPendingFolderIDs()
+        // Nor is setting a share aside undone by its waiting accept landing
+        // later (#341). Its row offers no "Ignore for Now" while it waits;
+        // this holds for any other caller.
+        acceptsAwaitingConfirmation.removeValue(forKey: id)
     }
 
     func unignorePendingFolder(id: String) {

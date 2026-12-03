@@ -352,18 +352,21 @@ struct Issue341AcceptNotConfirmedTests {
         #expect(refusing.noteAlert == nil)
     }
 
-    @Test("The Hub's hand-off shows a queued accept as being added, not as a decision")
+    @Test("The Hub's hand-off shows a queued accept as being added, not as a decision, also once the offer has left the list")
     func hubHandoffShowsAccepting() {
-        let status = HubShareHandoff.status(
-            folderID: "vs-a",
-            configuredFolderIDs: [],
-            pendingFolderIDs: ["vs-a"],
-            autoAcceptEligibleIDs: [],
-            recordedFailureIDs: ["vs-a"],
-            awaitingConfirmationIDs: ["vs-a"],
-            obsidianConnected: true
-        )
-        #expect(status == .accepting)
+        func status(pending: Set<String>) -> HubShareHandoff {
+            HubShareHandoff.status(
+                folderID: "vs-a",
+                configuredFolderIDs: [],
+                pendingFolderIDs: pending,
+                autoAcceptEligibleIDs: [],
+                recordedFailureIDs: ["vs-a"],
+                awaitingConfirmationIDs: ["vs-a"],
+                obsidianConnected: true
+            )
+        }
+        #expect(status(pending: ["vs-a"]) == .accepting)
+        #expect(status(pending: []) == .accepting, "the offer is gone, the accept is still queued")
     }
 
     @Test("While the offers cannot be read, a tap on a share whose accept is queued sends nothing and gets the note every tap gets then (#464)")
@@ -471,6 +474,71 @@ extension EngineBridgeSuites {
             #expect(refused.manager.acceptsAwaitingConfirmation.isEmpty)
             #expect(refused.recordedRemoved)
             #expect(refused.scans == 0)
+        }
+
+        @Test("A removal or an Ignore for Now while the poll reads is not undone: the poll does not settle the waiting accept on the list it read before")
+        func whatThePersonDidWhileThePollReadsStays() async throws {
+            TestSupport.resetSyncthingState()
+            try #require(SyncBridgeService.startSyncthing(configDir: TestSupport.syncthingConfigPath()) == nil)
+            // The poll's folder read stops until the person has acted, and
+            // then answers the list read before: the accept landed.
+            let reached = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            let listedBefore = OSAllocatedUnfairLock(initialState: "[]")
+            SyncthingManager._testPollReads.withLock {
+                $0 = SyncthingManager.PollReads(
+                    acceptInFlight: { _ in false },
+                    foldersJSON: {
+                        reached.signal()
+                        release.wait()
+                        return listedBefore.withLock { $0 }
+                    }
+                )
+            }
+            defer {
+                SyncthingManager._testPollReads.withLock { $0 = nil }
+                TestSupport.resetSyncthingState()
+            }
+
+            for removes in [true, false] {
+                let rig = try Rig()
+                defer { rig.tearDown() }
+                #expect(rig.vaultManager.acceptPendingShare(folder: rig.share, syncthingManager: rig.manager, mergeConfirmed: false) == .notConfirmed(note: SyncthingManager.acceptNotConfirmedNote))
+                rig.configured = [(rig.folderID, rig.target)]
+                let listed = rig.foldersJSON
+                listedBefore.withLock { $0 = listed }
+
+                let poll = Task { await rig.manager._testPollOnce() }
+                await withCheckedContinuation { (read: CheckedContinuation<Void, Never>) in
+                    DispatchQueue.global().async {
+                        reached.wait()
+                        read.resume()
+                    }
+                }
+                if removes {
+                    // The engine removes the vault; the removal's own read
+                    // finds it gone.
+                    rig.configured = []
+                    #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
+                } else {
+                    rig.manager.ignorePendingFolder(id: rig.folderID)
+                }
+                release.signal()
+                await poll.value
+
+                // Nothing that follows a confirmed accept ran: it lifts the
+                // removal's record and the mark of a share set aside. (The
+                // engine here offers nothing, so the poll's list of offers
+                // drops the mark either way; the steps that did not run are
+                // the check for it.)
+                let what: Comment = removes ? "removed while the poll read" : "set aside while the poll read"
+                #expect(rig.manager.acceptsAwaitingConfirmation[rig.folderID] == nil, what)
+                #expect(rig.scans == 0, what)
+                #expect(FolderPathReconciler.loadRel()[rig.folderID] == nil, what)
+                if removes {
+                    #expect(rig.recordedRemoved, what)
+                }
+            }
         }
     }
 }
