@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -788,5 +789,85 @@ func TestIssue290_AStartLockThatCannotBeTakenIsSaidWithItsWayOut(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// Ctrl-C in the very instant the lock comes free: the take that follows
+// succeeds, and the command still acts on nothing — it lets the lock go
+// again and ends as interrupted (decision 098).
+func TestIssue290_CtrlCAsTheStartLockComesFreeActsOnNothing(t *testing.T) {
+	for name, c := range map[string]struct {
+		// takes is the take of start.lock at which the holder lets go:
+		// uninstall looks at the lock once before its question.
+		takes int
+		cmd   func(a *app, ctx context.Context) error
+		says  string
+	}{
+		"start":     {2, (*app).startServiceUntil, "Nothing was changed."},
+		"stop":      {2, (*app).stopServiceUntil, "Nothing was changed."},
+		"uninstall": {3, func(a *app, ctx context.Context) error { return a.uninstall(ctx, []string{"--yes"}) }, "The background service was not removed."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, run := linuxServiceOfThisBuild(t)
+			run.unitActive, run.unitEnabled = true, true
+			path := startLockPath(a.lay)
+			unlock, err := lockFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancelCause(context.Background())
+			defer cancel(nil)
+			saved := takeLockFile
+			t.Cleanup(func() { takeLockFile = saved })
+			takes := 0
+			takeLockFile = func(p string) (*lock.Handle, error) {
+				if p == path {
+					if takes++; takes == c.takes {
+						unlock()
+						cancel(stoppedBy{os.Interrupt})
+					}
+				}
+				return saved(p)
+			}
+			err = c.cmd(a, ctx)
+			if takes < c.takes {
+				t.Fatalf("start.lock was taken %d times, so this test tests nothing", takes)
+			}
+			if !errors.Is(err, errInterrupted) {
+				t.Fatalf("Ctrl-C as the lock came free: %v\n%s", err, startText(a))
+			}
+			if !strings.Contains(startText(a), c.says) {
+				t.Fatalf("said:\n%s", startText(a))
+			}
+			if acts := serviceActions(run.callsSoFar()); len(acts) != 0 {
+				t.Fatalf("the service was touched: %v", acts)
+			}
+			if !run.unitActive || !run.unitEnabled {
+				t.Fatalf("the unit changed: active=%v enabled=%v", run.unitActive, run.unitEnabled)
+			}
+			if _, err := os.Stat(mustUnitPath(t, a.svc)); err != nil {
+				t.Fatalf("the service's file: %v", err)
+			}
+			if held, err := lock.Probe(path); err != nil || held {
+				t.Fatalf("start.lock after the command: held=%v %v", held, err)
+			}
+		})
+	}
+}
+
+// A hook of the fake service manager that ends its goroutine — t.Fatal in
+// it does — leaves the fake usable: the test fails, not the whole binary
+// with "unlock of unlocked mutex" (#290, point 3).
+func TestIssue290_AHookThatEndsItsGoroutineLeavesTheFakeUsable(t *testing.T) {
+	f := &fakeRunner{}
+	f.onCall = func(string) { runtime.Goexit() }
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = f.run("launchctl", "bootout", "gui/1/"+launchdLabel)
+	}()
+	<-done
+	if got := f.callsSoFar(); len(got) != 1 {
+		t.Fatalf("calls: %v", got)
 	}
 }

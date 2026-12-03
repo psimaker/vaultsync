@@ -167,7 +167,7 @@ func (a *app) unusableStartLock(e startLockUnusable, again, noLocks string) erro
 	case errors.Is(e.err, syscall.ELOOP), errors.Is(e.err, syscall.EISDIR):
 		return refuse("%s: a link or a directory stands in its place. Remove it — VaultSync makes the file again — then run %s again.", start, again)
 	case errors.Is(e.err, syscall.EACCES), errors.Is(e.err, syscall.EPERM):
-		return refuse("%s: it is a file VaultSync may not open, such as one a vaultsync run as another user made (with sudo, for instance). Remove it — VaultSync makes the file again — then run %s again.", start, again)
+		return refuse("%s: it is a file VaultSync may not open, such as one a vaultsync run with sudo made. Remove it — VaultSync makes the file again — then run %s again.", start, again)
 	case errors.Is(e.err, syscall.ENOLCK), errors.Is(e.err, syscall.ENOTSUP), errors.Is(e.err, syscall.EOPNOTSUPP):
 		return refuse("%s: the file system it is on does not support file locks, which VaultSync needs. %s", start, noLocks)
 	}

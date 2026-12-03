@@ -18,7 +18,7 @@
 4. **A stop or a removal during a start's answer wait stands.** Where that wait ends without an answer and the service is as `vaultsync stop` leaves it (the job disabled on a Mac, the unit disabled under systemd), start says that the service was stopped while it waited, refuses, and its guard loads nothing. Where the service's file is gone, start says that the service was removed while it waited and to run setup to set it up again, and loads nothing; it used to load the file the removal had taken away and print launchd's error.
 5. **The file.** `start.lock` is taken as the module's other locks are (decision 051: `O_NOFOLLOW`, never through a link) and never makes VaultSync's folder: without the folder nothing is set up here, nobody holds the lock, and the command goes on and says what it finds. The service's own run never takes it. A `start.lock` that cannot be taken at all is said before anything is changed, by `uninstall` before it asks anything and before the menu-bar icon's start at login, with the way out for each cause:
    - a link or a directory in its place: remove it, VaultSync makes the file again;
-   - a file VaultSync may not open, such as one a run as another user made: remove it;
+   - a file VaultSync may not open, such as one a vaultsync run with sudo made: remove it;
    - a file system without file locks: no VaultSync command can take it there, so stop and uninstall name the service manager's own commands (`launchctl disable` and `bootout`, `systemctl --user disable --now`, then the service's file).
 
    `uninstall --remove-data` probes it before it asks anything (a held lock is refused at once, with nothing removed), holds it while it takes the folder apart, and removes it last with the other lock files.
