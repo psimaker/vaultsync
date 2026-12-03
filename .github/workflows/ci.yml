@@ -81,9 +81,10 @@ jobs:
           VAULTSYNC_BRIDGE_PEER_BIN: /tmp/vaultsync-bridge-peer
         # The status/event schema regression tests (Phase 1/3 fields, folder
         # error details) live in ./bridge and run as part of this package — no
-        # separate runner needed. The suite starts real engines and peers and
-        # takes five to eight minutes here, so the default ten-minute package
-        # timeout would leave too little room for a slow runner.
+        # separate runner needed. The suite starts real engines and peers;
+        # it took about five minutes here before #331 added two and a half
+        # more, so the default ten-minute package timeout would leave too
+        # little room for a slow runner.
         run: go test -tags noassets ./bridge -count=1 -timeout 20m
 
       # The fork race regressions — STUN (#152) and NAT-PMP (#195), decision

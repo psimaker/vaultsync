@@ -13,7 +13,7 @@
 - [ ] docs / CI
 
 ## Testing
-- [ ] `cd go && make patch && go test -tags noassets ./bridge`
+- [ ] `cd go && make patch && go test -tags noassets ./bridge -timeout 20m`
 - [ ] `cd notify && go test ./...`
 - [ ] `cd hub && go test ./... -race && go vet ./...`
 - [ ] `cd desktop && go test ./... -race && go vet ./...`
