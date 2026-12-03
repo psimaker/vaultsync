@@ -7,12 +7,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 )
 
-// While Syncthing 2.x converts a 1.x database at its first start, a
-// temporary server on its GUI port answers every request — any path, any
-// method — with HTTP 200, text/plain, the line below and the engine's log
-// so far (cmd/syncthing, migratingAPI) (#448).
+// While Syncthing migrates its database at a start — 2.x converting a 1.x
+// database, or a 2.x opening one an update changed — a temporary server on
+// its GUI port answers every request — any path, any method — with HTTP 200,
+// text/plain, the line below and the engine's log so far (cmd/syncthing,
+// migratingAPI) (#448).
 // The client tells that answer apart from every other one: as
 // ErrDatabaseMigration, never as a decode error, never as a success, and
 // without the log, which names folders and paths.
@@ -47,6 +50,7 @@ func issue448Calls(c *Client) map[string]func() error {
 		"Options":             func() error { _, err := c.Options(ctx); return err },
 		"DBStatus":            func() error { _, err := c.DBStatus(ctx, "vs-1"); return err },
 		"ConnectedDevices":    func() error { _, err := c.ConnectedDevices(ctx); return err },
+		"PendingFolders":      func() error { _, err := c.PendingFolders(ctx); return err },
 		"PendingOffers":       func() error { _, err := c.PendingOffers(ctx); return err },
 		"Get":                 func() error { var v map[string]any; return c.Get(ctx, "/rest/system/version", &v) },
 		"AddDevice":           func() error { return c.AddDevice(ctx, DeviceConfig{DeviceID: "X", Name: "Laptop"}) },
@@ -64,7 +68,7 @@ var issue448Writes = map[string]bool{
 }
 
 // carriesTheAnswer reports whether an error message holds any of the
-// answer's own text.
+// answer's own text past its first line, or any of a migration's answer.
 func carriesTheAnswer(msg string) bool {
 	for _, s := range []string{"private-notes", "/var/syncthing", "INF", "***", "Migrat", "ok-from-elsewhere"} {
 		if strings.Contains(msg, s) {
@@ -139,6 +143,11 @@ func TestIssue448_AWriteAnsweredWithTextIsNotDone(t *testing.T) {
 				t.Errorf("%s answered with text (%s): %v", name, contentType, err)
 				continue
 			}
+			// The first line says what answered, so that a refused write is
+			// readable in the log at once.
+			if !strings.Contains(err.Error(), `HTTP 200 with the text "Database upgrade in progress…"`) {
+				t.Errorf("%s's error does not carry the answer's first line: %q", name, err.Error())
+			}
 			if carriesTheAnswer(err.Error()) || strings.Contains(err.Error(), "\n") {
 				t.Errorf("%s's error carries the answer's text or spans lines: %q", name, err.Error())
 			}
@@ -176,5 +185,56 @@ func TestIssue448_AnErrorStatusStaysAnAPIError(t *testing.T) {
 	var apiErr *APIError
 	if err := c.PutFolderRaw(context.Background(), "vs-1", map[string]any{"id": "vs-1"}); !errors.As(err, &apiErr) || apiErr.Status != http.StatusNotFound {
 		t.Fatalf("%v", err)
+	}
+}
+
+// The errors name the request by its route: without a query, and without
+// the device ID a device's path ends in. The Hub logs them, and a paired
+// device shows them; the pairing log names a device only as "a paired
+// device".
+func TestIssue448_AnErrorNamesTheRouteWithoutADeviceID(t *testing.T) {
+	const device = "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD"
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"migration", issue448Answer, "PATCH /rest/config/devices/…: syncthing is migrating"},
+		{"text", "Busy\n", "PATCH /rest/config/devices/…: HTTP 200 with the text"},
+	} {
+		c := issue448Server(t, http.StatusOK, "text/plain", tc.body)
+		err := c.PatchDevice(context.Background(), device, map[string]any{"name": "Laptop"})
+		if err == nil || !strings.HasPrefix(err.Error(), tc.want) || strings.Contains(err.Error(), device) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	c := issue448Server(t, http.StatusOK, "text/plain", issue448Answer)
+	var v map[string]any
+	err := c.Get(context.Background(), "/rest/db/completion?device="+device+"&folder=vs-1", &v)
+	if !errors.Is(err, ErrDatabaseMigration) || !strings.HasPrefix(err.Error(), "GET /rest/db/completion: ") || strings.Contains(err.Error(), device) {
+		t.Errorf("completion: %v", err)
+	}
+}
+
+// The first line a refused write carries keeps only what prints: no
+// control, format, bidirectional or separator character reaches a terminal
+// or a device's screen, and it is cut on a character boundary.
+func TestIssue448_TheFirstLineIsCleanedAndCutShort(t *testing.T) {
+	for _, tc := range []struct {
+		body, want string
+	}{
+		{"\u202eBusy\u200b\x1b[2J now\u2028 here\r\n", "Busy[2J now here"},
+		{"\xc2\x9b\u2066ok\u2069\t\n\n", "ok"},
+		{strings.Repeat("я", 30) + "\n", strings.Repeat("я", 24) + "…"},
+		{"one line\nand a second", "one line…"},
+		{"\xff\xfe", "\ufffd"},
+	} {
+		got := firstLine([]byte(tc.body))
+		if got != tc.want || !utf8.ValidString(got) || len(strings.TrimSuffix(got, "…")) > firstLineMax {
+			t.Errorf("firstLine(%q) = %q, want %q", tc.body, got, tc.want)
+		}
+		for _, r := range strings.TrimSuffix(got, "…") {
+			if !unicode.IsPrint(r) {
+				t.Errorf("firstLine(%q) keeps %U", tc.body, r)
+			}
+		}
 	}
 }

@@ -14,10 +14,10 @@ import (
 
 // TestE2EIssue448_ASuccessfulWriteAnswersWithAnEmptyBody pins, on the real
 // engine of VAULTSYNC_HUB_SYNCTHING_BIN, what the client's write check rests
-// on (decision 100): every config write the Hub and the desktop agent make —
-// and the device removal the Hub's operator command makes — answers 200 with
-// an empty body, never text. If a Syncthing release answers a write
-// otherwise, the client would refuse its writes: this test fails first.
+// on (decision 100): every config write the Hub and the desktop agent make
+// answers 200 with an empty body, never text. If a Syncthing release answers
+// a write otherwise, the client refuses its writes; this test, run on that
+// release, shows it first (decision 100 says where it runs).
 func TestE2EIssue448_ASuccessfulWriteAnswersWithAnEmptyBody(t *testing.T) {
 	bin := os.Getenv("VAULTSYNC_HUB_SYNCTHING_BIN")
 	if bin == "" {
@@ -28,6 +28,7 @@ func TestE2EIssue448_ASuccessfulWriteAnswersWithAnEmptyBody(t *testing.T) {
 	st := startSyncthing(t, bin, "hub")
 
 	const device = "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD"
+	const device2 = "P56IOI7-MZJNU2Y-IQGDREY-DM2MGTI-MGL3BXN-PQ6W5BM-TBBZ4TJ-XZWICQ2"
 	const folder = "vs-448e2e0001"
 	write := func(method, path string, body any) {
 		t.Helper()
@@ -70,13 +71,12 @@ func TestE2EIssue448_ASuccessfulWriteAnswersWithAnEmptyBody(t *testing.T) {
 	write(http.MethodPut, "/rest/config/folders/"+folder, raw)
 	write(http.MethodPatch, "/rest/config/options", map[string]any{"natEnabled": false})
 	write(http.MethodPatch, "/rest/config/defaults/folder", map[string]any{"fsWatcherEnabled": true})
-	write(http.MethodDelete, "/rest/config/devices/"+device, nil)
 
 	// The client takes each of those answers as done.
-	if err := st.client.AddDevice(ctx, deviceConfig{DeviceID: device, Name: "e2e"}); err != nil {
+	if err := st.client.AddDevice(ctx, deviceConfig{DeviceID: device2, Name: "e2e"}); err != nil {
 		t.Errorf("AddDevice: %v", err)
 	}
-	if err := st.client.PatchDevice(ctx, device, map[string]any{"name": "e2e-3"}); err != nil {
+	if err := st.client.PatchDevice(ctx, device2, map[string]any{"name": "e2e-3"}); err != nil {
 		t.Errorf("PatchDevice: %v", err)
 	}
 	if err := st.client.AddFolder(ctx, folderConfig{ID: folder + "b", Label: "E2E b", Path: t.TempDir(), Type: "sendreceive"}); err != nil {

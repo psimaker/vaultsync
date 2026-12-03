@@ -172,11 +172,11 @@ Environment: SYNCTHING_CONFIG, SYNCTHING_API_URL, VAULTSYNC_HUB_STATE,
 `)
 }
 
-// connect finds the Hub's Syncthing. throughConversion: wait while Syncthing
-// converts its database (serve, init) instead of saying so at once (status,
+// connect finds the Hub's Syncthing. throughMigration: wait while Syncthing
+// migrates its database (serve, init) instead of saying so at once (status,
 // vault) — decision 100.
-func connect(ctx context.Context, cfg config, wait time.Duration, throughConversion bool) (*SyncthingClient, error) {
-	client, det, err := waitForSyncthing(ctx, cfg.apiURL, wait, throughConversion, func(msg string) { fmt.Println(msg) })
+func connect(ctx context.Context, cfg config, wait time.Duration, throughMigration bool) (*SyncthingClient, error) {
+	client, det, err := waitForSyncthing(ctx, cfg.apiURL, wait, throughMigration, func(msg string) { fmt.Println(msg) })
 	if err != nil {
 		return nil, err
 	}
@@ -586,6 +586,10 @@ func cmdPair(ctx context.Context, cfg config, args []string) error {
 
 	// Local Syncthing first: pairing without it has nothing to pair.
 	local, det, err := waitForSyncthing(ctx, "", 5*time.Second, false, nil)
+	if errors.Is(err, errSyncthingMigrating) {
+		// It runs; it does not answer yet (decision 100).
+		return fmt.Errorf("on this computer, %w", err)
+	}
 	if err != nil {
 		return fmt.Errorf("no running Syncthing found on this computer (%w)", err)
 	}
