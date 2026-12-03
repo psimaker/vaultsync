@@ -458,12 +458,13 @@ func serviceActions(calls []string) []string {
 	return acts
 }
 
-// outputIsATerminal says, for the commands a test runs, whether what they
-// print reaches a terminal (outIsTerminal).
-func outputIsATerminal(t *testing.T, terminal bool) {
+// outputIsATerminal says, for the commands a test runs, whether out —
+// where they print — is a terminal (outIsTerminal). Any other writer is
+// none: the check looks at the stream the line goes to.
+func outputIsATerminal(t *testing.T, out io.Writer, terminal bool) {
 	t.Helper()
 	saved := outIsTerminal
-	outIsTerminal = func(io.Writer) bool { return terminal }
+	outIsTerminal = func(w io.Writer) bool { return terminal && w == out }
 	t.Cleanup(func() { outIsTerminal = saved })
 }
 
@@ -503,7 +504,6 @@ func TestIssue290_TheWaitIsSaidOnlyWhereTheOutputIsATerminal(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			line := "Another vaultsync start, stop or removal of the background service is in progress; this " + c.command + " waits for it, at most "
 			waitFor := func(t *testing.T, terminal bool) outcome {
-				outputIsATerminal(t, terminal)
 				var a *app
 				var run *fakeRunner
 				if c.goos == "darwin" {
@@ -516,6 +516,7 @@ func TestIssue290_TheWaitIsSaidOnlyWhereTheOutputIsATerminal(t *testing.T) {
 				}
 				out := &lockedBuffer{}
 				a.out = out
+				outputIsATerminal(t, out, terminal)
 				unlock, err := lockFile(startLockPath(a.lay))
 				if err != nil {
 					t.Fatal(err)
@@ -621,9 +622,9 @@ func TestIssue290_AWaitForTheStartLockSaysSoAndEndsWithCtrlC(t *testing.T) {
 				run.unitActive, run.unitEnabled = true, true
 			}
 			withInstallLocks(t, a.lay)
-			outputIsATerminal(t, true) // a person watches the wait
 			out := &lockedBuffer{}
 			a.out = out
+			outputIsATerminal(t, out, true) // a person watches the wait
 			var unlock func()
 			take := func() {
 				u, err := lockFile(startLockPath(a.lay))
