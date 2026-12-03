@@ -242,6 +242,21 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
         from(rawMessage: error.localizedDescription, fallbackTitle: fallbackTitle)
     }
 
+    /// A rescan the engine refused for one vault, in the words of that
+    /// vault's own card when the card names what was found in the vault's
+    /// place: a copy (#315) or a folder that overlaps another vault's (#330).
+    /// The engine refuses such a vault with "folder path missing", which reads
+    /// as Folder Path Missing — move the folder back or remove the vault —
+    /// beside a card that says not to combine it with a copy (#374). Any
+    /// other refusal is mapped by its text.
+    static func forRefusedRescan(rawMessage: String, vaultCard: SyncUserError?) -> SyncUserError {
+        if let vaultCard,
+           vaultCard.category == .folderIsACopy || vaultCard.category == .folderOverlapsAnotherFolder {
+            return vaultCard
+        }
+        return from(rawMessage: rawMessage, fallbackTitle: L10n.tr("Rescan Failed"))
+    }
+
     /// A folder's error in the words of its card. The engine's path of the
     /// folder is not part of it: it is the app container's path with its
     /// ID, which nobody finds in Files, and it lands in every screenshot of

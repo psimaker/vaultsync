@@ -2400,8 +2400,11 @@ final class SyncthingManager {
 
         // The engine refuses to scan a paused vault ("folder is paused"),
         // and that refusal became an app-wide "unexpected error" whenever
-        // no other vault was asked (#473). Pausing is the user's choice, so
-        // a sync request leaves paused vaults alone.
+        // no other vault was asked (#473). The app has no control to pause
+        // a vault: one is paused by the launch shield for vaults that
+        // overlap (safety rule 1), or was by an earlier version, and its row
+        // says so. Asking it to rescan cannot help, so a sync request leaves
+        // paused vaults alone.
         let targetFolderIDs: [String]
         if let normalizedFolderID, !normalizedFolderID.isEmpty {
             guard let folder = availableFolders.first(where: { $0.id == normalizedFolderID }) else {
@@ -2473,9 +2476,9 @@ final class SyncthingManager {
             )
         } else if !trigger.refusals.isEmpty {
             // The request reached the engine, and every vault it asked
-            // answered for itself: its own card says that its folder cannot
-            // be reached and offers the way on. Nothing app-wide is wrong,
-            // and an error an earlier request raised is out of date (#374).
+            // answered for itself: its own card says what is wrong with its
+            // folder and the way on. Nothing app-wide is wrong, and an error
+            // an earlier request raised is out of date (#374).
             error = nil
             userError = nil
         }
@@ -2492,34 +2495,58 @@ final class SyncthingManager {
 
     /// What a foreground sync whose every rescan was refused raises as the
     /// app's error, nil when nothing (#374). A rescan the engine refused
-    /// because a vault's folder cannot be reached — its status gives a
-    /// reason of `pathErrorReasons` — is that vault's state, and the vault's
+    /// for a vault whose status gives a reason of
+    /// `reasonsLeftToTheVaultsCard` is that vault's state, and the vault's
     /// own card says it with the way on. Raised app-wide, the engine's "folder
     /// path missing" read as "Configuration Error" beside that card, and it
     /// stayed after the vault was reconnected and synced again. Any other
-    /// refusal is raised as before, the last one asked. A reason added to
-    /// `pathErrorReasons` joins here without a change.
+    /// refusal is raised as before, the last one asked.
     nonisolated static func foregroundSyncError(refusals: [ForegroundSyncRefusal]) -> String? {
         refusals.last { refusal in
             guard let reason = refusal.folderErrorReason else { return true }
-            return !pathErrorReasons.contains(reason)
+            return !reasonsLeftToTheVaultsCard.contains(reason)
         }?.message
     }
 
+    /// The folder errors whose vault has a card of its own under Sync Issues
+    /// that says what happened and the way on, so a foreground sync leaves a
+    /// refused rescan of that vault to the card (#374): the dead-path errors
+    /// of `pathErrorReasons`, and the engine's two refusals of a folder's
+    /// directory (#329, decision 084) — a directory that is not the one the
+    /// folder synced in, and a check that could not be made. Both go on by
+    /// themselves once the folder is right, so an error raised app-wide for
+    /// them would outlive its cause. A new reason goes into this set when its
+    /// vault's own card speaks for it; into `pathErrorReasons` only when the
+    /// vault's directory cannot be reached, because that set also gives the
+    /// "storage no longer exists" card with Reconnect, the #315 and #330
+    /// overrides and the widget's floor.
+    nonisolated static let reasonsLeftToTheVaultsCard: Set<String> = pathErrorReasons.union([
+        "folder_not_its_directory",
+        "folder_directory_unchecked",
+    ])
+
     /// The reason a folder's status gives right after the engine refused to
-    /// rescan it; nil without one. The engine records a refused scan as the
-    /// folder's error a moment after it answers, so a status without an
-    /// error is read again, for at most about a quarter of a second; one that
-    /// never shows an error, or no status at all (no engine), leaves the
-    /// refusal app-wide.
-    private nonisolated static func folderErrorReason(afterRefusalOf folderID: String) async -> String? {
-        for attempt in 0..<25 {
-            guard let status = SyncBridgeService.getFolderStatus(folderID: folderID) else { return nil }
+    /// rescan it; nil without one. The engine answers the request before it
+    /// records the refusal as the folder's error, so a status without an
+    /// error is read again, `attempts` times `pause` apart — about a quarter
+    /// of a second in the app. One that never shows an error, or no status at
+    /// all (no engine), gives nil, and the refusal is raised app-wide as
+    /// before #374. The reads are injectable so the loop is tested.
+    nonisolated static func folderErrorReason(
+        afterRefusalOf folderID: String,
+        attempts: Int = 25,
+        pause: Duration = .milliseconds(10),
+        readStatus: (String) -> SyncBridgeService.FolderStatusPayload? = {
+            SyncBridgeService.getFolderStatus(folderID: $0)
+        }
+    ) async -> String? {
+        for attempt in 0..<attempts {
+            guard let status = readStatus(folderID) else { return nil }
             if status.state == "error" {
                 return status.errorReason
             }
-            if attempt < 24 {
-                try? await Task.sleep(for: .milliseconds(10))
+            if attempt < attempts - 1 {
+                try? await Task.sleep(for: pause)
             }
         }
         return nil
@@ -2788,9 +2815,12 @@ final class SyncthingManager {
         }
     }
 
-    /// The folder errors that say a folder's directory cannot be reached.
-    /// A vault in one of them gets its own card, and a foreground sync
-    /// leaves its refused rescan to that card (#374).
+    /// The folder errors that say a folder's directory cannot be reached:
+    /// the set of the "storage no longer exists" card (`unreachableFolders`,
+    /// with Reconnect and Remove), of the #315 and #330 overrides and of the
+    /// widget's floor. A reason whose vault's directory is there does not
+    /// belong here; what a foreground sync leaves to a vault's own card is
+    /// `reasonsLeftToTheVaultsCard` (#374).
     private nonisolated static let pathErrorReasons: Set<String> = [
         "folder_path_missing",
         "permission_denied",
