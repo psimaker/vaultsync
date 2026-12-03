@@ -300,8 +300,13 @@ func TestIssue331_TheConflictListMakesNoIndexForAFolderThatIsGone(t *testing.T) 
 	names := thisDevicesNames(folderID)
 	mu.Lock()
 	device := stMyID.Short().String()
-	folders, err := stDB.ListFolders()
 	mu.Unlock()
+	// The engine's database lists the folders it holds a database for.
+	lister, ok := issue315Store(t).(interface{ ListFolders() ([]string, error) })
+	if !ok {
+		t.Fatal("the engine's database does not list its folders")
+	}
+	folders, err := lister.ListFolders()
 	if err != nil {
 		t.Fatal(err)
 	}
