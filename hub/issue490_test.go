@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -141,10 +142,10 @@ func TestIssue490_ChildWriter(t *testing.T) {
 	}
 }
 
-// The test failed once, in a batch, and its words were lost with the batch's
-// output. Each run logs both writers' longest write; a failed one says
-// everything, both processes' output included, and with
-// VAULTSYNC_HUB_490_KEEP set also writes it to a file in that folder.
+// A failure must carry both processes' output and their longest write, so it
+// can be told apart from a slow disk. Each run logs both writers' longest
+// write; with VAULTSYNC_HUB_490_KEEP set, a failed one also writes all of it
+// to a file in that folder.
 func TestIssue490_AnotherProcessAndThisOneLoseNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	seedCode(t, newStateStore(path))
@@ -355,7 +356,7 @@ func TestIssue490_UnusableStateFailsClosedAndNamesTheWayBack(t *testing.T) {
 	_, err = store.load()
 	geteuid = saved
 	if want := fmt.Sprintf("belongs to uid %d and cannot be opened by this user, uid %d", os.Geteuid(), os.Geteuid()+1); err == nil ||
-		!strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), fmt.Sprintf("Run the command as uid %d", os.Geteuid())) {
+		!strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Give the Hub's folder and both its state files to the user the Hub's service runs as") {
 		t.Fatalf("another user's state file: %v", err)
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
@@ -376,6 +377,18 @@ func TestIssue490_UnusableStateFailsClosedAndNamesTheWayBack(t *testing.T) {
 		t.Fatalf("a folder without room for the lock file: %v", err)
 	}
 	unchanged("a folder without room for the lock file")
+
+	// A folder this user cannot search hides the state file's owner too: the
+	// words still say what was not changed and where to look.
+	if err := os.Chmod(dir, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.load()
+	says("a folder this user cannot search", err, "cannot be read by this user", "the Hub's state was not changed", "Check the mode of the file and of its folder")
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	unchanged("a folder this user cannot search")
 }
 
 func TestIssue490_AFilesystemWithoutFileLocksFailsClosed(t *testing.T) {
@@ -471,9 +484,9 @@ func TestIssue490_ARefusedWriterMakesNoLockFile(t *testing.T) {
 	}
 }
 
-// A new lock file has its owner and mode before it has its name: no writer
-// ever finds one of the wrong user, and one whose hand-over fails, or whose
-// storage refuses the hard link it is made with, leaves nothing behind.
+// A new lock file that root hands over has its owner and mode before it has
+// its name: no writer ever finds one of the wrong user, and one whose
+// hand-over fails, or whose hard link is refused, leaves nothing behind.
 func TestIssue490_ANewLockFileIsWholeBeforeItHasItsName(t *testing.T) {
 	savedEuid, savedChown, savedLink := geteuid, chownLock, linkLock
 	t.Cleanup(func() { geteuid, chownLock, linkLock = savedEuid, savedChown, savedLink })
@@ -530,10 +543,16 @@ func TestIssue490_ANewLockFileIsWholeBeforeItHasItsName(t *testing.T) {
 		{"a hand-over that fails", func() {
 			chownLock = func(*os.File, int, int) error { return syscall.EPERM }
 		}, []string{"cannot be given to uid", "nothing was changed"}},
-		{"storage without hard links", func() {
+		// EPERM has two causes the Hub cannot tell apart, so both are named.
+		{"a hard link that is refused", func() {
 			chownLock = savedChown
 			linkLock = func(string, string) error { return &os.LinkError{Op: "link", Err: syscall.EPERM} }
-		}, []string{"does not support the hard link", "nothing was changed", "Keep the Hub's folder on a local disk"}},
+		}, []string{"the hard link root makes it with was refused", "the storage has no hard links", "fs.protected_hardlinks", "nothing was changed",
+			fmt.Sprintf("Run the command as uid %d, the user the Hub's state must belong to", owner)}},
+		{"storage without hard links", func() {
+			linkLock = func(string, string) error { return &os.LinkError{Op: "link", Err: syscall.ENOTSUP} }
+		}, []string{"the storage does not support the hard link root makes it with", "nothing was changed",
+			fmt.Sprintf("Run the command as uid %d, the user the Hub's state must belong to", owner)}},
 	}
 	for _, c := range fails {
 		c.stub()
@@ -553,57 +572,129 @@ func TestIssue490_ANewLockFileIsWholeBeforeItHasItsName(t *testing.T) {
 	}
 }
 
-// A writer that finds the lock file made by another a moment before its own
-// link locks the other's file, so both lock the same one.
-func TestIssue490_AWriterThatComesSecondLocksTheFirstOnesFile(t *testing.T) {
+// The user the Hub's state belongs to makes the lock file under its own name:
+// no hand-over is due, so it takes no hard link, and storage without hard
+// links, on which an earlier Hub worked, keeps working for that user. A umask
+// that takes the owner's bits does not shut the next writer out.
+func TestIssue490_TheStatesOwnUserMakesTheLockFileWithoutALink(t *testing.T) {
 	saved := linkLock
 	t.Cleanup(func() { linkLock = saved })
-	path := filepath.Join(t.TempDir(), "state.json")
-	var theirs os.FileInfo
-	linkLock = func(old, name string) error {
-		if err := os.WriteFile(name, nil, 0o600); err != nil {
-			return err
+	linked := 0
+	linkLock = func(string, string) error {
+		linked++
+		return &os.LinkError{Op: "link", Err: syscall.EPERM}
+	}
+	for _, umask := range []int{0o022, 0o377} {
+		path := filepath.Join(t.TempDir(), "state.json")
+		old := syscall.Umask(umask)
+		seedCode(t, newStateStore(path))
+		syscall.Umask(old)
+		if linked != 0 {
+			t.Fatalf("umask %#o: the state's own user took %d hard links", umask, linked)
 		}
-		theirs, _ = os.Stat(name)
-		return os.Link(old, name)
-	}
-	seedCode(t, newStateStore(path))
-	linkLock = saved
-	if mine, err := os.Stat(path + ".lock"); err != nil || theirs == nil || !os.SameFile(mine, theirs) {
-		t.Fatalf("the lock file is not the one the first writer made: %v", err)
-	}
-	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 2 {
-		t.Fatalf("a temporary file was left: %v", entries)
-	}
-	// Writers that all find no lock file end on one and lose nothing.
-	for round := 0; round < 10; round++ {
-		fresh := filepath.Join(t.TempDir(), "state.json")
-		seedCode(t, newStateStore(fresh))
-		if err := os.Remove(fresh + ".lock"); err != nil {
-			t.Fatal(err)
+		fi, err := os.Lstat(path + ".lock")
+		if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("umask %#o: the lock file: %v %v", umask, fi, err)
 		}
-		const writers = 8
-		var wg sync.WaitGroup
-		start := make(chan struct{})
-		for i := 0; i < writers; i++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				<-start
-				if _, err := newStateStore(fresh).update(func(st *hubState) error { st.Pairing.Failures++; return nil }); err != nil {
-					t.Error(err)
+		if st := fi.Sys().(*syscall.Stat_t); int(st.Uid) != os.Geteuid() || st.Nlink != 1 {
+			t.Fatalf("umask %#o: the lock file belongs to uid %d with %d links", umask, st.Uid, st.Nlink)
+		}
+		if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 2 {
+			t.Fatalf("umask %#o: files besides the state and its lock: %v", umask, entries)
+		}
+		if _, err := newStateStore(path).update(func(st *hubState) error { st.Pairing.Failures++; return nil }); err != nil {
+			t.Fatalf("umask %#o: the next write: %v", umask, err)
+		}
+	}
+}
+
+// A writer that finds the lock file made by another a moment before it makes
+// its own locks the other's file, so both lock the same one: where the state's
+// own user makes it under its name, and where root hands it over and links it.
+func TestIssue490_AWriterThatComesSecondLocksTheFirstOnesFile(t *testing.T) {
+	savedEuid, savedCreate, savedLink := geteuid, createLock, linkLock
+	t.Cleanup(func() { geteuid, createLock, linkLock = savedEuid, savedCreate, savedLink })
+	for _, asRoot := range []bool{false, true} {
+		way := map[bool]string{false: "made under its name", true: "handed over and linked"}[asRoot]
+		// Root, as far as the decision goes, hands the lock file to the
+		// folder's owner; run as root, the folder is another user's.
+		geteuid = savedEuid
+		folder := t.TempDir
+		if asRoot {
+			geteuid = func() int { return 0 }
+			folder = func() string {
+				dir := t.TempDir()
+				if os.Geteuid() == 0 {
+					if err := os.Chown(dir, 4242, 4343); err != nil {
+						t.Fatal(err)
+					}
 				}
-			}()
+				return dir
+			}
 		}
-		close(start)
-		wg.Wait()
-		st, err := newStateStore(fresh).load()
-		if err != nil {
-			t.Fatal(err)
+		var created, linked atomic.Int32
+		var theirs os.FileInfo
+		first := func(name string) {
+			if err := os.WriteFile(name, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			theirs, _ = os.Stat(name)
 		}
-		if st.Pairing.Failures != writers {
-			t.Fatalf("round %d: %d of %d writes kept", round, st.Pairing.Failures, writers)
+		createLock = func(name string) (*os.File, error) { created.Add(1); first(name); return savedCreate(name) }
+		linkLock = func(old, name string) error { linked.Add(1); first(name); return savedLink(old, name) }
+		path := filepath.Join(folder(), "state.json")
+		seedCode(t, newStateStore(path))
+		if asRoot != (linked.Load() == 1) || asRoot == (created.Load() == 1) {
+			t.Fatalf("%s: made %d times, linked %d times", way, created.Load(), linked.Load())
 		}
+		if mine, err := os.Stat(path + ".lock"); err != nil || theirs == nil || !os.SameFile(mine, theirs) {
+			t.Fatalf("%s: the lock file is not the one the first writer made: %v", way, err)
+		}
+		if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 2 {
+			t.Fatalf("%s: a temporary file was left: %v", way, entries)
+		}
+
+		// Writers that all find no lock file end on one and lose nothing.
+		created.Store(0)
+		linked.Store(0)
+		createLock = func(name string) (*os.File, error) { created.Add(1); return savedCreate(name) }
+		linkLock = func(old, name string) error { linked.Add(1); return savedLink(old, name) }
+		for round := 0; round < 10; round++ {
+			fresh := filepath.Join(folder(), "state.json")
+			seedCode(t, newStateStore(fresh))
+			if err := os.Remove(fresh + ".lock"); err != nil {
+				t.Fatal(err)
+			}
+			const writers = 8
+			var wg sync.WaitGroup
+			start := make(chan struct{})
+			for i := 0; i < writers; i++ {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-start
+					if _, err := newStateStore(fresh).update(func(st *hubState) error { st.Pairing.Failures++; return nil }); err != nil {
+						t.Error(err)
+					}
+				}()
+			}
+			close(start)
+			wg.Wait()
+			st, err := newStateStore(fresh).load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.Pairing.Failures != writers {
+				t.Fatalf("%s, round %d: %d of %d writes kept", way, round, st.Pairing.Failures, writers)
+			}
+			if entries, _ := os.ReadDir(filepath.Dir(fresh)); len(entries) != 2 {
+				t.Fatalf("%s, round %d: files besides the state and its lock: %v", way, round, entries)
+			}
+		}
+		if asRoot != (linked.Load() > 0) || asRoot == (created.Load() > 0) {
+			t.Fatalf("%s: made %d times, linked %d times", way, created.Load(), linked.Load())
+		}
+		createLock, linkLock = savedCreate, savedLink
 	}
 }
 
@@ -623,7 +714,8 @@ func TestIssue490_ALockFileWithASecondLinkIsLeftAsItIs(t *testing.T) {
 	}
 	before, _ := os.ReadFile(path)
 	_, err := store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
-	if err == nil || !strings.Contains(err.Error(), "2 links") || !strings.Contains(err.Error(), "nothing was changed") {
+	if err == nil || !strings.Contains(err.Error(), "2 links") || !strings.Contains(err.Error(), "nothing was changed") ||
+		!strings.Contains(err.Error(), "such as a .state.json.lock-*.tmp beside it") {
 		t.Fatalf("a lock file with a second link: %v", err)
 	}
 	if fi, _ := os.Stat(other); fi.Mode().Perm() != 0o644 {
@@ -736,8 +828,8 @@ func TestIssue490_AnotherUsersWriteThatCannotKeepTheOwnerIsRefused(t *testing.T)
 	geteuid = func() int { return os.Geteuid() + 1 }
 	t.Cleanup(func() { geteuid = saved })
 	_, err := store.update(func(st *hubState) error { st.Pairing.Failures++; return nil })
-	want := "must belong to uid " + strconv.Itoa(os.Geteuid()) + ", the user the Hub's service runs as, and this user (uid " + strconv.Itoa(os.Geteuid()+1) + ") cannot make it so"
-	if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Run the command as uid "+strconv.Itoa(os.Geteuid())) {
+	want := "must belong to uid " + strconv.Itoa(os.Geteuid()) + ", and this user, uid " + strconv.Itoa(os.Geteuid()+1) + ", cannot make it so"
+	if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Give the Hub's folder and both its state files to the user the Hub's service runs as") {
 		t.Fatalf("another user's write: %v", err)
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {

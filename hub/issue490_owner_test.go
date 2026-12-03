@@ -55,8 +55,11 @@ func TestIssue490_AWriterHandsOverOrIsRefused(t *testing.T) {
 		}
 	}
 	service := ownerOf{uid: 1000, gid: 1000}
-	getsItBack := []string{"sudo chown -h 1000:1000 hub/state.json hub/state.json.lock", "docker compose run --rm --no-deps -u 0 hub code"}
-	runAs := []string{"Run the command as uid 1000", "docker compose exec hub vaultsync-hub"}
+	getsItBack := []string{"back to this user, uid 1000", "With the compose setup: on the host, in the Hub's folder", "sudo chown -h 1000:1000 hub/state.json hub/state.json.lock", "docker compose run --rm --no-deps -u 0 hub code"}
+	// Another user may be the service after its user was changed, so the
+	// way back calls no uid the service's.
+	runAs := []string{"Give the Hub's folder and both its state files to the user the Hub's service runs as", "With the compose setup, that user is PUID and PGID in .env",
+		"`sudo chown -h PUID:PGID hub hub/state.json hub/state.json.lock`", "docker compose exec hub vaultsync-hub"}
 	cases := []struct {
 		name       string
 		euid       int
@@ -71,7 +74,7 @@ func TestIssue490_AWriterHandsOverOrIsRefused(t *testing.T) {
 		{"root and a file that is right", 0, service, service, fileOwner{}, nil},
 		{"root keeps the writer's group where none is wanted", 0, ownerOf{uid: 0, gid: 0}, ownerOf{uid: 1000, gid: -1}, fileOwner{uid: 1000, gid: 0, change: true}, nil},
 		{"the service's user and root's lock gets the state back", 1000, ownerOf{uid: 0, gid: 0}, service, fileOwner{}, getsItBack},
-		{"another user writing the service's file runs as the service's user", 2000, ownerOf{uid: 2000, gid: 2000}, service, fileOwner{}, runAs},
+		{"another user writing the file gives the state to the service's user and runs as it", 2000, ownerOf{uid: 2000, gid: 2000}, service, fileOwner{}, runAs},
 	}
 	for _, c := range cases {
 		got, err := decideOwner(path, c.euid, c.have, c.want)
@@ -91,6 +94,10 @@ func TestIssue490_AWriterHandsOverOrIsRefused(t *testing.T) {
 			}
 		}
 	}
+	if _, err := decideOwner(path, 2000, ownerOf{uid: 2000, gid: 2000}, service); err == nil ||
+		strings.Contains(err.Error(), "Run the command as uid") || strings.Contains(err.Error(), "uid 1000, the user the Hub's service runs as") {
+		t.Errorf("another user is told who the service runs as: %v", err)
+	}
 	// Without a group, the command on the host names the user alone.
 	if got := handBack(ownerOf{uid: 1000, gid: -1}, path); !strings.Contains(got, "`sudo chown -h 1000 hub/state.json hub/state.json.lock`") {
 		t.Errorf("no group: %s", got)
@@ -101,7 +108,7 @@ func TestIssue490_AWriterHandsOverOrIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{state, path} {
-		if got := handBack(service, p); !strings.Contains(got, "`sudo chown -h 1000:1000 hub/state.json`;") {
+		if got := handBack(service, p); !strings.Contains(got, "`sudo chown -h 1000:1000 hub/state.json`,") {
 			t.Errorf("no lock file, asked for %s: %s", filepath.Base(p), got)
 		}
 	}

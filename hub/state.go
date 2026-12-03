@@ -124,31 +124,42 @@ func decideOwner(path string, euid int, have, want ownerOf) (fileOwner, error) {
 		}
 		return fileOwner{uid: want.uid, gid: gid, change: true}, nil
 	default:
-		return fileOwner{}, fmt.Errorf("the Hub's state %s must belong to uid %d, the user the Hub's service runs as, and this user (uid %d) cannot make it so; nothing was changed. %s", path, want.uid, euid, wayBack(euid, want, path))
+		return fileOwner{}, fmt.Errorf("the Hub's state %s must belong to uid %d, and this user, uid %d, cannot make it so; nothing was changed. %s", path, want.uid, euid, wayBack(euid, want, path))
 	}
 }
 
 // wayBack says what a user does whom the Hub's state shuts out; path is the
 // state file or its lock file. The user the state must belong to gets it
-// back from root (handBack); any other user runs the command as that user.
+// back from root (handBack). Any other user may be a second account, or the
+// service itself after the user it runs as was changed; nothing on disk
+// tells the two apart, so the words name no uid as the service's and give
+// the way that serves both: the Hub's folder and both files go to the user
+// the service runs as, and the commands run as that user.
 func wayBack(euid int, want ownerOf, path string) string {
 	if euid != want.uid {
-		return fmt.Sprintf("Run the command as uid %d, the user the Hub's service runs as, as `docker compose exec hub vaultsync-hub …` does.", want.uid)
+		return "Give the Hub's folder and both its state files to the user the Hub's service runs as, once, as root, and run the Hub's commands as that user. With the compose setup, that user is PUID and PGID in .env: on the host, in the Hub's folder, `sudo chown -h PUID:PGID hub " + strings.Join(stateFilesInCompose(path), " ") + "` with those numbers, then `docker compose exec hub vaultsync-hub …`."
 	}
 	return handBack(want, path)
 }
 
-// handBack says how the Hub's state goes back to the service's user, want;
-// path is the state file or its lock file, which is the state file's name
-// plus ".lock". The command on the host names the owner by its numbers,
-// which every chown takes, and with -h changes a link it is given, never the
-// link's target. It names only the files there are: chown fails on one that
-// is not, and a released Hub that left its state to root made no lock file.
+// handBack says how the Hub's state goes back to want, the user this process
+// is; path is the state file or its lock file. The command on the host names
+// the owner by its numbers, which every chown takes, and with -h changes a
+// link it is given, never the link's target.
 func handBack(want ownerOf, path string) string {
 	owner := fmt.Sprint(want.uid)
 	if want.gid >= 0 {
 		owner += fmt.Sprintf(":%d", want.gid)
 	}
+	return fmt.Sprintf("Hand the Hub's state back to this user, uid %d, once, as root. With the compose setup: on the host, in the Hub's folder, `sudo chown -h %s %s`, or `docker compose run --rm --no-deps -u 0 hub code`, which as root gives both files to that user (and opens a new pairing code).", want.uid, owner, strings.Join(stateFilesInCompose(path), " "))
+}
+
+// stateFilesInCompose names the state file and its lock file as the compose
+// setup lays them out on the host, in the Hub's folder; path is either of
+// them, the lock file being the state file's name plus ".lock". It names only
+// the files there are: chown fails on one that is not, and a released Hub
+// that left its state to root made no lock file.
+func stateFilesInCompose(path string) []string {
 	state := strings.TrimSuffix(path, ".lock")
 	var files []string
 	for _, f := range []string{state, state + ".lock"} {
@@ -159,7 +170,7 @@ func handBack(want ownerOf, path string) string {
 	if len(files) == 0 {
 		files = []string{"hub/" + filepath.Base(state)}
 	}
-	return "Hand the Hub's state back to the user its service runs as, once, as root: on the host, in the Hub's folder, `sudo chown -h " + owner + " " + strings.Join(files, " ") + "`; or `docker compose run --rm --no-deps -u 0 hub code`, which as root gives both files to the owner of their folder (and opens a new pairing code)."
+	return files
 }
 
 func (s *stateStore) load() (*hubState, error) {

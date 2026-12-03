@@ -14,5 +14,5 @@ func lockStateFile(string) (func(), error) { return func() {}, nil }
 func stateFileOwner(string) (fileOwner, error) { return fileOwner{}, nil }
 
 func stateUnreadable(path string, err error) error {
-	return fmt.Errorf("the Hub's state file %s cannot be read by this user (%v)", path, err)
+	return fmt.Errorf("the Hub's state file %s cannot be read by this user (%v); the Hub's state was not changed. Check the file's permissions and its folder's", path, err)
 }
