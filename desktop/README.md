@@ -49,6 +49,24 @@ The pairing protocol, the Syncthing REST client and the device-side accept
 guard come from the Hub's module (`hub/pairing`, `hub/syncthing`, `hub/join`)
 through `replace github.com/psimaker/vaultsync/hub => ../hub`.
 
+## Where VaultSync's folder is
+
+The agent and the menu-bar app find VaultSync's folder the same way
+(`internal/layout`): `~/Library/Application Support/VaultSync` on a Mac; on
+Linux `$XDG_STATE_HOME/vaultsync`, or `~/.local/state/vaultsync` when that
+variable is not set or not an absolute path, each from its own
+environment. `setup` writes the folder it used into the background service
+(`run --state-dir`, in the LaunchAgent or the systemd unit), so the service
+never reads the variable. The menu-bar app does, unless it is started with
+`--state-dir` and an absolute path, as VaultSync for Mac's start at login
+does. On Linux you start it yourself, and a desktop session without the
+`XDG_STATE_HOME` setup ran with makes it read another folder: the menu then
+says that VaultSync is not set up, while `vaultsync status` in setup's shell
+answers. `systemctl --user cat vaultsync` names the folder after
+`--state-dir`; start the menu-bar app with it, from a terminal or an
+autostart entry, as
+[`docs/hub.md`](../docs/hub.md#desktop-agent-macos-and-linux) shows.
+
 ## Run the tests
 
 ```sh
@@ -65,7 +83,7 @@ k=$(sed -n 's/^const keepEngineFrom = "\(v[0-9.]*\)"$/\1/p' pins.go)
 curl -fsSLO "https://github.com/syncthing/syncthing/releases/download/$k/syncthing-linux-amd64-$k.tar.gz"
 VAULTSYNC_DESKTOP_SYNCTHING_ARCHIVE=$PWD/syncthing-linux-amd64-$v.tar.gz \
 VAULTSYNC_DESKTOP_SYNCTHING_KEPT_ARCHIVE=$PWD/syncthing-linux-amd64-$k.tar.gz \
-  go test . -run '^TestIssue175_(E2E|RealArchive)|^TestIssue267_E2E|^TestIssue413_E2E' -count=1 -v
+  go test . -run '^TestIssue175_(E2E|RealArchive)|^TestIssue267_E2E|^TestIssue413_E2E|^TestIssue419_E2E' -count=1 -v
 ```
 
 On a Mac, use `syncthing-macos-arm64-$v.zip` (or `-amd64`).
