@@ -57,8 +57,9 @@ func AddFolder(id, label, path string) string {
 	// disk — equal paths merge two vaults into one directory (issue #45), and
 	// nested paths make the outer folder sync the inner one's files as its own.
 	// An accept still queued in the engine counts as a folder (#341).
+	candidate := newPlace(path)
 	for _, f := range folders {
-		if msg := folderPathOverlapError(f.Path, path); msg != "" {
+		if msg := candidate.overlapWith(f.Path); msg != "" {
 			return msg
 		}
 	}
@@ -270,8 +271,9 @@ func SetFolderPath(folderID, newPath string) string {
 	// sees only where the other folders are now, not where a repair in the
 	// same pass is about to put them: the app's reconcile holds both folders
 	// of such a pair back before it asks for either.
+	candidate := newPlace(newPath)
 	for id, other := range folders {
-		if id != folderID && folderPathOverlapError(other.Path, newPath) != "" {
+		if id != folderID && candidate.overlapWith(other.Path) != "" {
 			return folderPathOverlap
 		}
 	}

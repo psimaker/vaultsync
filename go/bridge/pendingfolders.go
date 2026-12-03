@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -193,7 +194,8 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	// Reject any path that is not a direct subfolder of the selected folder.
 	// The client maps every share to `root/<name>`; this floor holds even if
 	// it computed the selected folder itself or a path further down (#270).
-	if msg := notDirectChildError(root, path); msg != "" {
+	candidate := newPlace(path)
+	if msg := directChildRefusal(root, candidate); msg != "" {
 		return msg
 	}
 
@@ -207,7 +209,7 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	// The local path is the safety boundary, so enforce it here as the hard
 	// floor even if the client computed an overlapping path.
 	for _, f := range stCfg.Folders() {
-		if msg := folderPathOverlapError(f.Path, path); msg != "" {
+		if msg := candidate.overlapWith(f.Path); msg != "" {
 			return msg
 		}
 	}
@@ -465,37 +467,84 @@ func nonEmptyTargetError(path string) string {
 // else: a share synced into the folder itself, or two levels down, arrives in
 // full and never shows up as a vault (#270). Both paths are cleaned first, so
 // a name of "." or ".." cannot stand in for the selected folder or its parent.
-// Compared case-insensitively like the overlap check: the iOS data volume is
-// case-folding APFS.
+//
+// A direct subfolder is judged by where it leads (decision 102). The text is
+// compared without regard to case, as before. Where both paths resolve the
+// same way, the resolved path's parent must be the resolved selected folder.
+// By file number, the directory above where the subfolder leads must be the
+// selected folder; for a subfolder that is not there yet, the directory its
+// parent names, which must be there. A path that is not absolute is judged
+// by its text only.
 func notDirectChildError(root, path string) string {
+	return directChildRefusal(root, newPlace(path))
+}
+
+// directChildRefusal is notDirectChildError for a path the caller looks up
+// once for the whole call.
+func directChildRefusal(root string, candidate *place) string {
 	if root == "" {
 		return "the selected folder is required"
 	}
+	const refused = "the folder must be a direct subfolder of the selected folder"
 	r := filepath.Clean(root)
-	p := filepath.Clean(path)
+	p := candidate.path
 	if strings.EqualFold(p, r) || !strings.EqualFold(filepath.Dir(p), r) {
-		return "the folder must be a direct subfolder of the selected folder"
+		return refused
+	}
+	if !filepath.IsAbs(r) || !candidate.abs {
+		return ""
+	}
+	selected := newPlace(r)
+	if rr, rp, ok := resolvedPair(selected, candidate); ok {
+		fr, fp := foldPath(rr), foldPath(rp)
+		if fp == fr || filepath.Dir(fp) != fr {
+			return refused
+		}
+	}
+	selectedDir, selectedExists := selected.directory()
+	if !selectedExists {
+		return ""
+	}
+	var above os.FileInfo
+	aboveExists := false
+	if _, exists := candidate.directory(); exists {
+		// Built by hand: filepath.Join would clean the ".." away, and the
+		// kernel's ".." is the parent of where the path leads.
+		above, aboveExists = existingDirectory(p + string(filepath.Separator) + "..")
+	} else if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+		// A path that is not there yet is made in the directory its parent
+		// names.
+		parent := filepath.Dir(p)
+		if _, err := os.Lstat(parent); errors.Is(err, fs.ErrNotExist) {
+			return refused
+		}
+		above, aboveExists = existingDirectory(parent)
+	}
+	if aboveExists && !os.SameFile(above, selectedDir) {
+		return refused
 	}
 	return ""
 }
 
 // folderPathOverlapError returns a non-empty error message when candidate
 // overlaps existing: the same directory, a directory inside it, or a directory
-// containing it. Paths are cleaned (so `./` and trailing-slash differences do
-// not matter) and compared case-insensitively: the iOS data volume is
-// case-folding APFS, where "Vault" and "vault" are one and the same directory.
-// The prefix checks are boundary-aware, so "/VaultA" never matches "/VaultAx".
+// containing it. Three verdicts decide, and any one of them refuses
+// (decision 102):
+//   - the text: both paths folded (foldPath) and compared as spelled, so a
+//     folder whose directory is gone still counts (decision 082);
+//   - the resolved text: both paths resolved the same way through their
+//     nearest existing directory, then compared as the text is, so a link in
+//     either path, the system's own `/var` and `/private/var` among them, is
+//     followed;
+//   - the file number: the directories the two paths name, where they exist,
+//     each compared with the other and with the directories that hold the
+//     other (place.directoriesAbove).
+//
+// The text is asked first, so a pair the text refused before keeps its
+// message. A path that is not absolute is compared as text only: the working
+// directory is never read for it. A caller that compares one new path with
+// every configured folder makes it one place (newPlace) and asks
+// place.overlapWith, so the new path is looked up once.
 func folderPathOverlapError(existing, candidate string) string {
-	e := strings.ToLower(filepath.Clean(existing))
-	c := strings.ToLower(filepath.Clean(candidate))
-	sep := string(filepath.Separator)
-	switch {
-	case e == c:
-		return "another folder already syncs to this path"
-	case strings.HasPrefix(c, e+sep):
-		return "this path is inside a directory another folder already syncs"
-	case strings.HasPrefix(e, c+sep):
-		return "another folder already syncs a directory inside this path"
-	}
-	return ""
+	return newPlace(candidate).overlapWith(existing)
 }
