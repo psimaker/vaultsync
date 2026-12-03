@@ -509,11 +509,19 @@ extension EngineBridgeSuites {
                 listedBefore.withLock { $0 = listed }
 
                 let poll = Task { await rig.manager._testPollOnce() }
-                await withCheckedContinuation { (read: CheckedContinuation<Void, Never>) in
+                let pollRead = await withCheckedContinuation { (read: CheckedContinuation<Bool, Never>) in
                     DispatchQueue.global().async {
-                        reached.wait()
-                        read.resume()
+                        read.resume(returning: reached.wait(timeout: .now() + 30) == .success)
                     }
+                }
+                guard pollRead else {
+                    // An engine that stopped before the poll's check: the
+                    // poll returns without reading, and the test fails
+                    // instead of waiting for good.
+                    Issue.record("the poll did not read the folder list within 30 seconds")
+                    release.signal()
+                    await poll.value
+                    return
                 }
                 if removes {
                     // The engine removes the vault; the removal's own read
