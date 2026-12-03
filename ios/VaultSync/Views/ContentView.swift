@@ -271,7 +271,7 @@ struct ContentView: View {
         .sheet(item: $shareTargetPickerFolder) { folder in
             ShareTargetPickerView(
                 shareLabel: folder.label.isEmpty ? folder.id : folder.label,
-                defaultName: VaultManager.sanitizeDirectoryName(folder.label.isEmpty ? folder.id : folder.label),
+                defaultName: VaultManager.shareFolderName(folderID: folder.id, label: folder.label),
                 eligibleVaults: vaultManager.eligibleShareTargets(syncthingManager: syncthingManager),
                 onConfirm: { targetName in
                     shareAccept.acceptManually(folder: folder, intoTargetNamed: targetName)
@@ -769,7 +769,8 @@ struct ContentView: View {
     private func openDesignPreviewScreen() {
         let notes = DesignPreviewFixture.notesID
         switch DesignPreviewFixture.screen {
-        case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .syncing, .onboarding, .onboardingShare:
+        case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .vaultGoneOthersSync, .syncing, .onboarding, .onboardingShare,
+             .copyInPlace, .folderUnchecked:
             break
         case .devices:
             selectedTab = .devices
@@ -778,7 +779,7 @@ struct ContentView: View {
             devicesPath = [.device(id: DesignPreviewFixture.serverID)]
         case .vault:
             syncPath = [.vault(id: notes)]
-        case .vaultFolderMissing:
+        case .vaultFolderMissing, .copyInPlacePage, .folderUncheckedPage:
             syncPath = [.vault(id: DesignPreviewFixture.workID)]
         case .conflicts:
             syncPath = [.vault(id: notes), .conflicts(folderID: notes, pathPrefix: nil)]
@@ -1160,7 +1161,9 @@ struct ContentView: View {
         // with a context-free "Accept Pending Share" (#187 review). It still
         // drives the hero through the full list (`headerState`).
         let issues = syncthingManager.unresolvedIssues.filter { $0.kind != .pendingShares }
-        let unreachable = syncthingManager.unreachableFolders
+        // The cards judge by the selected folder the folder picker will ask
+        // with: none once access to it is lost (#310).
+        let unreachable = syncthingManager.unreachableFolders(selectedFolderReadable: vaultManager.isAccessible)
         let folderErrorIDs = folderErrorCardIDs(excluding: unreachable)
         if currentSyncError != nil || !unreachable.isEmpty || !folderErrorIDs.isEmpty || !issues.isEmpty {
             VaultSectionHeader(L10n.tr("Sync Issues"))
@@ -2149,7 +2152,7 @@ struct ContentView: View {
 
 #Preview {
     let syncthing = SyncthingManager()
-    let vault = VaultManager()
+    let vault = VaultManager(environment: .live(syncthingManager: syncthing))
     ContentView(
         syncthingManager: syncthing,
         vaultManager: vault,

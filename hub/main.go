@@ -172,8 +172,11 @@ Environment: SYNCTHING_CONFIG, SYNCTHING_API_URL, VAULTSYNC_HUB_STATE,
 `)
 }
 
-func connect(ctx context.Context, cfg config, wait time.Duration) (*SyncthingClient, error) {
-	client, det, err := waitForSyncthing(ctx, cfg.apiURL, wait, func(msg string) { fmt.Println(msg) })
+// connect finds the Hub's Syncthing. throughMigration: wait while Syncthing
+// migrates its database (serve, init) instead of saying so at once (status,
+// vault) — decision 100.
+func connect(ctx context.Context, cfg config, wait time.Duration, throughMigration bool) (*SyncthingClient, error) {
+	client, det, err := waitForSyncthing(ctx, cfg.apiURL, wait, throughMigration, func(msg string) { fmt.Println(msg) })
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +192,7 @@ func cmdInit(ctx context.Context, cfg config, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	client, err := connect(ctx, cfg, syncthingWaitInit)
+	client, err := connect(ctx, cfg, syncthingWaitInit, true)
 	if err != nil {
 		return err
 	}
@@ -258,7 +261,7 @@ func cmdServe(ctx context.Context, cfg config, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	client, err := connect(ctx, cfg, syncthingWaitInit)
+	client, err := connect(ctx, cfg, syncthingWaitInit, true)
 	if err != nil {
 		return err
 	}
@@ -413,7 +416,7 @@ func fileCount(n int64) string {
 // --- status -----------------------------------------------------------------
 
 func cmdStatus(ctx context.Context, cfg config) error {
-	client, err := connect(ctx, cfg, 10*time.Second)
+	client, err := connect(ctx, cfg, 10*time.Second, false)
 	if err != nil {
 		return err
 	}
@@ -533,7 +536,7 @@ func cmdVault(ctx context.Context, cfg config, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: vault list | vault create NAME | vault adopt NAME")
 	}
-	client, err := connect(ctx, cfg, 10*time.Second)
+	client, err := connect(ctx, cfg, 10*time.Second, false)
 	if err != nil {
 		return err
 	}
@@ -582,7 +585,11 @@ func cmdPair(ctx context.Context, cfg config, args []string) error {
 	}
 
 	// Local Syncthing first: pairing without it has nothing to pair.
-	local, det, err := waitForSyncthing(ctx, "", 5*time.Second, nil)
+	local, det, err := waitForSyncthing(ctx, "", 5*time.Second, false, nil)
+	if errors.Is(err, errSyncthingMigrating) {
+		// It runs; it does not answer yet (decision 100).
+		return fmt.Errorf("on this computer, %w", err)
+	}
 	if err != nil {
 		return fmt.Errorf("no running Syncthing found on this computer (%w)", err)
 	}
@@ -759,7 +766,7 @@ func chooseVault(vaults []vaultInfo) (string, bool, error) {
 		if err != nil {
 			return "", false, err
 		}
-		if _, err := slugify(name); err != nil {
+		if err := checkVaultName(name); err != nil {
 			fmt.Println("  ", err)
 			continue
 		}
@@ -790,7 +797,7 @@ func acceptShareLocally(ctx context.Context, local *SyncthingClient, prov *provi
 	return join.AcceptShare(ctx, join.Local{
 		Client:   local,
 		DirState: prov.dirState,
-		Mkdir:    prov.mkdir,
+		Mkdir:    func(path string) error { _, err := prov.mkdir(path); return err },
 		Reporter: join.TextReporter{W: os.Stdout},
 	}, hubID, myID, v, path)
 }

@@ -91,7 +91,11 @@ struct Issue315CopiedMarkerTests {
                 reason: "folder_path_missing",
                 hasObsidianMapping: true,
                 foundDirectoryIsNotItsStorage: refused,
-                syncsSelectedFolderItself: wholeFolder
+                syncsSelectedFolderItself: wholeFolder,
+                // No other vault is set up in the selected folder, so the
+                // card offers Reconnect and its text names the selection
+                // (#310: a card names no selection it does not offer).
+                selectedFolderVaults: .known([])
             )
         }
         let gone = folder(refused: false).explanation
@@ -462,6 +466,10 @@ extension EngineBridgeSuites {
             // consent to sync into the directory of that name.
             let root = ManualShareTargetStore.rootKey(rig.secondRoot.path)
             ManualShareTargetStore.setTarget("Vault", forFolder: rig.folderID, underRoot: root)
+            // The folder's state as the app polls it, known at the removal:
+            // without any, the removal drops the consent by itself (#329).
+            let polled = try #require(SyncBridgeService.getFolderStatus(folderID: rig.folderID))
+            rig.manager._testSetFolderStatuses([rig.folderID: SyncthingManager.FolderStatusInfo(payload: polled)])
 
             #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
             #expect(rig.manager.foldersWithoutTheirStorage.isEmpty)
@@ -480,6 +488,10 @@ extension EngineBridgeSuites {
             ManualShareTargetStore.setTarget("Vault", forFolder: rig.folderID, underRoot: root)
             await rig.manager.reconcileFolderPaths(obsidianRoot: rig.firstRoot.path).value
             #expect(rig.manager.pathSettlement.settled)
+            // The folder's state as the app polls it, known at the removal:
+            // without any, the removal drops the consent by itself (#329).
+            let polled = try #require(SyncBridgeService.getFolderStatus(folderID: rig.folderID))
+            rig.manager._testSetFolderStatuses([rig.folderID: SyncthingManager.FolderStatusInfo(payload: polled)])
 
             #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
             #expect(ManualShareTargetStore.consentRoot(forFolder: rig.folderID) == root)
@@ -498,6 +510,10 @@ extension EngineBridgeSuites {
             // find a copy in this vault's place.
             let underWay = rig.manager._testBeginReconcile()
             #expect(!rig.manager.pathSettlement.settled)
+            // The folder's state as the app polls it, known at the removal:
+            // without any, the removal drops the consent by itself (#329).
+            let polled = try #require(SyncBridgeService.getFolderStatus(folderID: rig.folderID))
+            rig.manager._testSetFolderStatuses([rig.folderID: SyncthingManager.FolderStatusInfo(payload: polled)])
             #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
             #expect(ManualShareTargetStore.target(forFolder: rig.folderID) == "Vault")
             #expect(ManualShareTargetStore.consentRoot(forFolder: rig.folderID) == nil)

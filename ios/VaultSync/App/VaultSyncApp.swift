@@ -24,7 +24,9 @@ struct VaultSyncApp: App {
 
     init() {
         let syncthing = SyncthingManager()
-        let vault = VaultManager()
+        // The grant asks the engine's manager which vaults sync in the
+        // selected folder before it takes another one (#310, decision 060).
+        let vault = VaultManager(environment: .live(syncthingManager: syncthing))
         _syncthingManager = State(initialValue: syncthing)
         _vaultManager = State(initialValue: vault)
         _shareAccept = State(initialValue: ShareAcceptCoordinator(
@@ -39,6 +41,10 @@ struct VaultSyncApp: App {
         )
         BackgroundSyncService.registerTasks()
         logger.info("VaultSync starting")
+        #if DEBUG && targetEnvironment(simulator)
+        // Writes the widget snapshot a widget-preview run names (#510).
+        WidgetPreviewFixture.applyIfRequested()
+        #endif
         #if DEBUG
         // LAB: make the effective relay target visible/verifiable. Production
         // unless RELAY_BASE_URL_OVERRIDE is set (DEBUG only). Compiled out of release.
