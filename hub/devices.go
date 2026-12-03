@@ -89,12 +89,26 @@ func cmdDevice(ctx context.Context, cfg config, args []string) error {
 
 // openTerminal is the terminal the question is asked on: /dev/tty, which a
 // `docker compose exec` without -T provides and a script usually does not.
+// On Windows openTTY hands out standard input, which a script can fill; it
+// counts only while it is a console, so piped input never stands in for
+// --confirm (decision 094 (5)).
 func openTerminal() (io.ReadCloser, error) {
 	f, err := openTTY()
 	if err != nil {
 		return nil, err
 	}
+	if !isCharDevice(f) {
+		closeTTY(f)
+		return nil, errors.New("standard input is not a terminal")
+	}
 	return ttyFile{f}, nil
+}
+
+// isCharDevice reports whether f is a character device: a terminal or a
+// console, never a pipe or a file.
+func isCharDevice(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 type ttyFile struct{ *os.File }
@@ -120,6 +134,12 @@ func removeDevice(ctx context.Context, client *SyncthingClient, arg string, o re
 	devices, err := client.Devices(ctx)
 	if err != nil {
 		return unreachable(err)
+	}
+	// Syncthing always lists itself. A list without the Hub is no answer,
+	// and an empty one would drop a record by its full ID while the device
+	// is still there.
+	if !listsDevice(devices, myID) {
+		return errors.New("the Hub's Syncthing answered without a list of its devices, so what it has is not known. Nothing was removed")
 	}
 	var matches []deviceConfig
 	for _, d := range devices {
@@ -162,6 +182,9 @@ func removeDevice(ctx context.Context, client *SyncthingClient, arg string, o re
 	if err != nil {
 		return unreachable(err)
 	}
+	if folders == nil {
+		return errors.New("the Hub's Syncthing answered without a list of its vaults, so what it shares with the device is not known. Nothing was removed")
+	}
 	vaults, alone := vaultsOf(folders, myID, d.DeviceID)
 	seen, known := readLastSeen(ctx, client)[d.DeviceID]
 	describeRemoval(o.out, d, seen, known, vaults, alone)
@@ -181,18 +204,27 @@ func removeDevice(ctx context.Context, client *SyncthingClient, arg string, o re
 		return err
 	}
 	if err := client.RemoveDevice(ctx, d.DeviceID); err != nil {
-		if ctx.Err() != nil {
-			return fmt.Errorf("interrupted while the Hub's Syncthing removed %s, so whether it is removed is not known. Its record in the Hub's state file is kept. Run this command again with its full ID, %s: it removes the device if the Hub's Syncthing still lists it, and drops the record if not", deviceLabel(d), d.DeviceID)
-		}
 		// Syncthing applies a change before it saves it, and answers an
 		// error when the save fails (a full or read-only disk): the device is
 		// then gone until Syncthing's next start, which reads the old
 		// configuration back. A run in that window would find no device and
-		// drop the record, so the text sends the operator through a restart
-		// first.
-		return fmt.Errorf("the Hub's Syncthing answered the removal of %s with an error (%v), so it is not removed for good: it may still be on the Hub, or be taken off without the change saved and be back on its vaults after Syncthing's next start. Its record in the Hub's state file is kept. Once the cause is fixed, restart the Hub's Syncthing (with the compose setup, `docker compose restart syncthing`), then run this command again with its full ID, %s", deviceLabel(d), err, d.DeviceID)
+		// drop the record, so every text here sends the operator through a
+		// restart first — also where no answer came, since the change may
+		// have been applied and its save have failed all the same.
+		restart := func(first string) string {
+			return fmt.Sprintf("it may still be on the Hub, or be taken off without the change saved and be back on its vaults after Syncthing's next start. Its record in the Hub's state file is kept. %s the Hub's Syncthing (with the compose setup, `docker compose restart syncthing`), then run this command again with its full ID, %s", first, d.DeviceID)
+		}
+		var apiErr *apiError
+		switch {
+		case errors.As(err, &apiErr):
+			return fmt.Errorf("the Hub's Syncthing answered the removal of %s with an error (%v), so it is not removed for good: %s", deviceLabel(d), err, restart("Once the cause is fixed, restart"))
+		case ctx.Err() != nil:
+			return fmt.Errorf("the command was interrupted while the Hub's Syncthing removed %s, so whether it is removed is not known: %s", deviceLabel(d), restart("Restart"))
+		default:
+			return fmt.Errorf("the Hub's Syncthing did not answer the removal of %s (%v), so whether it is removed is not known: %s", deviceLabel(d), err, restart("Restart"))
+		}
 	}
-	if err := checkRemoved(ctx, client, d); err != nil {
+	if err := checkRemoved(ctx, client, myID, d); err != nil {
 		return err
 	}
 	if _, err := o.forget(d.DeviceID); err != nil {
@@ -392,7 +424,7 @@ func confirmRemoval(ctx context.Context, d deviceConfig, o removeOptions) error 
 // removal (decision 094 (2)): an answer without an error is not yet a
 // removal — a Syncthing that has begun a database migration answers every
 // request so.
-func checkRemoved(ctx context.Context, client *SyncthingClient, d deviceConfig) error {
+func checkRemoved(ctx context.Context, client *SyncthingClient, myID string, d deviceConfig) error {
 	answered := fmt.Sprintf("the Hub's Syncthing answered the removal of %s without an error", deviceLabel(d))
 	again := fmt.Sprintf("Its record in the Hub's state file is kept. Run this command again with its full ID, %s, to finish: it removes the device if the Hub's Syncthing still lists it, and drops the record if not", d.DeviceID)
 	unread := func(what string, err error) error {
@@ -405,6 +437,9 @@ func checkRemoved(ctx context.Context, client *SyncthingClient, d deviceConfig) 
 	if err != nil {
 		return unread("its devices", err)
 	}
+	if !listsDevice(devices, myID) {
+		return fmt.Errorf("%s, but answered without a list of its devices when asked. %s", answered, again)
+	}
 	for _, x := range devices {
 		if x.DeviceID == d.DeviceID {
 			return fmt.Errorf("%s but still lists the device, so it is not removed. Its record in the Hub's state file is kept. Run this command again with its full ID, %s", answered, d.DeviceID)
@@ -414,6 +449,9 @@ func checkRemoved(ctx context.Context, client *SyncthingClient, d deviceConfig) 
 	if err != nil {
 		return unread("its vaults", err)
 	}
+	if folders == nil {
+		return fmt.Errorf("%s, but answered without a list of its vaults when asked. %s", answered, again)
+	}
 	for _, f := range folders {
 		for _, fd := range f.Devices {
 			if fd.DeviceID == d.DeviceID {
@@ -422,6 +460,17 @@ func checkRemoved(ctx context.Context, client *SyncthingClient, d deviceConfig) 
 		}
 	}
 	return nil
+}
+
+// listsDevice reports whether devices holds id. Syncthing always lists its
+// own device; a list without it is no answer.
+func listsDevice(devices []deviceConfig, id string) bool {
+	for _, d := range devices {
+		if d.DeviceID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // deviceLabel names a device as `status` does: short ID first, then its

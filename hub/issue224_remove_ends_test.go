@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -133,6 +135,22 @@ func TestIssue224_ARemovalNotReadBackKeepsTheRecordAndARunWithTheFullIDFinishesI
 			},
 		},
 		{
+			name:  "the device list comes back without an answer",
+			set:   func(f *fakeSyncthing) { f.readBackEmpty = map[string]bool{"/rest/config/devices": true} },
+			clear: func(f *fakeSyncthing) { f.readBackEmpty = nil },
+			want: []string{
+				"the Hub's Syncthing answered the removal of BBBBBBB (hermes) without an error, but answered without a list of its devices when asked. Its record in the Hub's state file is kept. Run this command again with its full ID, " + idOldHermes + ", to finish",
+			},
+		},
+		{
+			name:  "the vault list comes back without an answer",
+			set:   func(f *fakeSyncthing) { f.readBackEmpty = map[string]bool{"/rest/config/folders": true} },
+			clear: func(f *fakeSyncthing) { f.readBackEmpty = nil },
+			want: []string{
+				"the Hub's Syncthing answered the removal of BBBBBBB (hermes) without an error, but answered without a list of its vaults when asked. Its record in the Hub's state file is kept. Run this command again with its full ID, " + idOldHermes + ", to finish",
+			},
+		},
+		{
 			name:  "the answer changed nothing",
 			set:   func(f *fakeSyncthing) { f.delIgnored = true },
 			clear: func(f *fakeSyncthing) { f.delIgnored = false },
@@ -175,6 +193,114 @@ func TestIssue224_ARemovalNotReadBackKeepsTheRecordAndARunWithTheFullIDFinishesI
 				t.Fatalf("devices after the run with the full ID: %v", got)
 			}
 		})
+	}
+}
+
+// A list that comes back without a body is no answer: an empty device list
+// would make the device look gone and drop its record by its full ID while
+// the Hub's Syncthing still has it and shares its vaults with it.
+func TestIssue224_AListWithoutAnAnswerRemovesNothing(t *testing.T) {
+	for _, tc := range []struct{ path, want string }{
+		{"/rest/config/devices", "the Hub's Syncthing answered without a list of its devices, so what it has is not known. Nothing was removed"},
+		{"/rest/config/folders", "the Hub's Syncthing answered without a list of its vaults, so what it shares with the device is not known. Nothing was removed"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			fx := newRemoveFixture(t)
+			fx.fake.mu.Lock()
+			fx.fake.emptyAnswer = map[string]bool{tc.path: true}
+			fx.fake.mu.Unlock()
+			err := removeDevice(context.Background(), fx.client, idOldHermes, fx.options(idOldHermes, nil))
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("got  %v\nwant %s\n%s", err, tc.want, fx.out)
+			}
+			fx.nothingRemoved(t, err)
+		})
+	}
+}
+
+// When the removal gets no answer — the connection drops, or the command is
+// interrupted while it waits — the change may have been applied and its save
+// have failed, which Syncthing's next start undoes. A run with the full ID
+// before that start would find no device and drop the record, so the text
+// asks for the restart first, as after an error answer.
+func TestIssue224_ARemovalWithoutAnAnswerAsksForARestartFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(f *fakeSyncthing, cancel func())
+		want string
+	}{
+		{
+			name: "the connection drops",
+			set:  func(f *fakeSyncthing, cancel func()) { f.delNoAnswer = true },
+			want: "the Hub's Syncthing did not answer the removal of BBBBBBB (hermes) (",
+		},
+		{
+			name: "the command is interrupted",
+			set:  func(f *fakeSyncthing, cancel func()) { f.delInterrupt = cancel },
+			want: "the command was interrupted while the Hub's Syncthing removed BBBBBBB (hermes), so",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newRemoveFixture(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			fx.fake.mu.Lock()
+			tc.set(fx.fake, cancel)
+			fx.fake.mu.Unlock()
+			err := removeDevice(ctx, fx.client, "BBBBBBB", fx.options(idOldHermes, nil))
+			if err == nil {
+				t.Fatalf("a removal without an answer passed:\n%s", fx.out)
+			}
+			msg := err.Error()
+			for _, want := range []string{
+				tc.want,
+				"so whether it is removed is not known: it may still be on the Hub, or be taken off without the change saved and be back on its vaults after Syncthing's next start",
+				"Its record in the Hub's state file is kept",
+				"Restart the Hub's Syncthing (with the compose setup, `docker compose restart syncthing`), then run this command again with its full ID, " + idOldHermes,
+			} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("the text lacks %q:\n%s", want, msg)
+				}
+			}
+			if strings.Contains(msg, "answered the removal") || strings.Contains(msg, "drop") {
+				t.Errorf("the text claims an answer, or leads to dropping the record:\n%s", msg)
+			}
+			if strings.Contains(fx.out.String(), "✓") {
+				t.Errorf("a removal without an answer was called done:\n%s", fx.out)
+			}
+			if got := fx.recordIDs(t); !reflect.DeepEqual(got, sortedIDs(idOldHermes, idNewHermes, idLaptop)) {
+				t.Fatalf("records after a removal without an answer: %v", got)
+			}
+			fx.fake.mu.Lock()
+			deletes := len(fx.fake.deviceDeletes)
+			fx.fake.mu.Unlock()
+			if deletes != 1 {
+				t.Fatalf("%d removals were sent, want 1", deletes)
+			}
+		})
+	}
+}
+
+// On Windows the question is asked on standard input, which a script can
+// fill. Only a console counts as the terminal there: piped input or a file
+// never stands in for --confirm with the full ID (decision 094 (5)).
+func TestIssue224_PipedInputIsNoTerminal(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if isCharDevice(r) {
+		t.Fatal("a pipe was taken for a terminal")
+	}
+	f, err := os.Create(filepath.Join(t.TempDir(), "answer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isCharDevice(f) {
+		t.Fatal("a file was taken for a terminal")
 	}
 }
 
@@ -261,9 +387,9 @@ func TestIssue224_ADevicesNameIsCleanedInEveryLineDeviceRemovePrints(t *testing.
 		return fx
 	}
 	var printed []string
-	run := func(name string, fx *removeFixture, arg string, o removeOptions, wantLabel string) {
+	runCtx := func(ctx context.Context, name string, fx *removeFixture, arg string, o removeOptions, wantLabel string) {
 		t.Helper()
-		err := removeDevice(context.Background(), fx.client, arg, o)
+		err := removeDevice(ctx, fx.client, arg, o)
 		text := fx.out.String()
 		if err != nil {
 			text += "error: " + err.Error()
@@ -272,6 +398,10 @@ func TestIssue224_ADevicesNameIsCleanedInEveryLineDeviceRemovePrints(t *testing.
 			t.Errorf("%s: the text lacks %q:\n%s", name, wantLabel, text)
 		}
 		printed = append(printed, name+"\n"+text)
+	}
+	run := func(name string, fx *removeFixture, arg string, o removeOptions, wantLabel string) {
+		t.Helper()
+		runCtx(context.Background(), name, fx, arg, o, wantLabel)
 	}
 	label := func(id string) string { return shortDeviceID(id) + " (" + clean + ")" }
 
@@ -306,6 +436,23 @@ func TestIssue224_ADevicesNameIsCleanedInEveryLineDeviceRemovePrints(t *testing.
 	fx.fake.delIgnored = true
 	fx.fake.mu.Unlock()
 	run("a removal not read back", fx, "BBBBBBB", fx.options(idOldHermes, nil), "the removal of "+label(idOldHermes)+" without an error")
+	fx = dirtyFixture(t)
+	fx.fake.mu.Lock()
+	fx.fake.delNoAnswer = true
+	fx.fake.mu.Unlock()
+	run("a removal without an answer", fx, "BBBBBBB", fx.options(idOldHermes, nil), "did not answer the removal of "+label(idOldHermes))
+	fx = dirtyFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fx.fake.mu.Lock()
+	fx.fake.delInterrupt = cancel
+	fx.fake.mu.Unlock()
+	runCtx(ctx, "an interrupt during the removal", fx, "BBBBBBB", fx.options(idOldHermes, nil), "interrupted while the Hub's Syncthing removed "+label(idOldHermes))
+	fx = dirtyFixture(t)
+	fx.fake.mu.Lock()
+	fx.fake.connFail = true
+	fx.fake.mu.Unlock()
+	run("connections not read", fx, "BBBBBBB", fx.options(idOldHermes, nil), "did not say whether "+label(idOldHermes)+" is connected")
 	fx = dirtyFixture(t)
 	o := fx.options(idOldHermes, nil)
 	o.forget = func(string) (*pairedDevice, error) { return nil, errors.New("disk full") }

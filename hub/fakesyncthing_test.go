@@ -50,7 +50,12 @@ type fakeSyncthing struct {
 	delIgnored     bool            // the answer is 200 and nothing changes, as from a Syncthing that has begun a migration
 	delKeepsShares bool            // the device leaves the list but stays on its folders (no real engine does)
 	readBackFails  map[string]bool // once a device was deleted, a GET of this path answers 500
+	emptyAnswer    map[string]bool // a GET of this path answers 200 without a body (no real engine does)
+	readBackEmpty  map[string]bool // once a device was deleted, a GET of this path answers 200 without a body
+	delNoAnswer    bool            // the change is applied, then the connection closes without an answer
+	delInterrupt   func()          // called once the change is applied; no answer follows until the request ends
 	connReads      int             // reads of /rest/system/connections
+	connFail       bool            // /rest/system/connections answers 500
 }
 
 const (
@@ -122,6 +127,9 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "busy", http.StatusInternalServerError)
 		return
 	}
+	if r.Method == http.MethodGet && (f.emptyAnswer[path] || (len(f.deviceDeletes) > 0 && f.readBackEmpty[path])) {
+		return
+	}
 	switch {
 	case path == "/rest/system/ping":
 		write(map[string]string{"ping": "pong"})
@@ -129,6 +137,10 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 		write(map[string]string{"myID": f.myID})
 	case path == "/rest/system/connections":
 		f.connReads++
+		if f.connFail {
+			http.Error(w, "busy", http.StatusInternalServerError)
+			return
+		}
 		conns := map[string]any{}
 		for id, c := range f.connected {
 			conns[id] = map[string]any{"connected": c}
@@ -210,6 +222,25 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 		// 500 when the save fails (lib/api/confighandler.go, finish).
 		if f.delUnsaved {
 			http.Error(w, "saving the configuration: read-only file system", http.StatusInternalServerError)
+			return
+		}
+		if f.delNoAnswer {
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				f.t.Errorf("hijack: %v", err)
+				return
+			}
+			conn.Close()
+			return
+		}
+		if f.delInterrupt != nil {
+			f.delInterrupt()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+				f.t.Errorf("the removal's request did not end after the interrupt")
+			}
+			return
 		}
 	case path == "/rest/config/folders" && r.Method == http.MethodGet:
 		write(f.folders)
