@@ -17,9 +17,9 @@ extension EngineBridgeSuites {
         private static let baselineKey = "conflict-notification-last-count-v1"
 
         private func waitUntil(seconds: Double = 20, _ condition: () -> Bool) async -> Bool {
-            let deadline = Date().addingTimeInterval(seconds)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
             while !condition() {
-                if Date() >= deadline { return false }
+                if ContinuousClock.now >= deadline { return false }
                 try? await Task.sleep(for: .milliseconds(100))
             }
             return true
@@ -46,6 +46,10 @@ extension EngineBridgeSuites {
                 try? FileManager.default.removeItem(at: sandbox)
             }
 
+            // The manager's clock stands still, so the device below stays
+            // within the engine's first minute however long the setup takes.
+            let frozen = Date()
+            manager.now = { frozen }
             BackgroundSyncService.setSceneActive(true)
             await manager.start()
             try #require(manager.isRunning)
