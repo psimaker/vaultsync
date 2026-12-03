@@ -209,7 +209,8 @@ vaultsync uninstall    # remove the background service; vaults stay
 
 `vaultsync start`, `stop` and `uninstall` given at the same time, from the
 menu and a terminal for instance, take turns on the background service: each
-waits for the one before it, then acts on what that one left.
+waits for the one before it, says that it waits, then acts on what that one
+left. Ctrl-C ends that wait without changing anything.
 
 `vaultsync uninstall --remove-data` takes the sync engine's program and data
 first, and VaultSync's own copy and its record (`agent.json`) last: a removal
@@ -227,8 +228,8 @@ again, and vault files stay where they are.
 `vaultsync uninstall --remove-data` refuses while a `vaultsync run`, `pair`
 or `setup` is in progress or a menu-bar app you opened yourself runs — stop
 or quit them first; the icon VaultSync opened at login it quits itself. It
-also refuses for the moment a `vaultsync start` or `stop` is at work on the
-background service; run it again once that is done. It
+also refuses for the moment a `vaultsync start`, `stop` or another removal is
+at work on the background service; run it again once that is done. It
 refuses before it touches the background service or VaultSync's files (only
 an app you opened in the very moment the one at login was starting is found
 after that one's start at login is removed). On a Mac, run it from your own session: it must be

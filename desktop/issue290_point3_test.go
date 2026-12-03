@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -394,8 +395,9 @@ func TestIssue290_AStopWaitsForTheGuardsLookAndAct(t *testing.T) {
 }
 
 // A wait for start.lock ends: past startLockWait start, stop and the
-// service's removal refuse, say that another start or stop is at work and to
-// run the command again, and touch nothing of the service (decision 098).
+// service's removal refuse, say that another start, stop or removal is at
+// work and to run the command again, and touch nothing of the service
+// (decision 098).
 func TestIssue290_AWaitForTheStartLockEnds(t *testing.T) {
 	saved := startLockWait
 	startLockWait = map[string]time.Duration{"darwin": 50 * time.Millisecond, "linux": 50 * time.Millisecond}
@@ -425,7 +427,7 @@ func TestIssue290_AWaitForTheStartLockEnds(t *testing.T) {
 			}
 			defer unlock()
 			err = c.cmd(a)
-			if err == nil || !strings.Contains(refusalText(err), "Another vaultsync start or stop is at work") || !strings.Contains(refusalText(err), c.again) {
+			if err == nil || !strings.Contains(refusalText(err), "Another vaultsync start, stop or removal is at work") || !strings.Contains(refusalText(err), c.again) {
 				t.Fatalf("past the wait: %v", err)
 			}
 			for _, call := range run.callsSoFar() {
@@ -437,5 +439,354 @@ func TestIssue290_AWaitForTheStartLockEnds(t *testing.T) {
 				t.Fatalf("the service's file: %v", err)
 			}
 		})
+	}
+}
+
+// serviceActions are the calls that change the service or the menu-bar
+// icon's start at login, as against the looks.
+func serviceActions(calls []string) []string {
+	var acts []string
+	for _, c := range calls {
+		for _, verb := range []string{"launchctl bootstrap", "launchctl bootout", "launchctl enable", "launchctl disable", "launchctl kickstart", "systemctl --user enable", "systemctl --user disable", "systemctl --user start", "systemctl --user stop", "systemctl --user restart", "systemctl --user daemon-reload"} {
+			if strings.HasPrefix(c, verb) {
+				acts = append(acts, c)
+			}
+		}
+	}
+	return acts
+}
+
+// A wait for start.lock says so, once — who waits, and for how long at
+// most — and ends with Ctrl-C. A command interrupted there touches nothing,
+// also once the lock comes free: an uninstall stopped in its wait does not
+// remove the service when the start, stop or removal it waited for is done
+// (decision 098).
+func TestIssue290_AWaitForTheStartLockSaysSoAndEndsWithCtrlC(t *testing.T) {
+	for name, c := range map[string]struct {
+		goos       string
+		command    string
+		args       []string
+		removeData bool
+		says       string
+	}{
+		"start on a Mac":                   {"darwin", "start", nil, false, "Nothing was changed."},
+		"stop on a Mac":                    {"darwin", "stop", nil, false, "Nothing was changed."},
+		"uninstall on a Mac":               {"darwin", "uninstall", []string{"--yes"}, false, "The background service was not removed. Run vaultsync uninstall again"},
+		"uninstall --remove-data on a Mac": {"darwin", "uninstall", []string{"--remove-data", "--yes"}, true, "The background service was not removed. Run vaultsync uninstall --remove-data again"},
+		"start on Linux":                   {"linux", "start", nil, false, "Nothing was changed."},
+		"stop on Linux":                    {"linux", "stop", nil, false, "Nothing was changed."},
+		"uninstall on Linux":               {"linux", "uninstall", []string{"--yes"}, false, "The background service was not removed. Run vaultsync uninstall again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var a *app
+			var run *fakeRunner
+			if c.goos == "darwin" {
+				a, run = darwinServiceOfThisBuild(t)
+			} else {
+				a, run = linuxServiceOfThisBuild(t)
+				run.unitActive, run.unitEnabled = true, true
+			}
+			withInstallLocks(t, a.lay)
+			out := &lockedBuffer{}
+			a.out = out
+			var unlock func()
+			take := func() {
+				u, err := lockFile(startLockPath(a.lay))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				unlock = u
+			}
+			if c.removeData {
+				// After the removal's probe, which would refuse beside a
+				// held start.lock at once: where it takes the menu-bar
+				// icon's start at login away (its second look at it).
+				looks := 0
+				run.onCall = func(call string) {
+					if strings.HasPrefix(call, "launchctl print "+a.svc.launchdTargetOf(trayLabel)) {
+						if looks++; looks == 2 {
+							take()
+						}
+					}
+				}
+			} else {
+				take()
+			}
+			t.Cleanup(func() {
+				if unlock != nil {
+					unlock()
+				}
+			})
+			ctx, cancel := context.WithCancelCause(context.Background())
+			defer cancel(nil)
+			errc := make(chan error, 1)
+			go func() {
+				switch c.command {
+				case "start":
+					errc <- a.startServiceUntil(ctx)
+				case "stop":
+					errc <- a.stopServiceUntil(ctx)
+				default:
+					errc <- a.uninstall(ctx, c.args)
+				}
+			}()
+			waiting := "this " + c.command + " waits for it, at most " + a.startLockWait().String()
+			for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out.String(), waiting); {
+				if time.Now().After(deadline) {
+					t.Fatalf("the wait was not said:\n%s", out.String())
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			before := len(run.callsSoFar())
+			cancel(stoppedBy{os.Interrupt})
+			unlock() // the start, stop or removal waited for is done
+			unlock = nil
+			var err error
+			select {
+			case err = <-errc:
+			case <-time.After(10 * time.Second):
+				t.Fatal("Ctrl-C did not end the wait")
+			}
+			// A command that took the lock after all would act within a
+			// second of its release.
+			time.Sleep(1200 * time.Millisecond)
+			if !errors.Is(err, errInterrupted) {
+				t.Fatalf("an interrupted wait ended with %v\n%s", err, out.String())
+			}
+			said := out.String()
+			if n := strings.Count(said, "Another vaultsync start, stop or removal of the background service is in progress"); n != 1 {
+				t.Fatalf("the wait was said %d times:\n%s", n, said)
+			}
+			if !strings.Contains(said, c.says) {
+				t.Fatalf("after Ctrl-C in the wait:\n%s", said)
+			}
+			if after := run.callsSoFar()[before:]; len(after) != 0 {
+				t.Fatalf("the service manager was asked after Ctrl-C: %v", after)
+			}
+			if acts := serviceActions(run.callsSoFar()); len(acts) != 0 {
+				t.Fatalf("the service was touched: %v", acts)
+			}
+			if _, err := os.Stat(mustUnitPath(t, a.svc)); err != nil {
+				t.Fatalf("the service's file: %v", err)
+			}
+			if c.removeData {
+				if _, err := os.Stat(a.lay.State); err != nil {
+					t.Fatalf("the record went: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// Decision 085's guard takes start.lock on a Mac only, and never waits for
+// it: one held there belongs to a start, stop or removal acting on the
+// service right now, whose outcome stands. The guard then does not look,
+// and the start says so — it changed something already, so it never says
+// it changed nothing. Under systemd it does not take it at all (#290,
+// point 3).
+func TestIssue290_TheGuardNeverWaitsForTheStartLock(t *testing.T) {
+	for name, c := range map[string]struct {
+		arrange func(t *testing.T) (*app, *fakeRunner)
+		says    string
+	}{
+		"a Mac": {func(t *testing.T) (*app, *fakeRunner) {
+			a, run := darwinServiceOfThisBuild(t)
+			holdEngineLock(t, a) // a living run, left alone
+			return a, run
+		}, "another vaultsync start, stop or removal is at work on it right now"},
+		"Linux": {func(t *testing.T) (*app, *fakeRunner) {
+			a, run := linuxServiceOfThisBuild(t)
+			run.unitActive, run.unitEnabled = true, true
+			holdEngineLock(t, a)
+			return a, run
+		}, "does not answer yet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, run := c.arrange(t)
+			quickAnswerWait(t) // and it gives no answer
+			held := false
+			a.svc.pause = func(d time.Duration) {
+				if d != startAnswerEvery || held {
+					return
+				}
+				held = true
+				unlock, err := lockFile(startLockPath(a.lay))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				t.Cleanup(unlock)
+			}
+			began := time.Now()
+			err := a.startService()
+			took := time.Since(began)
+			if !held {
+				t.Fatal("the start never waited for an answer, so this test tests nothing")
+			}
+			if err != nil || took > 5*time.Second {
+				t.Fatalf("the start beside a start.lock held after its own look-and-act: %v after %v\n%s", err, took, startText(a))
+			}
+			if !strings.Contains(startText(a), c.says) || strings.Contains(startText(a), "changed nothing") {
+				t.Fatalf("the start said:\n%s", startText(a))
+			}
+			calls := run.callsSoFar()
+			if countCalls(calls, "launchctl bootout") != 0 || countCalls(calls, "launchctl bootstrap") != 0 {
+				t.Fatalf("the guard acted beside the held lock: %v", calls)
+			}
+		})
+	}
+}
+
+// A removal while a start waits for the agent's answer: the start says that
+// the service was removed meanwhile — not launchd's error for a load of the
+// file the removal took away, and not to run setup again as if it had
+// failed — and loads nothing (#290, point 3).
+func TestIssue290_AStartOvertakenByARemovalSaysSo(t *testing.T) {
+	saved := engineOwnerGrace
+	engineOwnerGrace = 50 * time.Millisecond
+	t.Cleanup(func() { engineOwnerGrace = saved })
+	for name, arrange := range map[string]func(t *testing.T) (*app, *fakeRunner){
+		"a Mac, loaded afresh": darwinServiceOfThisBuild,
+		"a Mac, left alone": func(t *testing.T) (*app, *fakeRunner) {
+			a, run := darwinServiceOfThisBuild(t)
+			holdEngineLock(t, a)
+			return a, run
+		},
+		"Linux": linuxServiceOfThisBuild,
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, run := arrange(t)
+			quickAnswerWait(t)
+			removal := twin(a)
+			var removalErr error
+			removed, afterRemoval := false, 0
+			a.svc.pause = func(d time.Duration) {
+				if d != startAnswerEvery || removed {
+					return
+				}
+				removed = true
+				removalErr = removal.uninstall(context.Background(), []string{"--yes"})
+				afterRemoval = len(run.callsSoFar())
+			}
+			err := a.startService()
+			if !removed {
+				t.Fatal("the start never waited for an answer, so this test tests nothing")
+			}
+			if removalErr != nil {
+				t.Fatalf("the removal: %v", removalErr)
+			}
+			if err == nil || !strings.Contains(refusalText(err), "was removed while this start waited for it") {
+				t.Fatalf("the start overtaken by a removal: %v\n%s", err, startText(a))
+			}
+			if after := run.callsSoFar()[afterRemoval:]; len(serviceActions(after)) != 0 {
+				t.Fatalf("the start acted on the service after its removal: %v", after)
+			}
+			if _, err := os.Stat(mustUnitPath(t, a.svc)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the service's file: %v", err)
+			}
+		})
+	}
+}
+
+// A start.lock that cannot be taken — a link, a directory or a file
+// VaultSync may not open in its place, a file system without file locks —
+// is said before start, stop or a plain uninstall changes anything, the
+// menu-bar icon's start at login included, with the way out for each
+// cause (#290, point 3).
+func TestIssue290_AStartLockThatCannotBeTakenIsSaidWithItsWayOut(t *testing.T) {
+	causes := map[string]struct {
+		arrange func(t *testing.T, path string)
+		says    []string
+	}{
+		"a link": {func(t *testing.T, path string) {
+			if err := os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), path); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"a link or a directory stands in its place. Remove it", "then run vaultsync %s again"}},
+		"a directory": {func(t *testing.T, path string) {
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"a link or a directory stands in its place. Remove it", "then run vaultsync %s again"}},
+		"a file it may not open": {func(t *testing.T, path string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root opens what a permission keeps")
+			}
+			writeFile(t, path, "")
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"a file VaultSync may not open", "Remove it", "then run vaultsync %s again"}},
+		"no file locks": {func(t *testing.T, path string) {
+			saved := takeLockFile
+			takeLockFile = func(p string) (*lock.Handle, error) {
+				if p == path {
+					return nil, &os.PathError{Op: "flock", Path: p, Err: syscall.ENOLCK}
+				}
+				return saved(p)
+			}
+			t.Cleanup(func() { takeLockFile = saved })
+		}, []string{"does not support file locks, which VaultSync needs"}},
+	}
+	noLocks := map[string]string{
+		"darwin start":     "Its background service cannot run from there either.",
+		"darwin stop":      "launchctl disable gui/",
+		"darwin uninstall": "launchctl bootout gui/",
+		"linux start":      "Its background service cannot run from there either.",
+		"linux stop":       "systemctl --user disable --now vaultsync.service",
+		"linux uninstall":  "systemctl --user disable --now vaultsync.service, then delete",
+	}
+	for cause, c := range causes {
+		for _, goos := range []string{"darwin", "linux"} {
+			for _, command := range []string{"start", "stop", "uninstall"} {
+				t.Run(cause+", "+command+" on "+goos, func(t *testing.T) {
+					var a *app
+					var run *fakeRunner
+					if goos == "darwin" {
+						a, run = darwinServiceOfThisBuild(t)
+						writeFile(t, a.svc.trayPlistPath(), "the menu-bar icon's start at login")
+						run.trayLoaded = true
+					} else {
+						a, run = linuxServiceOfThisBuild(t)
+						run.unitActive, run.unitEnabled = true, true
+					}
+					c.arrange(t, startLockPath(a.lay))
+					var err error
+					switch command {
+					case "start":
+						err = a.startService()
+					case "stop":
+						err = a.stopService()
+					default:
+						err = a.uninstall(context.Background(), []string{"--yes"})
+					}
+					said := refusalText(err)
+					want := append([]string(nil), c.says...)
+					if cause == "no file locks" {
+						want = append(want, noLocks[goos+" "+command])
+					}
+					for _, w := range want {
+						if strings.Contains(w, "%s") {
+							w = strings.ReplaceAll(w, "%s", command)
+						}
+						if !strings.Contains(said, w) {
+							t.Fatalf("missing %q in: %v", w, err)
+						}
+					}
+					if acts := serviceActions(run.callsSoFar()); len(acts) != 0 {
+						t.Fatalf("something was changed before the refusal: %v", acts)
+					}
+					if _, err := os.Stat(mustUnitPath(t, a.svc)); err != nil {
+						t.Fatalf("the service's file: %v", err)
+					}
+					if goos == "darwin" {
+						if _, err := os.Stat(a.svc.trayPlistPath()); err != nil {
+							t.Fatalf("the menu-bar icon's start at login: %v", err)
+						}
+					}
+				})
+			}
+		}
 	}
 }

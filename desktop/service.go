@@ -769,6 +769,30 @@ func (s service) stopped() bool {
 	return false
 }
 
+// withoutFileLocks is the way out for command where VaultSync's folder is
+// on a file system without file locks: no vaultsync start, stop or
+// uninstall can take start.lock there (decision 098), so the service
+// manager's own commands do what stop and uninstall would. A run needs
+// file locks too, so there is no service there to start.
+func (s service) withoutFileLocks(command string) string {
+	path, err := s.unitPath()
+	if err != nil {
+		return "Its background service cannot run from there either."
+	}
+	file := tildePath(s.home, path)
+	switch {
+	case command == "stop" && s.goos == "darwin":
+		return fmt.Sprintf("Stop the service with launchd's own commands instead: launchctl disable %s, then launchctl bootout %s.", s.launchdTarget(), s.launchdTarget())
+	case command == "stop":
+		return fmt.Sprintf("Stop the service with systemd's own command instead: systemctl --user disable --now %s.", systemdUnit)
+	case command == "uninstall" && s.goos == "darwin":
+		return fmt.Sprintf("Remove the service with launchd's own commands instead: launchctl bootout %s, then delete %s; the same for %s, the menu-bar icon's start at login, where it is there.", s.launchdTarget(), file, trayLabel)
+	case command == "uninstall":
+		return fmt.Sprintf("Remove the service with systemd's own commands instead: systemctl --user disable --now %s, then delete %s and run systemctl --user daemon-reload.", systemdUnit, file)
+	}
+	return "Its background service cannot run from there either."
+}
+
 // launchdState reads a job's own state out of `launchctl print`: the first
 // "state =" line (the ones nested further down are its endpoints').
 func launchdState(print string) (string, bool) {

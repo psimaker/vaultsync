@@ -192,10 +192,15 @@ func (f *fakeRunner) run(name string, args ...string) (string, error) {
 	f.calls = append(f.calls, call)
 	if hook := f.onCall; hook != nil {
 		// Without the fake's lock: a hook may run another command against
-		// this fake meanwhile (#290, point 3).
-		f.mu.Unlock()
-		hook(call)
-		f.mu.Lock()
+		// this fake meanwhile (#290, point 3). Taken again however the hook
+		// ends — a t.Fatal in it ends this goroutine, and the deferred
+		// Unlock above must then find the lock held, or the whole test
+		// binary dies instead of one test failing.
+		func() {
+			f.mu.Unlock()
+			defer f.mu.Lock()
+			hook(call)
+		}()
 	}
 	if f.noSession {
 		if name == "launchctl" {
