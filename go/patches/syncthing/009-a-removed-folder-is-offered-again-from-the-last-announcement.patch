@@ -1,6 +1,6 @@
 --- a/lib/model/indexhandler.go
 +++ b/lib/model/indexhandler.go
-@@ -500,9 +500,61 @@
+@@ -500,9 +500,64 @@
  	indexHandlers *serviceMap[string, *indexHandler]
  	startInfos    map[string]*clusterConfigDeviceInfo
  	folderStates  map[string]*indexHandlerFolderState
@@ -13,7 +13,10 @@
 +	// VaultSync (#341): held by the cluster config handler from before it
 +	// lists the device's pending entries until it has expired them, and by
 +	// the replay of a removed folder from its read of the announcement until
-+	// its write. Taken before mut, never while mut is held.
++	// its write. It is taken first: whoever holds it may take the model's
++	// mut, this registry's mut, the configuration's lock and the database,
++	// and nothing takes it while holding one of those. A replay therefore
++	// waits while a cluster config from this connection is handled.
 +	announceMut sync.Mutex
  }
  
@@ -63,7 +66,7 @@
  type indexHandlerFolderState struct {
  	cfg    config.FolderConfiguration
  	runner service
-@@ -517,6 +569,7 @@
+@@ -517,6 +572,7 @@
  		indexHandlers: newServiceMap[string, *indexHandler](evLogger),
  		startInfos:    make(map[string]*clusterConfigDeviceInfo),
  		folderStates:  make(map[string]*indexHandlerFolderState),
@@ -126,7 +129,7 @@
  
  	m.globalRequestLimiter.SetCapacity(1024 * to.Options.MaxConcurrentIncomingRequestKiB())
  	m.folderIOLimiter.SetCapacity(to.Options.MaxFolderConcurrency())
-@@ -3124,8 +3154,106 @@
+@@ -3124,8 +3154,109 @@
  	}
  
  	return true
@@ -137,12 +140,14 @@
 +// connection that is up (VaultSync, #341). A device that goes on sharing a
 +// folder removed here announces it only when a connection is set up or its
 +// own configuration changes, so the offer used to come back only with the
-+// next connection. What is written is what that cluster config writes for a
-+// folder this side does not have (ccHandleFolders): the pending entry and,
-+// where the folder runs on the device, the index start info, so that an
-+// accept on this connection starts the index exchange instead of closing the
-+// connection at the device's first index. Nothing is closed and nothing is
-+// written to the configuration.
++// next connection. A folder the device keeps paused is the exception: a
++// change to it while it is paused sends nothing, so its announcement can be
++// older than its sharing. What is written is what that cluster config
++// writes for a folder this side does not have (ccHandleFolders): the
++// pending entry and, where the folder runs on the device, the index start
++// info, so that an accept on this connection starts the index exchange
++// instead of closing the connection at the device's first index. Nothing is
++// closed and nothing is written to the configuration.
 +func (m *model) offerRemovedFoldersAgain(removedFolders map[string]struct{}, existingDevices map[protocol.DeviceID]config.DeviceConfiguration) {
 +	if len(removedFolders) == 0 {
 +		return
@@ -186,7 +191,8 @@
 +// its announcement, under the lock its cluster config handler holds from its
 +// listing of the device's pending entries to their expiry (ccHandleFolders):
 +// an announcement that no longer holds the folder either comes first and is
-+// read here, or comes after and expires what was written.
++// read here, or comes after and expires what was written. That holds within
++// one connection: a new connection's handler takes its own registry's lock.
 +func (m *model) offerRemovedFolderAgain(folderID string, device protocol.DeviceID, r *indexHandlerRegistry, now time.Time) (updatedPendingFolder, bool) {
 +	r.lockAnnouncements()
 +	defer r.unlockAnnouncements()
