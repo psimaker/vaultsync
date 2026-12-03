@@ -271,6 +271,15 @@ extension EngineBridgeSuites {
                 manager._testSetFolderStatuses([folderID: SyncthingManager.FolderStatusInfo(payload: status)])
                 return manager
             }
+
+        /// A manager over the running engine, as the app holds it: what a
+        /// return to the app asks the engine, and what it raises.
+        func adoptingManager() -> SyncthingManager {
+            BackgroundSyncService.lifecycleLock.withLock { $0.releaseForeground() }
+            let manager = SyncthingManager()
+            #expect(manager.adoptRunningEngine())
+            return manager
+        }
         }
 
         @MainActor
@@ -334,6 +343,63 @@ extension EngineBridgeSuites {
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: rig.stfolder.path)
             let back = try #require(await rig.status(reason: nil))
             #expect(rig.manager(with: back).folderUserError(folderID: rig.folderID) == nil)
+        }
+
+        /// A return to the app asks the engine to rescan every vault, and
+        /// when every rescan is refused the last refusal becomes the app's
+        /// error above the vault cards ("Could Not Start Sync"). For such a
+        /// vault it says the card's words, never "an unexpected error", and
+        /// it goes with the next request once the vault's own folder is
+        /// back. Until the fix for #374 also leaves these refusals to
+        /// the vault's own card, this is what is shown.
+        @MainActor
+        @Test("A return to the app over a vault with a copy in its place raises the card's words, and nothing stays once its own folder is back")
+        func foregroundSyncOverACopyInPlace() async throws {
+            let rig = try await Rig()
+            let manager = rig.adoptingManager()
+            defer { manager.stop(); rig.tearDown() }
+
+            let copied = rig.own.appendingPathComponent(".stfolder-copy", isDirectory: true)
+            try FileManager.default.copyItem(at: rig.stfolder, to: copied)
+            try FileManager.default.moveItem(at: rig.stfolder, to: rig.kept)
+            try FileManager.default.moveItem(at: copied, to: rig.stfolder)
+            _ = try #require(await rig.status(reason: "folder_not_its_directory"))
+
+            await manager.performForegroundSync()
+            let raised = try #require(manager.userError, "nothing raised: \(manager.error ?? "")")
+            #expect(raised.category == .folderIsACopy, "\(manager.error ?? "")")
+            #expect(raised.title == L10n.tr("The Folder Found Is a Copy"))
+            #expect(raised.message == L10n.tr(Issue329CopyInItsOwnPlaceTests.copyKey))
+
+            try FileManager.default.removeItem(at: rig.stfolder)
+            try FileManager.default.moveItem(at: rig.kept, to: rig.stfolder)
+            _ = try #require(await rig.status(reason: nil))
+            await manager.performForegroundSync()
+            #expect(manager.userError == nil, "still raised: \(manager.userError?.title ?? "")")
+            #expect(manager.error == nil)
+        }
+
+        @MainActor
+        @Test("A return to the app over a vault whose check could not be made raises that card's words, and nothing stays once it can be checked")
+        func foregroundSyncOverAnUncheckedFolder() async throws {
+            let rig = try await Rig()
+            let manager = rig.adoptingManager()
+            defer { manager.stop(); rig.tearDown() }
+
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: rig.stfolder.path)
+            _ = try #require(await rig.status(reason: "folder_directory_unchecked"))
+
+            await manager.performForegroundSync()
+            let raised = try #require(manager.userError, "nothing raised: \(manager.error ?? "")")
+            #expect(raised.category == .folderUnchecked, "\(manager.error ?? "")")
+            #expect(raised.title == L10n.tr(Issue329CopyInItsOwnPlaceTests.uncheckedTitleKey))
+            #expect(raised.message == L10n.tr(Issue329CopyInItsOwnPlaceTests.uncheckedKey))
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: rig.stfolder.path)
+            _ = try #require(await rig.status(reason: nil))
+            await manager.performForegroundSync()
+            #expect(manager.userError == nil, "still raised: \(manager.userError?.title ?? "")")
+            #expect(manager.error == nil)
         }
     }
 }
