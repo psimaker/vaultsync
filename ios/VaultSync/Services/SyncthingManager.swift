@@ -1638,7 +1638,9 @@ final class SyncthingManager {
     private func pollBridgeState() async {
         let currentEventCursor = lastBridgeEventID
         let attachment = engineAttachment
-        let snapshot: (String, String, PendingFolderRead, String, FolderRead)? = await Task.detached {
+        // The last element is the generation of the engine that answered the
+        // whole folder read, zero when no one engine did (#477).
+        let snapshot: (String, String, PendingFolderRead, String, FolderRead, Int64)? = await Task.detached {
             // Taken before anything is read: a background outcome seen
             // after this moment is not answered by this poll (#210).
             let readStartedAt = SyncthingManager.monotonicNow()
@@ -1671,7 +1673,10 @@ final class SyncthingManager {
                 engineRunningAcrossRead: generationBeforeFolders != 0
                     && generationBeforeFolders == generationAfterFolders
             )
-            return (devicesJSON, foldersJSON, pendingRead, eventsJSON, folderRead)
+            return (
+                devicesJSON, foldersJSON, pendingRead, eventsJSON, folderRead,
+                folderRead.engineRunningAcrossRead ? generationBeforeFolders : 0
+            )
         }.value
 
         guard let snapshot else {
@@ -1681,6 +1686,10 @@ final class SyncthingManager {
             handleEngineDeath(exitReason: exitReason)
             return
         }
+        // A stop or a reset since this poll began cleared what the manager
+        // shows; what the poll read describes the engine before it and
+        // applies nothing (#477, decision 039).
+        guard attachment == engineAttachment else { return }
 
         // Decode on main — lightweight after the bridge calls are done.
         // Folders must be applied before devices so applyDeviceList sees the
@@ -1734,9 +1743,16 @@ final class SyncthingManager {
             deviceNamesByID: deviceNameByID
         )
 
-        // Folder statuses + conflicts need the current folder list.
+        // Folder statuses + conflicts need the current folder list. They
+        // count only when the engine that answered the folder list answered
+        // them too, start to end: a stopped engine answers no status and no
+        // conflicts, and the saved last sync of each vault, the conflict
+        // baseline and the widget would follow that (#477, decision 039).
         let currentFolders = folders
-        let statusSnapshot = await Task.detached {
+        let folderGeneration = snapshot.5
+        let statusSnapshot: ([String: FolderStatusInfo], [String: Data])? = await Task.detached {
+            let generationBefore = SyncBridgeService.eventStreamGeneration()
+            guard generationBefore != 0, generationBefore == folderGeneration else { return nil }
             var statuses: [String: FolderStatusInfo] = [:]
             var conflicts: [String: Data] = [:]
             for folder in currentFolders {
@@ -1748,8 +1764,10 @@ final class SyncthingManager {
                     conflicts[folder.id] = d
                 }
             }
+            guard SyncBridgeService.eventStreamGeneration() == generationBefore else { return nil }
             return (statuses, conflicts)
         }.value
+        guard let statusSnapshot, attachment == engineAttachment else { return }
 
         let previousStatuses = folderStatuses
         let newStatuses = statusSnapshot.0
@@ -1910,13 +1928,17 @@ final class SyncthingManager {
     }
 
     /// Apply a folder list just read from the bridge — by the poll or by
-    /// `refreshFolders`. An unreadable list changes nothing, neither the
-    /// folders nor the background warning; returns whether the list was
-    /// applied. In the poll it runs before the widget write, so the widget
-    /// follows a retired warning in the same pass (decision 012).
+    /// `refreshFolders`. A list that no one engine answered for the whole
+    /// read changes nothing: a stopped engine answers `[]`, and the poll
+    /// would cut every vault's saved last sync to it (#477, decision 039).
+    /// Nor does an unreadable list — neither the folders nor the background
+    /// warning; returns whether the list was applied. In the poll it runs
+    /// before the widget write, so the widget follows a retired warning in
+    /// the same pass (decision 012).
     @discardableResult
     private func applyFolderRead(json: String, readStartedAt: TimeInterval, engineRunningAcrossRead: Bool) -> Bool {
-        guard let data = json.data(using: .utf8),
+        guard engineRunningAcrossRead,
+              let data = json.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([FolderInfo].self, from: data) else {
             return false
         }
@@ -1956,8 +1978,12 @@ final class SyncthingManager {
     }
 
     /// The conflict cache for the given folders, read through the bridge.
-    /// Pure bridge work, callable off the main actor (#184).
-    private nonisolated static func conflictSnapshot(folderIDs: [String]) -> [String: [ConflictInfo]] {
+    /// Pure bridge work, callable off the main actor (#184). Nil unless one
+    /// engine ran for the whole read: a stopped engine answers every folder
+    /// with no conflicts (#477, decision 039).
+    private nonisolated static func conflictSnapshot(folderIDs: [String]) -> [String: [ConflictInfo]]? {
+        let generationBefore = SyncBridgeService.eventStreamGeneration()
+        guard generationBefore != 0 else { return nil }
         var allConflicts: [String: [ConflictInfo]] = [:]
         for folderID in folderIDs {
             let json = SyncBridgeService.getConflictFilesJSON(folderID: folderID)
@@ -1969,10 +1995,14 @@ final class SyncthingManager {
                 allConflicts[folderID] = decoded
             }
         }
+        guard SyncBridgeService.eventStreamGeneration() == generationBefore else { return nil }
         return allConflicts
     }
 
-    private func applyConflictSnapshot(_ snapshot: [String: [ConflictInfo]]) {
+    /// A read no one engine answered changes neither the cache nor the
+    /// conflict baseline (#477).
+    private func applyConflictSnapshot(_ snapshot: [String: [ConflictInfo]]?) {
+        guard let snapshot else { return }
         conflictFiles = snapshot
         BackgroundSyncService.reconcileConflictNotificationBaseline(currentCount: unresolvedConflictCount)
     }

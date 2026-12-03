@@ -97,10 +97,159 @@ extension EngineBridgeSuites {
             #expect(store.load().lastSyncByFolder[folderID] == lastSync, "the vault's saved last sync was forgotten")
             #expect(manager.lastSyncTimeByFolder[folderID] == lastSync)
 
-            // The restarted engine is read again.
-            try #require(await waitUntil { manager.isRunning && manager.conflictFiles[folderID]?.count == 1 })
+            // The restarted engine is read again, and its reads apply: the
+            // vault, its state and its conflict are back.
+            try #require(await waitUntil {
+                manager.isRunning
+                    && manager.folders.contains { $0.id == folderID }
+                    && manager.folderStatuses[folderID] != nil
+                    && manager.conflictFiles[folderID]?.count == 1
+            })
             let seen = baselines.withLock { $0 }
             #expect(!seen.contains(0), "the conflict baseline fell to 0 on the way: \(seen)")
+            #expect(store.load().lastSyncByFolder[folderID] == lastSync)
         }
+
+        @Test("A poll read that began before a reset applies nothing, and the next read after the engine is attached again applies")
+        func pollReadFromBeforeAResetAppliesNothing() async throws {
+            TestSupport.resetSyncthingState()
+            let folderID = "issue477-reset-\(UUID().uuidString)"
+            let sandbox = FileManager.default.temporaryDirectory
+                .appendingPathComponent("issue477-reset-\(UUID().uuidString)", isDirectory: true)
+            let vault = sandbox.appendingPathComponent("Vault", isDirectory: true)
+            let savedBaseline = UserDefaults.standard.object(forKey: Self.baselineKey)
+            let manager = SyncthingManager(
+                syncHistoryStore: SyncHistoryStore(defaults: TestSupport.makeIsolatedDefaults(label: "issue477-reset"))
+            )
+            let release = DispatchSemaphore(value: 0)
+            defer {
+                SyncthingManager._testAfterPollCheck.withLock { $0 = nil }
+                release.signal()
+                manager.stop()
+                UserDefaults.standard.set(savedBaseline, forKey: Self.baselineKey)
+                TestSupport.resetSyncthingState()
+                try? FileManager.default.removeItem(at: sandbox)
+            }
+
+            await manager.start()
+            try #require(manager.isRunning)
+            #expect(manager.addFolder(id: folderID, label: "Vault", path: vault.path) == nil)
+            try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: vault))
+            try Data("note".utf8).write(to: vault.appendingPathComponent("Note.md"))
+            try Data("other".utf8).write(to: vault.appendingPathComponent("Note.sync-conflict-20261127-120000-ABCDEFG.md"))
+            try #require(await waitUntil {
+                manager.folderStatuses[folderID] != nil && manager.conflictFiles[folderID]?.count == 1
+            })
+
+            // The next poll stops after its check and waits; the manager is
+            // reset meanwhile, as when the app comes back over an engine a
+            // background task handled. The engine itself keeps running, so
+            // every read the poll then makes is a real answer — of the
+            // engine as it was before the reset.
+            let armed = OSAllocatedUnfairLock(initialState: true)
+            let reached = OSAllocatedUnfairLock(initialState: false)
+            SyncthingManager._testAfterPollCheck.withLock {
+                $0 = {
+                    let first = armed.withLock { isArmed in
+                        defer { isArmed = false }
+                        return isArmed
+                    }
+                    guard first else { return }
+                    reached.withLock { $0 = true }
+                    _ = release.wait(timeout: .now() + 30)
+                }
+            }
+            try #require(await waitUntil { reached.withLock { $0 } })
+            manager.resetForRestart()
+            release.signal()
+
+            // The poll goes on and reads; nothing it read shows. Without the
+            // rule its reads land within milliseconds.
+            let applied = await waitUntil(seconds: 3) {
+                !manager.folders.isEmpty || !manager.folderStatuses.isEmpty || !manager.conflictFiles.isEmpty
+            }
+            #expect(!applied, "a read from before the reset was applied: \(manager.folders.map(\.id))")
+            SyncthingManager._testAfterPollCheck.withLock { $0 = nil }
+
+            // Attached again, the next poll reads the engine and applies.
+            #expect(manager.adoptRunningEngine())
+            try #require(await waitUntil {
+                manager.folders.contains { $0.id == folderID }
+                    && manager.folderStatuses[folderID] != nil
+                    && manager.conflictFiles[folderID]?.count == 1
+            })
+        }
+
+        @Test("A conflict read with no engine running changes neither the conflicts shown nor the baseline")
+        func conflictReadWithoutAnEngine() async throws {
+            TestSupport.resetSyncthingState()
+            try #require(!SyncBridgeService.isRunning())
+            let folderID = "issue477-conflicts-\(UUID().uuidString)"
+            let savedBaseline = UserDefaults.standard.object(forKey: Self.baselineKey)
+            let wasSceneActive = BackgroundSyncService.isSceneActive()
+            defer {
+                BackgroundSyncService.setSceneActive(wasSceneActive)
+                UserDefaults.standard.set(savedBaseline, forKey: Self.baselineKey)
+            }
+            let manager = SyncthingManager(
+                syncHistoryStore: SyncHistoryStore(defaults: TestSupport.makeIsolatedDefaults(label: "issue477-conflicts"))
+            )
+            let folders = try JSONDecoder().decode(
+                [SyncthingManager.FolderInfo].self,
+                from: Data(#"[{"id":"\#(folderID)","label":"Vault","path":"/tmp/issue477/vault","type":"sendreceive","paused":false,"deviceIDs":[]}]"#.utf8)
+            )
+            manager._testSetFolders(folders)
+            manager._testSetConflictFiles([folderID: [
+                SyncthingManager.ConflictInfo(
+                    originalPath: "Note.md",
+                    conflictPath: "Note.sync-conflict-20261127-120000-ABCDEFG.md",
+                    conflictDate: "2026-11-27T12:00:00Z",
+                    deviceShortID: "ABCDEFG"
+                )
+            ]])
+            BackgroundSyncService.setSceneActive(true)
+            UserDefaults.standard.set(1, forKey: Self.baselineKey)
+
+            // The clean-up reads the conflicts again after every outcome; with
+            // no engine running, the bridge answers each folder with none.
+            let outcome = await manager.skipFileAndCleanupConflicts(folderID: folderID, originalPath: "Note.md")
+
+            #expect(outcome.error != nil)
+            #expect(manager.conflictFiles[folderID]?.count == 1)
+            #expect(UserDefaults.standard.integer(forKey: Self.baselineKey) == 1)
+        }
+    }
+}
+
+/// The rule of the folder apply on its own (#477): a list counts only when
+/// one engine answered the whole read, and each read is judged by itself,
+/// so a skipped read never holds the list once one engine answers again.
+@Suite("A folder list no one engine answered keeps the vaults shown (#477)")
+struct Issue477FolderReadRuleTests {
+    private static func listJSON(_ ids: [String]) -> String {
+        let items = ids.map {
+            #"{"id":"\#($0)","label":"\#($0)","path":"/tmp/issue477/\#($0)","type":"sendreceive","paused":false,"deviceIDs":[]}"#
+        }
+        return "[\(items.joined(separator: ","))]"
+    }
+
+    @MainActor
+    @Test("A read across no one engine keeps the list; the next read one engine answered applies, an empty one too")
+    func readsAreJudgedOneByOne() {
+        let defaults = TestSupport.makeIsolatedDefaults(label: "Issue477Rule")
+        let manager = SyncthingManager(syncHistoryStore: SyncHistoryStore(defaults: defaults, storageKey: "history"))
+        manager._testSetRunning(true)
+        func apply(_ ids: [String], oneEngine: Bool) -> [String] {
+            manager._testApplyPolledFolderRead(json: Self.listJSON(ids), readStartedAt: 0, engineRunningAcrossRead: oneEngine)
+            return manager.folders.map(\.id)
+        }
+
+        #expect(apply(["vault-a"], oneEngine: true) == ["vault-a"])
+        // A stopped engine's empty answer, and a list read across a restart.
+        #expect(apply([], oneEngine: false) == ["vault-a"])
+        #expect(apply(["vault-b"], oneEngine: false) == ["vault-a"])
+        // One engine answered: its list applies, an empty one as well.
+        #expect(apply(["vault-b"], oneEngine: true) == ["vault-b"])
+        #expect(apply([], oneEngine: true) == [])
     }
 }
