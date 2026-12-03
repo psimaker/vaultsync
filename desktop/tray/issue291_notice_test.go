@@ -63,7 +63,7 @@ func TestIssue291_APairingThatEndsUnseenIsNotified(t *testing.T) {
 	}
 
 	// The code was asked, and the message the pairing ends on could not be
-	// shown (zenity, a name outside ASCII, no UTF-8 locale).
+	// shown (zenity in the C locale, a name outside ASCII).
 	v, notes, _, _ = pairingMenu(t, &zenityAsker{run: (&recorder{stdouts: []string{"TULIP-ANCHOR-42\n", ""}, failFrom: 2}).run}, hubVaultSyncs)
 	if v.Notice != everyVaultSyncs {
 		t.Fatalf("notice: %q", v.Notice)
@@ -104,6 +104,51 @@ func TestIssue291_APairingsWordsGoWithTheAgent(t *testing.T) {
 	v = ui.view(t, "not running", notRunning)
 	if v.Notice != "" {
 		t.Fatalf("under %q: %q", v.Headline, v.Notice)
+	}
+}
+
+// Only the agent's words go with it: a pairing that ended on a dialog that
+// could not be shown ended in the desktop's words, which stay when the agent
+// goes, as an open's failure does. And a notice the desktop wrote after the
+// agent's is not taken back for them, even where its words are the same.
+func TestIssue291_OnlyTheAgentsWordsGoWithIt(t *testing.T) {
+	// No display: the code dialog is never shown.
+	v, _, agent, ui := pairingMenu(t, &zenityAsker{run: (&recorder{status: 1, stderr: zenityNoDisplay["zenity 4.2.2"]}).run}, hubVaultSyncs)
+	if !strings.Contains(v.Notice, "zenity found no display") {
+		t.Fatalf("notice: %q", v.Notice)
+	}
+	agent.stop()
+	ui.click(EventOpened, 0)
+	if v2 := ui.view(t, "not running", notRunning); v2.Notice != v.Notice {
+		t.Fatalf("a dialog's failure went with the agent: %q became %q", v.Notice, v2.Notice)
+	}
+
+	// The agent refuses a pairing in the words an open's failure has; then
+	// an open fails.
+	same := "Could not open it: " + errOpenRefused.Error()
+	agent = syncingAgent(t)
+	agent.set(func(f *fakeAgent) {
+		f.pair = func(PairRequest) (PairResult, int) { return PairResult{Refusal: same}, 200 }
+	})
+	ui = newFakeUI(t)
+	notes := make(chan string, 8)
+	controllerFor(t, agent, ui, &Controller{
+		Asker:  &zenityAsker{run: (&recorder{stdouts: []string{"TULIP-ANCHOR-42\n", ""}}).run},
+		Open:   func(context.Context, string) error { return errOpenRefused },
+		Notify: func(_ context.Context, s string) { notes <- s },
+	})
+	ui.view(t, "up to date", func(v View) bool { return upToDate(v) && v.Pair.Enabled })
+	ui.click(EventPair, 0)
+	ui.view(t, "the agent's refusal", func(v View) bool { return v.Pair.Enabled && v.Notice == same })
+	ui.send(Event{Kind: EventOpenVault, Path: "/home/me/Notes"})
+	// The open's failure is notified once the loop has put it in the notice.
+	if got := noted(notes, 5*time.Second); got != same {
+		t.Fatalf("notified %q", got)
+	}
+	agent.stop()
+	ui.click(EventOpened, 0)
+	if v := ui.view(t, "not running", notRunning); v.Notice != same {
+		t.Fatalf("an open's failure went with the agent: %q", v.Notice)
 	}
 }
 

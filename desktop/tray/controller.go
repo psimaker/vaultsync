@@ -108,8 +108,9 @@ type Controller struct {
 	// not ended. A click now would restart a service on its way up.
 	settling    bool
 	startNotice string
-	// agentNotice: the notice a pairing's end or a pause's answer set — the
-	// agent's words, which a look that finds no agent takes back (#291).
+	// agentNotice: the notice a pairing's end or a pause's answer set where
+	// an agent answered — its words, which a look that finds no agent takes
+	// back (#291). Every other writer of the notice clears it.
 	agentNotice string
 	// owed: vaultsync start has said the service runs, and what came of it
 	// is not settled yet (startVerdict).
@@ -229,7 +230,7 @@ func (c *Controller) Run(ctx context.Context) error {
 			}
 		case out := <-startDone:
 			c.starting = false
-			c.notice, c.startNotice = out.notice, out.notice
+			c.notice, c.startNotice, c.agentNotice = out.notice, out.notice, ""
 			c.owed = !out.failed
 			// A refusal is notified, and so is a note start adds to a start
 			// that worked (#291): both may need the person to act.
@@ -251,7 +252,10 @@ func (c *Controller) Run(ctx context.Context) error {
 			// nowhere else: the notice, and its notification where no dialog
 			// showed how the pairing ended (#291).
 			c.pairing = false
-			c.notice, c.agentNotice = end.line, end.line
+			c.notice, c.agentNotice = end.line, ""
+			if end.agents {
+				c.agentNotice = end.line
+			}
 			if end.unseen {
 				c.notify(ctx, end.line)
 			}
@@ -259,7 +263,7 @@ func (c *Controller) Run(ctx context.Context) error {
 		case out := <-openDone:
 			switch {
 			case out.notice != "":
-				c.notice, c.openNotice, c.openNoticePath = out.notice, out.notice, out.path
+				c.notice, c.openNotice, c.openNoticePath, c.agentNotice = out.notice, out.notice, out.path, ""
 				c.notify(ctx, out.notice)
 				c.render()
 			case c.notice != "" && c.notice == c.openNotice && out.path == c.openNoticePath:
@@ -611,7 +615,7 @@ func (c *Controller) beginStart(done chan<- startOutcome) {
 		return
 	}
 	c.starting = true
-	c.notice = ""
+	c.notice, c.agentNotice = "", ""
 	c.render()
 	start, stateDir := c.Start, c.Layout.Base
 	go func() {
@@ -677,8 +681,9 @@ func (c *Controller) endOfWait(ctx context.Context) {
 
 // startVerdict settles, once, what a start that said the service runs came
 // to, by the first look from the end of its wait on that tells: with nobody
-// there the menu says so and notifies, keeping what a pairing or an open has
-// said since; an agent that answers has spoken for itself. A look that tells
+// there the menu says so and notifies, keeping what an open, or a pairing
+// that ended without the agent's answer, has said since — what the agent said
+// went with it (apply); an agent that answers has spoken for itself. A look that tells
 // neither (no answer in time, a connection dropped) leaves it to the next
 // one, so start's "running again" never stays under "not running". An answer
 // inside the wait settles nothing: a run can end right after it.
@@ -688,7 +693,7 @@ func (c *Controller) startVerdict(ctx context.Context) {
 	case nobodyThere(c.lastErr):
 		c.owed = false
 		if c.notice == "" || c.notice == c.startNotice {
-			c.notice, c.startNotice = noStartAnswer, noStartAnswer
+			c.notice, c.startNotice, c.agentNotice = noStartAnswer, noStartAnswer, ""
 		}
 		c.notify(ctx, noStartAnswer)
 	case answered(c.lastErr):
@@ -726,7 +731,10 @@ func (c *Controller) setPaused(ctx context.Context, pause bool) error {
 	default:
 		c.notice = ""
 	}
-	c.agentNotice = c.notice
+	c.agentNotice = ""
+	if answered(err) {
+		c.agentNotice = c.notice
+	}
 	// An ask begun before the request returned may tell the state from
 	// before it: only the ones from here on are shown.
 	c.shownFrom = c.asks + 1
@@ -766,7 +774,7 @@ func (c *Controller) beginPairing(ctx context.Context, done chan<- pairingEnd) {
 		return
 	}
 	c.pairing = true
-	c.notice = ""
+	c.notice, c.agentNotice = "", ""
 	c.render()
 	go func() {
 		seen := &shownAsker{Asker: asker}
@@ -780,7 +788,7 @@ func (c *Controller) beginPairing(ctx context.Context, done chan<- pairingEnd) {
 		line = pairingOutcome(line, err)
 		// Everything else goes to the loop, which shows it and notifies
 		// it: this goroutine touches nothing of the menu's.
-		done <- pairingEnd{line: line, unseen: line != "" && !seen.shown}
+		done <- pairingEnd{line: line, unseen: line != "" && !seen.shown, agents: answered(err)}
 	}()
 }
 
@@ -788,10 +796,14 @@ func (c *Controller) beginPairing(ctx context.Context, done chan<- pairingEnd) {
 // for a cancel or a quit, and unseen when no dialog showed it. The person who
 // clicked Pair a Vault… has seen nothing of that end then: the time limit, a
 // question that could not be shown (no display), a closing message that
-// could not be shown (zenity without a UTF-8 locale) — so it is notified.
+// could not be shown (zenity in the C locale) — so it is notified. agents:
+// an agent answered, and line is its words or the menu's own about them; a
+// dialog that could not be shown, a time limit or a connection that failed
+// are the desktop's.
 type pairingEnd struct {
 	line   string
 	unseen bool
+	agents bool
 }
 
 // shownAsker passes a pairing's dialogs on and notes whether the last word
