@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -183,7 +185,8 @@ func issue331FirstScanCarriesTheIndexName(t *testing.T, folderID string, before 
 
 // A folder whose index ID cannot be read stops (decision 039): it is not
 // scanned, its error has a reason of its own, and it never counts a change
-// under the device's name instead. Once the ID reads again it goes on.
+// under the device's name instead. The engine logs the failure once, not at
+// every scan that asks again. Once the ID reads again it goes on.
 func TestIssue331_AFolderWhoseIndexCannotBeReadStops(t *testing.T) {
 	const folderID = "issue331-unreadable"
 	var failing atomic.Bool
@@ -199,6 +202,9 @@ func TestIssue331_AFolderWhoseIndexCannotBeReadStops(t *testing.T) {
 	if errMsg := StartSyncthing(base); errMsg != "" {
 		t.Fatalf("StartSyncthing() = %q", errMsg)
 	}
+	// The folder's logger is taken from the default when the folder is made.
+	logPath := filepath.Join(base, "bridge-engine.log")
+	captureBridgeLog(t, logPath)
 	own := filepath.Join(base, "selected", "Vault")
 	if errMsg := AddFolder(folderID, "Vault", own); errMsg != "" {
 		t.Fatalf("AddFolder() = %q", errMsg)
@@ -221,6 +227,19 @@ func TestIssue331_AFolderWhoseIndexCannotBeReadStops(t *testing.T) {
 	}
 	if strings.Contains(st.ErrorMessage, own) {
 		t.Fatalf("the folder's error names its path: %q", st.ErrorMessage)
+	}
+	// Each rescan runs in the folder and asks for the name again.
+	for range 3 {
+		if errMsg := RescanFolder(folderID); errMsg == "" {
+			t.Fatalf("a rescan of a folder whose index cannot be read succeeded")
+		}
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "Failed to read the folder's index ID"); n != 1 {
+		t.Errorf("the failure to read the index ID was logged %d times, want once", n)
 	}
 
 	failing.Store(false)
@@ -268,12 +287,49 @@ func TestIssue331_AConflictCopyNamedAfterThisDeviceIsThisDevices(t *testing.T) {
 	}
 }
 
+// The conflict list asks for a folder's index ID only while the folder is
+// in the configuration: the database makes a folder database and an index ID
+// for any folder it is asked about, and a folder that is gone must not get
+// one (#542 is the same for the record's write).
+func TestIssue331_TheConflictListMakesNoIndexForAFolderThatIsGone(t *testing.T) {
+	const folderID = "issue331-gone"
+	base := testConfigDir(t)
+	if errMsg := StartSyncthing(base); errMsg != "" {
+		t.Fatalf("StartSyncthing() = %q", errMsg)
+	}
+	names := thisDevicesNames(folderID)
+	mu.Lock()
+	device := stMyID.Short().String()
+	folders, err := stDB.ListFolders()
+	mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{device: true}; !maps.Equal(names, want) {
+		t.Errorf("thisDevicesNames for a folder that is not configured = %v, want only the device's name %v", names, want)
+	}
+	if slices.Contains(folders, folderID) {
+		t.Errorf("the engine has a folder database for %s, which is not configured: %v", folderID, folders)
+	}
+}
+
 // Every place in the engine that uses the name a folder's changes are
 // counted under, or that writes a name into a version, was read for decision
-// 087 and is listed here with what it does. A Syncthing bump that adds or
-// moves one fails this test until someone has read it: whether it now takes
-// the folder's name, or still the device's, decides whether a new index can
-// again order its first scan after what this device wrote before.
+// 087 and is listed here with what it does. A Syncthing bump that adds one,
+// changes its text or moves it to another file fails this test until someone
+// has read it: whether it now takes the folder's name, or still the
+// device's, decides whether a new index can again order its first scan after
+// what this device wrote before.
+//
+// It is a search of the source's text, line by line, and sees what such a
+// search can: the names a version is written under (shortID, ShortID,
+// ModifiedBy), the calls that write one (SetDeleted, DropOthers, Update with
+// a name, updateWithNow, Counter, a Counter literal) and every .Short() of a
+// device ID outside a log line. It cannot see a name that reaches a version
+// under a word none of these patterns has — a variable of another name
+// passed to a call they do not list, an interface or a function value —, a
+// call written across lines, or a use only in test files. A use that moves
+// within its file keeps its text and passes.
 func TestIssue331_EveryUseOfTheVersionNameWasRead(t *testing.T) {
 	// Each use, by file and line text, how often, and what it does.
 	read := []struct {
@@ -323,8 +379,40 @@ func TestIssue331_EveryUseOfTheVersionNameWasRead(t *testing.T) {
 		{"lib/syncthing/syncthing.go", "exists[shortID] = deviceID", 1},
 		{"lib/syncthing/syncthing.go", "if otherID, ok := exists[shortID]; ok {", 1},
 		{"lib/syncthing/syncthing.go", "shortID := deviceID.Short()", 1},
+		// A device's short ID, used for no version: the GUI's support
+		// bundle, token cookie, CSRF manager and its view of this device,
+		// a device's description, the index handlers' names, an error's
+		// text, the NAT mapping's random seed, and a device ID's log value.
+		{"lib/api/api.go", "\"deviceIDShort\": s.id.Short().String(),", 1},
+		{"lib/api/api.go", "tokenCookieManager := newTokenCookieManager(s.id.Short().String(), guiCfg, s.evLogger, s.miscDB)", 1},
+		{"lib/api/api.go", "var handler http.Handler = newCsrfManager(s.id.Short().String(), \"/rest\", guiCfg, mux, s.miscDB)", 1},
+		{"lib/api/api.go", "zipFileName := fmt.Sprintf(\"support-bundle-%s-%s.zip\", s.id.Short().String(), time.Now().Format(\"2006-01-02T150405\"))", 1},
+		{"lib/config/deviceconfiguration.go", "return cfg.DeviceID.Short().String()", 1},
+		{"lib/config/deviceconfiguration.go", "return fmt.Sprintf(\"%s (%s)\", cfg.Name, cfg.DeviceID.Short())", 1},
+		{"lib/model/indexhandler.go", "return fmt.Sprintf(\"indexHandler@%p for %s to %s at %s\", s, s.folder, s.conn.DeviceID().Short(), s.conn)", 1},
+		{"lib/model/indexhandler.go", "return fmt.Sprintf(\"indexHandlerRegistry/%v\", r.conn.DeviceID().Short())", 1},
+		{"lib/model/model.go", "return nil, fmt.Errorf(\"requestGlobal: no connection to device: %s\", deviceID.Short())", 1},
+		{"lib/nat/service.go", "predictableRand := rand.New(rand.NewSource(int64(s.id.Short()) + int64(intAddr.Port) + hash(natd.ID())))", 1},
+		{"lib/protocol/deviceid.go", "return slog.StringValue(n.Short().String())", 1},
+		// The version itself: its counters, made and read only inside the
+		// vector's own methods, the wire's form of a counter, and the one
+		// version made outside them, the single counter an untrusted device
+		// gets (encryption, which VaultSync does not set up).
+		{"lib/protocol/vector.go", "func (v Vector) updateWithNow(id ShortID, now uint64) Vector {", 1},
+		{"lib/protocol/vector.go", "return v.updateWithNow(id, now)", 1},
+		{"lib/protocol/vector.go", "v.Counters[i] = Counter{ID: ShortID(id), Value: val}", 1},
+		{"lib/protocol/vector.go", "return Vector{Counters: append(v.Counters, Counter{", 1},
+		{"lib/protocol/vector.go", "return &bep.Counter{", 1},
+		{"lib/protocol/vector.go", "return Counter{", 1},
+		{"lib/protocol/vector.go", "av = Counter{}", 1},
+		{"lib/protocol/vector.go", "bv = Counter{}", 1},
+		{"internal/gen/bep/bep.pb.go", "*x = Counter{}", 1},
+		{"lib/protocol/encryption.go", "Counters: []Counter{", 1},
 	}
-	use := regexp.MustCompile(`\bshortID\b|\bShortID\s*:|\bw\.ShortID\b|SetDeleted\(|DropOthers\(|\bModifiedBy\s*[:=]|Version\.Update\(`)
+	use := regexp.MustCompile(`\bshortID\b|\bShortID\s*:|\bw\.ShortID\b|SetDeleted\(|DropOthers\(|\bModifiedBy\s*[:=]|Version\.Update\(|\.Update\(\s*(\w+\.)*(\w*[Ss]hort[Ii][Dd]|by|id)\s*\)|\.Counter\(|updateWithNow\(|\bCounter\{`)
+	// A device's short ID in a log line names a device for a person to read.
+	short := regexp.MustCompile(`\.Short\(\)`)
+	logLine := regexp.MustCompile(`^(l\.(Debug|Info|Warn)\w*\(|slog\.(Debug|Info|Warn|Error)\w*\(|\w+\.sl\.\w+\()`)
 	root := filepath.Join("..", "_syncthing_patched")
 	found := map[string]int{}
 	for _, dir := range []string{"lib", "internal", "cmd"} {
@@ -345,7 +433,10 @@ func TestIssue331_EveryUseOfTheVersionNameWasRead(t *testing.T) {
 			lines.Buffer(make([]byte, 0, 1<<20), 1<<20)
 			for lines.Scan() {
 				line := strings.TrimSpace(lines.Text())
-				if strings.HasPrefix(line, "//") || !use.MatchString(line) {
+				if strings.HasPrefix(line, "//") {
+					continue
+				}
+				if !use.MatchString(line) && (!short.MatchString(line) || logLine.MatchString(line)) {
 					continue
 				}
 				found[filepath.ToSlash(rel)+"\t"+line]++

@@ -35,7 +35,18 @@
  type folder struct {
  	stateTracker
  	config.FolderConfiguration
-@@ -108,8 +136,9 @@
+@@ -90,6 +118,10 @@
+ 	versioner versioner.Versioner
+ 
+ 	warnedKqueue bool
++
++	// VaultSync: a failure to read the folder's index ID is logged once,
++	// not at every health check (decision 087).
++	warnedVersionName bool
+ }
+ 
+ type syncRequest struct {
+@@ -108,8 +140,9 @@
  		FolderStatisticsReference: stats.NewFolderStatisticsReference(db.NewTyped(model.sdb, "folderstats/"+cfg.ID)),
  		ioLimiter:                 ioLimiter,
  
@@ -47,7 +58,7 @@
  		db:            model.sdb,
  		ignores:       ignores,
  		mtimefs:       cfg.Filesystem(fs.NewMtimeOption(model.sdb, cfg.ID)),
-@@ -223,7 +252,10 @@
+@@ -223,7 +256,10 @@
  
  		case req := <-f.doInSyncChan:
  			f.sl.DebugContext(ctx, "Running something due to request")
@@ -59,7 +70,7 @@
  			req.err <- err
  
  		case next := <-f.scanDelay:
-@@ -348,6 +380,10 @@
+@@ -348,6 +384,10 @@
  	// Check for folder errors, with the most serious and specific first and
  	// generic ones like out of space on the home disk later.
  
@@ -70,7 +81,7 @@
  	if err := f.CheckPath(); err != nil {
  		return err
  	}
-@@ -364,6 +400,27 @@
+@@ -364,6 +404,36 @@
  	return nil
  }
  
@@ -88,7 +99,16 @@
 +		return f.db.GetIndexID(f.folderID, protocol.LocalDeviceID)
 +	})
 +	if err != nil || name == 0 {
-+		f.sl.Warn("Failed to read the folder's index ID", slogutil.Error(err))
++		// Once, not at every health check, scan or request that asks again:
++		// the folder's error says it for as long as it lasts, and a name
++		// once read is kept, so the failure does not come back.
++		if !f.warnedVersionName {
++			if err == nil {
++				err = errors.New("the index ID is zero")
++			}
++			f.sl.Warn("Failed to read the folder's index ID", slogutil.Error(err))
++			f.warnedVersionName = true
++		}
 +		return ErrNoVersionName
 +	}
 +	f.shortID = name

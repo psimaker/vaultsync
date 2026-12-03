@@ -391,6 +391,64 @@ func TestIssue331_CombiningAShareWithAnEarlierCopy(t *testing.T) {
 	})
 }
 
+// The same copy with fresh modification times, as a copy unzipped from an
+// archive or copied without its times has them. The engine keeps the newer
+// modification time under a note's name, so where the copy and the other
+// device hold different texts the copy's text keeps the name, also where it
+// is the older text, and the other device's text becomes the conflict copy.
+// Both texts are kept; nothing is lost.
+func TestIssue331_ACopyWithFreshModificationTimesKeepsBothTexts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real peer process; skipped in -short")
+	}
+	s := newIssue331Scenario(t)
+	// Every note of the copy gets a time later than any change the scenario
+	// made; the second's pause keeps it apart from the last of them.
+	time.Sleep(1100 * time.Millisecond)
+	fresh := time.Now()
+	for name := range issue331Notes(t, s.copy) {
+		if err := os.Chtimes(filepath.Join(s.copy, name), fresh, fresh); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.acceptIntoTheCopy(t)
+	notes := issue331Notes(t, s.rig.peerVault)
+	for _, name := range slices.Sorted(maps.Keys(notes)) {
+		t.Logf("the peer holds %s: %q", name, notes[name])
+	}
+
+	// The copy's text keeps the name and the other device's becomes the
+	// conflict copy, whichever of the two was written later.
+	for _, c := range []struct{ name, copyText, otherText string }{
+		{issue331OnlyHereOlder, issue331First, issue331HereLater},
+		{issue331OnlyHereBoth, issue331InCopy, issue331HereLater},
+		{issue331OnlyHereNewer, issue331InCopy, issue331First},
+		{issue331OtherBoth, issue331InCopy, issue331OtherLater},
+		{issue331OtherOlder, issue315NoteV1, issue315NoteV2},
+	} {
+		t.Run(c.name+" keeps both texts, the copy's under its name", func(t *testing.T) {
+			issue331Keeps(t, notes, c.name, c.copyText, c.otherText)
+		})
+	}
+	t.Run("a note only in the copy arrives on the other device", func(t *testing.T) {
+		issue331Keeps(t, notes, issue331CopyOnly, issue331InCopy)
+	})
+	t.Run("a note never changed stays as it is, with no conflict copy", func(t *testing.T) {
+		issue331Keeps(t, notes, issue331Kept, "# Kept\n\nnever touched again\n")
+		if copies := issue331Conflicts(notes, issue331Kept); len(copies) > 0 {
+			t.Errorf("%s, the same text on both sides, got conflict copies %q", issue331Kept, copies)
+		}
+	})
+	// A note this device deleted after the copy, newer in the copy than the
+	// deletion: it comes back.
+	if text, ok := notes[issue331OnlyHereDeleted]; ok {
+		t.Logf("%s, deleted on this device after the copy, is back with %q", issue331OnlyHereDeleted, text)
+	}
+	if copies := issue331Conflicts(notes, issue331OnlyHereDeleted); len(copies) > 0 {
+		t.Logf("%s, deleted on this device after the copy, is back as conflict copies %q", issue331OnlyHereDeleted, copies)
+	}
+}
+
 // What the engine does with the same copy where no version carries the name
 // the combining device counts its changes under: a second engine, with an
 // identity of its own, combines it. Nothing is lost, and both texts of a note

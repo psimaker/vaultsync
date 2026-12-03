@@ -57,10 +57,13 @@ type ConflictFile struct {
 	DeviceShortID string `json:"deviceShortID"`
 	// ThisDevice says that DeviceShortID is one of this device's names: its
 	// own short ID, or the folder's local index ID, under which the engine
-	// counts this device's changes in the folder since decision 087. Any
-	// other name is a device the app shows by DeviceShortID, as before. The
-	// name of an index this device no longer holds — a folder removed and
-	// accepted again — is such another name.
+	// counts this device's changes in the folder since decision 087. The
+	// engine names a conflict copy after the device whose change won, so
+	// ThisDevice means that a change made on this device made the copy: the
+	// copy holds the other text, and the note this device's. Any other name
+	// is a device the app shows by DeviceShortID, as before. The name of an
+	// index this device no longer holds — a folder removed and accepted
+	// again — is such another name.
 	ThisDevice bool `json:"thisDevice"`
 }
 
@@ -413,14 +416,26 @@ func (s *conflictScan) walk(dir *os.Root, rel string) bool {
 // versions written before decision 087 carry, and the folder's local index
 // ID. A read that fails leaves the index's name out, and such a copy is shown
 // as a device the app does not know; nothing is decided by it.
+//
+// The index ID is asked for only while the folder is in the engine's
+// configuration: the database's GetIndexID makes a folder database and an ID
+// where there is none, and a folder that is gone must not get one. The look
+// and the read run under the bridge's lock, so no removal of the bridge's
+// own comes between them. What is left: a removal that outlasted the
+// bridge's wait (#343) lands on the engine's own time, and if it lands
+// between the look and the read, the read makes an index for a folder that
+// is gone, as the record's write can (#542).
 func thisDevicesNames(folderID string) map[string]bool {
 	mu.Lock()
 	defer mu.Unlock()
 	names := map[string]bool{}
-	if !engineUpLocked() || stDB == nil {
+	if !engineUpLocked() || stDB == nil || stCfg == nil {
 		return names
 	}
 	names[stMyID.Short().String()] = true
+	if _, configured := stCfg.Folder(folderID); !configured {
+		return names
+	}
 	if index, err := stDB.GetIndexID(folderID, protocol.LocalDeviceID); err == nil && index != 0 {
 		names[protocol.ShortID(index).String()] = true
 	}
