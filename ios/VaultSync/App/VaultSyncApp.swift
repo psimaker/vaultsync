@@ -39,6 +39,10 @@ struct VaultSyncApp: App {
         )
         BackgroundSyncService.registerTasks()
         logger.info("VaultSync starting")
+        #if DEBUG && targetEnvironment(simulator)
+        // Writes the widget snapshot a widget-preview run names (#510).
+        WidgetPreviewFixture.applyIfRequested()
+        #endif
         #if DEBUG
         // LAB: make the effective relay target visible/verifiable. Production
         // unless RELAY_BASE_URL_OVERRIDE is set (DEBUG only). Compiled out of release.
