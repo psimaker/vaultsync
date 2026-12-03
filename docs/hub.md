@@ -184,7 +184,8 @@ ends any question.
 
 VaultSync keeps its sync engine, settings and pairing identity in one folder —
 `~/Library/Application Support/VaultSync` on macOS,
-`~/.local/state/vaultsync` on Linux — plus the service file where the system
+`~/.local/state/vaultsync` on Linux (`$XDG_STATE_HOME/vaultsync` where
+`XDG_STATE_HOME` is set) — plus the service file where the system
 expects it (`~/Library/LaunchAgents`, `~/.config/systemd/user`; on a Mac set
 up from VaultSync for Mac a second one starts the menu-bar icon) and, on a
 Mac, the logs in `~/Library/Logs/VaultSync`. Your vaults stay where they are. The
@@ -424,6 +425,40 @@ per user, so that shows nothing; read the system journal instead:
 `sudo journalctl _UID=$(id -u) _SYSTEMD_USER_UNIT=vaultsync.service`
 (members of the `adm` or `systemd-journal` group can leave out `sudo`).
 
+**The menu-bar app's folder on Linux.** `vaultsync-tray` looks for
+VaultSync's folder where `vaultsync` itself does, with the
+`XDG_STATE_HOME` of its own environment: `$XDG_STATE_HOME/vaultsync`, or
+`~/.local/state/vaultsync` when the variable is not set or not an absolute
+path. The background service does not depend on that variable: setup wrote
+the folder it used into the service, and `systemctl --user cat vaultsync`
+shows it after `--state-dir` in the `ExecStart=` line. The menu-bar app
+does. When setup ran in a shell that has `XDG_STATE_HOME` and your desktop
+session does not, for example because only your shell profile sets it,
+the menu reads another folder: it says “VaultSync is not set up on this
+computer yet” while `vaultsync status` in such a shell answers. Start the
+menu-bar app with the folder the service names, an absolute path:
+
+```sh
+vaultsync-tray --state-dir /home/you/.state/vaultsync
+```
+
+To start it with your desktop, put that line into an autostart entry, such
+as `~/.config/autostart/vaultsync-tray.desktop`, with the full path of the
+`vaultsync-tray` you downloaded (`Exec=` expands neither `~` nor `$HOME`):
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=VaultSync
+Exec=/home/you/bin/vaultsync-tray --state-dir /home/you/.state/vaultsync
+```
+
+Without a background service (`setup --no-service`) the folder is
+`$XDG_STATE_HOME/vaultsync` as the shell you ran setup in had it. In
+`desktop-v0.3.0`, **Start VaultSync** in a menu started this way starts the
+service but then says that it runs another VaultSync build, which it does
+not: that check still looks in the session's folder.
+
 ## What the Hub guarantees
 
 - **Nothing is ever merged automatically.** A vault is created only in a fresh,
@@ -627,9 +662,15 @@ and several vaults convert one after another. While Syncthing converts:
 - Devices show the Hub as disconnected, and connect again by themselves once
   it is done. The device of the 50,204-file vault was in sync again about 20
   seconds after the conversion ended.
-- Leave the setup link alone until `Migration complete`: run while Syncthing
-  converts, it can give up after about nine minutes with a hint meant for
-  another case.
+- Run while Syncthing converts, the setup link changes nothing on the Hub,
+  so that the conversion does not start over, and waits until it is done.
+  From time to time it says how many files Syncthing has converted so
+  far. It stops waiting and shows Syncthing's log when Syncthing's
+  container stops or starts again, or when Syncthing's engine ends inside
+  it and the conversion starts over. After an hour it stops waiting,
+  without the log, and says how to see where the conversion stands. Ctrl-C
+  ends the wait, not the conversion. Run the setup link again later for a
+  pairing code.
 
 **If the conversion stops halfway** (the Hub was stopped, the power went, the
 disk filled up), the 1.x database stays as it was. Make room if the log says

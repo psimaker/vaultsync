@@ -493,6 +493,9 @@ enum HubShareHandoff: Equatable {
     case needsDecision
     /// The vault is configured on this iPhone.
     case syncing
+    /// The offers could not be read just now (#464): whether the share has
+    /// arrived is not known, and nothing is accepted until it is.
+    case offersUnreadable
 
     static func status(
         folderID: String,
@@ -500,13 +503,24 @@ enum HubShareHandoff: Equatable {
         pendingFolderIDs: Set<String>,
         autoAcceptEligibleIDs: Set<String>,
         recordedFailureIDs: Set<String>,
-        obsidianConnected: Bool
+        obsidianConnected: Bool,
+        offersUnreadable: Bool = false
     ) -> HubShareHandoff {
         if configuredFolderIDs.contains(folderID) { return .syncing }
+        if offersUnreadable { return .offersUnreadable }
         guard pendingFolderIDs.contains(folderID) else { return .waitingForShare }
         if recordedFailureIDs.contains(folderID) || !autoAcceptEligibleIDs.contains(folderID) {
             return .needsDecision
         }
         return obsidianConnected ? .accepting : .waitingForObsidian
+    }
+
+    /// Whether the step may say that the Hub is sharing the vault. A lost
+    /// answer is never reported as a share: while the Hub's answer is
+    /// uncertain, only an offer or the configured vault confirms it, and
+    /// neither is known while the offers cannot be read (#464).
+    func confirmsSharing(provisionUncertain: Bool) -> Bool {
+        guard provisionUncertain else { return true }
+        return self != .waitingForShare && self != .offersUnreadable
     }
 }
