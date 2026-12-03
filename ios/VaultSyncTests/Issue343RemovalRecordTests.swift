@@ -87,7 +87,6 @@ struct Issue343RemovalRecordTests {
                     return .accepted
                 },
                 acceptIntoTarget: { _, _ in nil },
-                unignorePendingFolder: { _ in },
                 ignorePendingFolder: { _ in }
             ))
             coordinator.runAutomaticPass()

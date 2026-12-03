@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import VaultSync
 
@@ -20,7 +21,7 @@ struct Issue341AcceptNotConfirmedTests {
     private static let notConfirmed = SyncBridgeService.folderAcceptNotConfirmedError
 
     @MainActor
-    private final class Rig {
+    fileprivate final class Rig {
         let suiteName = "issue341-accept-\(UUID().uuidString)"
         let defaults: UserDefaults
         let folderID = "issue341-\(UUID().uuidString)"
@@ -35,6 +36,8 @@ struct Issue341AcceptNotConfirmedTests {
         var inFlight = true
         /// The folders the engine has configured: ID and path.
         var configured: [(id: String, path: String)] = []
+        /// How often the manager asked for the vaults to be read again.
+        private(set) var scans = 0
 
         init() throws {
             defaults = UserDefaults(suiteName: suiteName)!
@@ -49,6 +52,7 @@ struct Issue341AcceptNotConfirmedTests {
             }
             manager._testUseAcceptInFlight { [unowned self] _ in self.inFlight }
             manager._testUseFolderRead { [unowned self] in self.foldersJSON }
+            manager.onAcceptConfirmed = { [unowned self] in self.scans += 1 }
             vaultManager._testSetAccess(accessible: true, detectedVaults: [], obsidianDirectoryURL: root)
         }
 
@@ -59,7 +63,7 @@ struct Issue341AcceptNotConfirmedTests {
         /// Where the default path puts the share.
         var target: String { root.appendingPathComponent("Vault", isDirectory: true).path }
 
-        private var foldersJSON: String {
+        var foldersJSON: String {
             let rows = configured.map {
                 "{\"id\":\"\($0.id)\",\"label\":\"Vault\",\"path\":\"\($0.path)\",\"type\":\"sendreceive\",\"paused\":false,\"deviceIDs\":[]}"
             }
@@ -68,7 +72,32 @@ struct Issue341AcceptNotConfirmedTests {
 
         var recordedRemoved: Bool { manager.userRemovedFolderIDs.contains(folderID) }
 
+        /// What a confirmed accept clears or writes, set up beforehand: the
+        /// vault was removed here, the share was set aside, and a refusal of
+        /// it was alerted once.
+        func leaveWhatAnAcceptClears() {
+            #expect(manager.removeFolder(id: folderID) == nil)
+            manager.ignorePendingFolder(id: folderID)
+            ShareRefusalAlertStore.markPresented(folderID: folderID, reason: Self.earlierRefusal)
+        }
+
+        static let earlierRefusal = "an earlier refusal"
+
+        /// Everything that follows a confirmed accept ran, once (#341): the
+        /// removal's record lifted, the path mapping written (#25), the share
+        /// no longer set aside, its refusal record cleared (#95), and the
+        /// vaults in the selected folder read again.
+        func expectWhatAConfirmedAcceptGets(_ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) {
+            #expect(!recordedRemoved, comment, sourceLocation: sourceLocation)
+            #expect(FolderPathReconciler.loadRel()[folderID] == "Vault", comment, sourceLocation: sourceLocation)
+            #expect(!manager.ignoredPendingFolderIDs.contains(folderID), comment, sourceLocation: sourceLocation)
+            #expect(ShareRefusalAlertStore.shouldPresentAlert(folderID: folderID, reason: Self.earlierRefusal), comment, sourceLocation: sourceLocation)
+            #expect(scans == 1, comment, sourceLocation: sourceLocation)
+        }
+
         func tearDown() {
+            ShareRefusalAlertStore.clear(folderID: folderID)
+            manager.unignorePendingFolder(id: folderID)
             FolderPathReconciler.removeRel(forFolder: folderID)
             ManualShareTargetStore.forgetConsent(forFolder: folderID)
             defaults.removePersistentDomain(forName: suiteName)
@@ -91,7 +120,7 @@ struct Issue341AcceptNotConfirmedTests {
 
         let outcome = rig.vaultManager.acceptPendingShare(folder: rig.share, syncthingManager: rig.manager, mergeConfirmed: false)
         #expect(outcome == .notConfirmed(note: SyncthingManager.acceptNotConfirmedNote))
-        #expect(rig.manager.acceptsAwaitingConfirmation[rig.folderID].map { SyncthingManager.samePath($0, rig.target) } == true)
+        #expect(rig.manager.acceptsAwaitingConfirmation[rig.folderID].map { SyncthingManager.samePath($0.path, rig.target) } == true)
         #expect(FolderPathReconciler.loadRel()[rig.folderID] == nil)
 
         // Tapped again while it is still queued: the same note, and nothing
@@ -129,9 +158,10 @@ struct Issue341AcceptNotConfirmedTests {
         // share alone meanwhile.
         #expect(rig.recordedRemoved)
 
+        let captured = rig.manager.acceptsAwaitingConfirmation
         rig.configured = [(rig.folderID, rig.target)]
-        rig.manager._testApplyPolledFolderRead(json: "[{\"id\":\"\(rig.folderID)\",\"label\":\"Vault\",\"path\":\"\(rig.target)\",\"type\":\"sendreceive\",\"paused\":false,\"deviceIDs\":[]}]", readStartedAt: 0, engineRunningAcrossRead: true)
-        let settled = rig.manager.settleAcceptsAwaitingConfirmation(stillQueued: [], checked: [rig.folderID])
+        rig.manager._testApplyPolledFolderRead(json: rig.foldersJSON, readStartedAt: 0, engineRunningAcrossRead: true)
+        let settled = rig.manager.settleAcceptsAwaitingConfirmation(stillQueued: [], captured: captured, folderReadApplied: true)
         #expect(settled[rig.folderID] == .landed)
         #expect(rig.manager.acceptsAwaitingConfirmation.isEmpty)
         #expect(!rig.recordedRemoved)
@@ -145,11 +175,12 @@ struct Issue341AcceptNotConfirmedTests {
         _ = rig.vaultManager.acceptPendingShare(folder: rig.share, syncthingManager: rig.manager, mergeConfirmed: false)
 
         // Still queued at the poll's read: nothing changes.
-        #expect(rig.manager.settleAcceptsAwaitingConfirmation(stillQueued: [rig.folderID], checked: [rig.folderID]).isEmpty)
+        let captured = rig.manager.acceptsAwaitingConfirmation
+        #expect(rig.manager.settleAcceptsAwaitingConfirmation(stillQueued: [rig.folderID], captured: captured, folderReadApplied: true).isEmpty)
         #expect(rig.manager.acceptsAwaitingConfirmation[rig.folderID] != nil)
 
         // Taken and refused: not configured.
-        let settled = rig.manager.settleAcceptsAwaitingConfirmation(stillQueued: [], checked: [rig.folderID])
+        let settled = rig.manager.settleAcceptsAwaitingConfirmation(stillQueued: [], captured: captured, folderReadApplied: true)
         #expect(settled[rig.folderID] == .gone)
         #expect(rig.manager.acceptsAwaitingConfirmation.isEmpty)
         #expect(rig.recordedRemoved)
@@ -172,24 +203,68 @@ struct Issue341AcceptNotConfirmedTests {
         #expect(rig.manager.acceptsAwaitingConfirmation.isEmpty)
     }
 
-    @Test("Landed between the settling and the bridge's answer: the folder at the accept's own path is the accept")
-    func folderAlreadyExistsAtTheAcceptsPathIsDone() throws {
+    @Test("An accept that lands late gets what an accept answered in time gets: through the poll, through a tap, and in time")
+    func aLateLandingGetsWhatAnAcceptInTimeGets() throws {
+        // In time: the bridge answers the accept done.
+        let inTime = try Rig()
+        defer { inTime.tearDown() }
+        inTime.leaveWhatAnAcceptClears()
+        inTime.answer = nil
+        inTime.configured = [(inTime.folderID, inTime.target)]
+        #expect(inTime.vaultManager.acceptPendingShare(folder: inTime.share, syncthingManager: inTime.manager, mergeConfirmed: false) == .accepted)
+        inTime.expectWhatAConfirmedAcceptGets("answered in time")
+
+        // Late, seen by the poll.
+        let byPoll = try Rig()
+        defer { byPoll.tearDown() }
+        byPoll.leaveWhatAnAcceptClears()
+        #expect(byPoll.vaultManager.acceptPendingShare(folder: byPoll.share, syncthingManager: byPoll.manager, mergeConfirmed: false) == .notConfirmed(note: SyncthingManager.acceptNotConfirmedNote))
+        #expect(FolderPathReconciler.loadRel()[byPoll.folderID] == nil, "nothing is written while the accept waits")
+        #expect(byPoll.scans == 0)
+        let captured = byPoll.manager.acceptsAwaitingConfirmation
+        byPoll.configured = [(byPoll.folderID, byPoll.target)]
+        byPoll.manager._testApplyPolledFolderRead(json: byPoll.foldersJSON, readStartedAt: 0, engineRunningAcrossRead: true)
+        #expect(byPoll.manager.settleAcceptsAwaitingConfirmation(stillQueued: [], captured: captured, folderReadApplied: true)[byPoll.folderID] == .landed)
+        byPoll.expectWhatAConfirmedAcceptGets("landed, seen by the poll")
+
+        // Late, found by a tap.
+        let byTap = try Rig()
+        defer { byTap.tearDown() }
+        byTap.leaveWhatAnAcceptClears()
+        _ = byTap.vaultManager.acceptPendingShare(folder: byTap.share, syncthingManager: byTap.manager, mergeConfirmed: false)
+        byTap.inFlight = false
+        byTap.configured = [(byTap.folderID, byTap.target)]
+        #expect(byTap.vaultManager.acceptPendingShare(folder: byTap.share, syncthingManager: byTap.manager, mergeConfirmed: false) == .accepted)
+        byTap.expectWhatAConfirmedAcceptGets("landed, found by a tap")
+    }
+
+    @Test("The poll settles only what still holds: not an entry queued again after it read, and not against a folder list it could not apply")
+    func onlyWhatStillHoldsIsSettled() throws {
         let rig = try Rig()
         defer { rig.tearDown() }
-        #expect(rig.manager.acceptPendingFolder(folderID: rig.folderID, label: "Vault", path: rig.target, root: rig.root.path, allowNonEmpty: false) == Self.notConfirmed)
+        #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
+        _ = rig.vaultManager.acceptPendingShare(folder: rig.share, syncthingManager: rig.manager, mergeConfirmed: false)
+        let olderPass = rig.manager.acceptsAwaitingConfirmation
 
-        rig.answer = SyncthingManager.folderAlreadyExists
-        rig.configured = [(rig.folderID, rig.target)]
-        #expect(rig.manager.acceptPendingFolder(folderID: rig.folderID, label: "Vault", path: rig.target, root: rig.root.path, allowNonEmpty: false) == nil)
-        #expect(rig.manager.acceptsAwaitingConfirmation.isEmpty)
+        // While that pass waits for its reads, a tap settles the accept —
+        // taken and refused — and the share is accepted again, to the same
+        // folder, and waits again.
+        rig.inFlight = false
+        #expect(rig.vaultManager.acceptPendingShare(folder: rig.share, syncthingManager: rig.manager, mergeConfirmed: false) == .notConfirmed(note: SyncthingManager.acceptNotConfirmedNote))
+        #expect(rig.acceptsSent == 2)
+        let requeued = try #require(rig.manager.acceptsAwaitingConfirmation[rig.folderID])
+        #expect(requeued != olderPass[rig.folderID], "the accept queued again is another entry, also at the same path")
 
-        // Elsewhere it is another folder of the ID, and stays a refusal.
-        let other = try Rig()
-        defer { other.tearDown() }
-        #expect(other.manager.acceptPendingFolder(folderID: other.folderID, label: "Vault", path: other.target, root: other.root.path, allowNonEmpty: false) == Self.notConfirmed)
-        other.answer = SyncthingManager.folderAlreadyExists
-        other.configured = [(other.folderID, other.root.appendingPathComponent("Elsewhere").path)]
-        #expect(other.manager.acceptPendingFolder(folderID: other.folderID, label: "Vault", path: other.target, root: other.root.path, allowNonEmpty: false) == SyncthingManager.folderAlreadyExists)
+        // The older pass read the first accept as taken and not configured.
+        // The entry waiting now is not the one it read about.
+        #expect(rig.manager.settleAcceptsAwaitingConfirmation(stillQueued: [], captured: olderPass, folderReadApplied: true).isEmpty)
+        #expect(rig.manager.acceptsAwaitingConfirmation[rig.folderID] == requeued)
+
+        // A pass whose folder list could not be applied decides nothing.
+        let thisPass = rig.manager.acceptsAwaitingConfirmation
+        #expect(rig.manager.settleAcceptsAwaitingConfirmation(stillQueued: [], captured: thisPass, folderReadApplied: false).isEmpty)
+        #expect(rig.manager.acceptsAwaitingConfirmation[rig.folderID] == requeued)
+        #expect(rig.recordedRemoved)
     }
 
     // MARK: - What the person sees
@@ -226,7 +301,6 @@ struct Issue341AcceptNotConfirmedTests {
                 return outcome
             },
             acceptIntoTarget: { _, _ in intoTarget() },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in }
         )
         environment.acceptAwaitingConfirmation = awaiting
@@ -330,5 +404,73 @@ struct Issue341AcceptNotConfirmedTests {
     func waitingRowOffersNoWayOut() {
         #expect(!PendingSharesView.offersIgnoreAndChooseVault(awaiting: true))
         #expect(PendingSharesView.offersIgnoreAndChooseVault(awaiting: false))
+    }
+}
+
+extension EngineBridgeSuites {
+    /// The poll's own settling of a waiting accept (#341), with an engine
+    /// running — the poll reads nothing without one — and the poll's two
+    /// reads that decide it put in place: whether the engine still holds the
+    /// accept, and the folder list. Everything else the poll reads is the
+    /// engine's.
+    @MainActor
+    @Suite("The poll settles a waiting accept from its own reads (#341)")
+    struct Issue341PollSettlesTests {
+        private typealias Rig = Issue341AcceptNotConfirmedTests.Rig
+
+        @Test("The poll reads the queue before the folder list and settles what it read: still queued, landed, refused, and nothing on a list it cannot read")
+        func thePollSettlesFromItsOwnReads() async throws {
+            TestSupport.resetSyncthingState()
+            try #require(SyncBridgeService.startSyncthing(configDir: TestSupport.syncthingConfigPath()) == nil)
+            let reads = OSAllocatedUnfairLock(initialState: (inFlight: true, folders: "[]", order: [String]()))
+            SyncthingManager._testPollReads.withLock {
+                $0 = SyncthingManager.PollReads(
+                    acceptInFlight: { _ in reads.withLock { $0.order.append("queue"); return $0.inFlight } },
+                    foldersJSON: { reads.withLock { $0.order.append("folders"); return $0.folders } }
+                )
+            }
+            defer {
+                SyncthingManager._testPollReads.withLock { $0 = nil }
+                TestSupport.resetSyncthingState()
+            }
+
+            let rig = try Rig()
+            defer { rig.tearDown() }
+            rig.leaveWhatAnAcceptClears()
+            #expect(rig.vaultManager.acceptPendingShare(folder: rig.share, syncthingManager: rig.manager, mergeConfirmed: false) == .notConfirmed(note: SyncthingManager.acceptNotConfirmedNote))
+
+            // Still queued: the share goes on waiting.
+            await rig.manager._testPollOnce()
+            #expect(reads.withLock { $0.order } == ["queue", "folders"], "the queue is read before the folder list")
+            #expect(rig.manager.acceptsAwaitingConfirmation[rig.folderID] != nil)
+            #expect(rig.recordedRemoved)
+
+            // Taken, but the folder list cannot be read: nothing is decided.
+            reads.withLock { $0.inFlight = false; $0.folders = "not a folder list" }
+            await rig.manager._testPollOnce()
+            #expect(rig.manager.acceptsAwaitingConfirmation[rig.folderID] != nil)
+            #expect(rig.recordedRemoved)
+
+            // Taken and configured at the accept's path: landed, with all
+            // that follows a confirmed accept.
+            rig.configured = [(rig.folderID, rig.target)]
+            let listed = rig.foldersJSON
+            reads.withLock { $0.folders = listed }
+            await rig.manager._testPollOnce()
+            #expect(rig.manager.acceptsAwaitingConfirmation.isEmpty)
+            rig.expectWhatAConfirmedAcceptGets("landed, seen by the poll")
+
+            // Another share's accept, taken and not configured: refused, an
+            // ordinary pending share again, its removal's record kept.
+            let refused = try Rig()
+            defer { refused.tearDown() }
+            #expect(refused.manager.removeFolder(id: refused.folderID) == nil)
+            _ = refused.vaultManager.acceptPendingShare(folder: refused.share, syncthingManager: refused.manager, mergeConfirmed: false)
+            reads.withLock { $0.folders = "[]" }
+            await refused.manager._testPollOnce()
+            #expect(refused.manager.acceptsAwaitingConfirmation.isEmpty)
+            #expect(refused.recordedRemoved)
+            #expect(refused.scans == 0)
+        }
     }
 }

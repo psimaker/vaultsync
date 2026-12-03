@@ -144,10 +144,15 @@ final class SyncthingManager {
     private(set) var conflictFiles: [String: [ConflictInfo]] = [:]
     private(set) var pendingFolders: [PendingFolderInfo] = []
     /// Shares whose accept the engine had not confirmed when the bridge's
-    /// wait ended, with the path each accept asked for (#341). Such an accept
-    /// is still queued in the engine; the poll settles it once the engine
-    /// has taken it. Kept in memory only: a new engine has an empty queue.
-    private(set) var acceptsAwaitingConfirmation: [String: String] = [:]
+    /// wait ended, with the path and selected folder each accept asked for
+    /// (#341). Such an accept is still queued in the engine; the poll settles
+    /// it once the engine has taken it. Kept in memory only: a new engine has
+    /// an empty queue.
+    private(set) var acceptsAwaitingConfirmation: [String: WaitingAccept] = [:]
+    /// Counts the accepts that were left waiting, never reset: a share whose
+    /// waiting accept was settled and that was accepted again gets an entry
+    /// that differs from the earlier one, also at the same path.
+    private var waitingAcceptsQueued = 0
     private(set) var ignoredPendingFolderIDs: Set<String> = []
     /// Folder IDs the user removed on this iPhone. While a peer still shares
     /// such a folder, its offer reappears as pending once the peer announces
@@ -213,6 +218,10 @@ final class SyncthingManager {
     /// on the main actor compares without asking the bridge.
     private var engineAttachment = 0
     private var rescanTask: Task<Void, Never>?
+    /// Runs once an accept is confirmed, wherever: the app reads the vaults
+    /// in the selected folder again (`VaultManager.scanForVaults`). Set where
+    /// the app builds both managers.
+    @ObservationIgnored var onAcceptConfirmed: (@MainActor () -> Void)?
     /// True once this externally initiated engine generation has used its one
     /// automatic restart after a detected engine death (#61). Reset by every
     /// external lifecycle transition (`stop`, `resetForRestart`,
@@ -1551,7 +1560,7 @@ final class SyncthingManager {
     /// The note a share whose accept the engine has not confirmed shows, on
     /// its row and in the alert a tap opens, under `acceptNotConfirmedTitle`.
     static var acceptNotConfirmedNote: String {
-        L10n.tr("VaultSync has asked the sync engine to sync this vault on this iPhone, and the engine has not confirmed it yet. The vault shows in the list once it has; accepting it again meanwhile changes nothing. If it is not listed in a minute, accept it again.")
+        L10n.tr("VaultSync has asked the sync engine to sync this vault on this iPhone, and the engine has not confirmed it yet. The vault shows in the list once it has; accepting it again meanwhile changes nothing. If it still waits after a minute, close VaultSync in the app switcher and open it again: the vault is then listed, or it shows again under Pending Shares, where you can accept it.")
     }
 
     static var acceptNotConfirmedTitle: String {
@@ -1562,6 +1571,25 @@ final class SyncthingManager {
     private func bridgeFoldersJSON() -> String {
         #if DEBUG
         if let read = _testFolderRead { return read() }
+        #endif
+        return SyncBridgeService.getFoldersJSON()
+    }
+
+    /// The poll's read whether the bridge still holds an accept in the
+    /// engine's queue, off the main actor, or what a test put in its place
+    /// (#341).
+    nonisolated private static func pollAcceptInFlight(_ folderID: String) -> Bool {
+        #if DEBUG
+        if let reads = _testPollReads.withLock({ $0 }) { return reads.acceptInFlight(folderID) }
+        #endif
+        return SyncBridgeService.acceptInFlight(folderID: folderID)
+    }
+
+    /// The poll's read of the folder list, off the main actor, or what a
+    /// test put in its place (#341).
+    nonisolated private static func pollFoldersJSON() -> String {
+        #if DEBUG
+        if let reads = _testPollReads.withLock({ $0 }) { return reads.foldersJSON() }
         #endif
         return SyncBridgeService.getFoldersJSON()
     }
@@ -1693,7 +1721,7 @@ final class SyncthingManager {
     /// `root` is the selected Obsidian folder: the Go hard floor accepts only
     /// into a direct subfolder of it (#270).
     func acceptPendingFolder(folderID: String, label: String, path: String, root: String, allowNonEmpty: Bool) -> String? {
-        var result = bridgeAcceptPendingFolder(folderID, label, path, root, allowNonEmpty)
+        let result = bridgeAcceptPendingFolder(folderID, label, path, root, allowNonEmpty)
         if result == SyncBridgeService.folderAcceptNotConfirmedError {
             // Still queued in the engine (#341). It lands once the change
             // before it is through, or the engine refuses it; the engine
@@ -1702,43 +1730,66 @@ final class SyncthingManager {
             // accept runs until it lands — the record of a removal stays, so
             // the automatic pass leaves the share alone — and the share waits
             // as one whose accept is on its way, which the poll settles.
-            acceptsAwaitingConfirmation[folderID] = path
+            // Every caller settles a waiting accept of the share before it
+            // asks the bridge, so this entry is a new one.
+            waitingAcceptsQueued += 1
+            acceptsAwaitingConfirmation[folderID] = WaitingAccept(path: path, root: root, queued: waitingAcceptsQueued)
             refreshFolders()
             refreshPendingFolders()
             return result
         }
-        // Accepted again after such an accept landed, before the poll saw it:
-        // the bridge finds the folder configured. At the path the waiting
-        // accept was headed for, that is the accept having worked (#341).
-        if result == Self.folderAlreadyExists, let awaited = acceptsAwaitingConfirmation[folderID] {
-            refreshFolders()
-            if folders.contains(where: { $0.id == folderID && Self.samePath($0.path, awaited) }) {
-                result = nil
-            }
-        }
         if result == nil {
             acceptsAwaitingConfirmation.removeValue(forKey: folderID)
-            finishConfirmedAccept(folderID)
+            finishConfirmedAccept(folderID, path: path, root: root)
         }
         return result
     }
 
-    /// What the bridge answers an accept of a share that is already
-    /// configured with.
-    static let folderAlreadyExists = "folder already exists"
+    /// An accept the engine had not confirmed when the bridge's wait ended
+    /// (#341): where it is headed, under which selected folder, and which of
+    /// the accepts left waiting it is.
+    struct WaitingAccept: Equatable, Sendable {
+        let path: String
+        let root: String
+        let queued: Int
+    }
 
-    /// What follows a confirmed accept: at once on success, or once an
-    /// accept that was not confirmed in time is seen to have landed (#341).
-    private func finishConfirmedAccept(_ folderID: String) {
+    /// What follows a confirmed accept, wherever it was confirmed: by the
+    /// bridge's answer, by a tap that finds the accept landed, or by the poll
+    /// (#341). One list, so an accept that lands late gets everything an
+    /// accept answered in time gets. What the person chose at the tap — a
+    /// folder name, recorded as consent for later accepts into that
+    /// directory (#52) — is recorded by the in-time path only: a late
+    /// landing is not checked again when it lands (#517), and consent
+    /// recorded from it would carry that unchecked state into later accepts.
+    private func finishConfirmedAccept(_ folderID: String, path: String, root: String) {
         // An explicit accept supersedes an earlier removal — lift the
         // auto-accept suppression for this folder ID (#52).
         if userRemovedFolderIDs.contains(folderID) {
             userRemovedFolderIDs.remove(folderID)
             persistUserRemovedFolderIDs()
         }
+        // Record where this folder lives relative to the Obsidian root so its
+        // absolute path can be re-derived after an iOS container change (#25).
+        // Derived from the accept's path, not the share name, so the
+        // whole-dir and subdirectory cases are both captured correctly. A
+        // path that unexpectedly isn't under the root leaves the mapping
+        // unset for the next launch's reconcile to backfill, rather than
+        // mislabel a subdirectory as the whole directory.
+        if let rel = FolderPathReconciler.relativeIfUnder(
+            FolderPathReconciler.canonical(path),
+            root: FolderPathReconciler.canonical(root)
+        ) {
+            FolderPathReconciler.setRel(rel, forFolder: folderID)
+        }
+        // An accepted share is no longer set aside, and a refusal after it
+        // is a new situation that may alert again (#95).
+        unignorePendingFolder(id: folderID)
+        ShareRefusalAlertStore.clear(folderID: folderID)
         refreshFolders()
         refreshObsidianVisibility()
         refreshPendingFolders()
+        onAcceptConfirmed?()
         // Trigger a rescan after a short delay to kick-start initial sync.
         // The delay gives Syncthing time to initialize the folder model
         // before we request the scan.
@@ -1770,24 +1821,41 @@ final class SyncthingManager {
     /// runs: a tap on a share whose accept landed meanwhile is that accept
     /// having worked, and one still queued is told so again (#341).
     func settleAwaitedAccept(_ folderID: String) -> AwaitedAccept {
-        guard acceptsAwaitingConfirmation[folderID] != nil else { return .notAwaited }
+        guard let waiting = acceptsAwaitingConfirmation[folderID] else { return .notAwaited }
         if bridgeAcceptInFlight(folderID) { return .stillQueued }
-        refreshFolders()
-        return settleAcceptsAwaitingConfirmation(stillQueued: [], checked: [folderID])[folderID] ?? .gone
+        // Nothing suspends between these reads and the settling, so the
+        // entry read above is the one settled. A folder list that could not
+        // be read decides nothing: the share goes on waiting.
+        guard refreshFolders() else { return .stillQueued }
+        return settleAcceptsAwaitingConfirmation(
+            stillQueued: [],
+            captured: [folderID: waiting],
+            folderReadApplied: true
+        )[folderID] ?? .stillQueued
     }
 
-    /// Settles the waiting accepts in `checked`, whose state in the engine
+    /// Settles the waiting accepts in `captured`, whose state in the engine
     /// was read before the folder list: one no longer queued landed if the
     /// folder is configured at the path the accept asked for, and is gone
     /// otherwise. Reading the queue first means a landing between the two
-    /// reads is seen as a landing, never as a refusal.
+    /// reads is seen as a landing, never as a refusal. Only what still holds
+    /// is settled: the folder list read after the queue must have been
+    /// applied, and each entry must be the one captured before the reads —
+    /// a share settled and accepted again meanwhile waits for an accept this
+    /// pass knows nothing of, and a later pass settles it.
     @discardableResult
-    func settleAcceptsAwaitingConfirmation(stillQueued: Set<String>, checked: Set<String>) -> [String: AwaitedAccept] {
+    func settleAcceptsAwaitingConfirmation(
+        stillQueued: Set<String>,
+        captured: [String: WaitingAccept],
+        folderReadApplied: Bool
+    ) -> [String: AwaitedAccept] {
+        guard folderReadApplied else { return [:] }
         var outcome: [String: AwaitedAccept] = [:]
-        for id in checked where !stillQueued.contains(id) {
-            guard let path = acceptsAwaitingConfirmation.removeValue(forKey: id) else { continue }
-            if folders.contains(where: { $0.id == id && Self.samePath($0.path, path) }) {
-                finishConfirmedAccept(id)
+        for (id, waiting) in captured where !stillQueued.contains(id) {
+            guard acceptsAwaitingConfirmation[id] == waiting else { continue }
+            acceptsAwaitingConfirmation.removeValue(forKey: id)
+            if folders.contains(where: { $0.id == id && Self.samePath($0.path, waiting.path) }) {
+                finishConfirmedAccept(id, path: waiting.path, root: waiting.root)
                 outcome[id] = .landed
             } else {
                 outcome[id] = .gone
@@ -1945,7 +2013,9 @@ final class SyncthingManager {
     /// Run bridge calls off the main thread, then update @MainActor properties.
     private func pollBridgeState() async {
         let currentEventCursor = lastBridgeEventID
-        let awaitedAccepts = Set(acceptsAwaitingConfirmation.keys)
+        // Captured before the reads: what this poll settles is what it read
+        // about (#341).
+        let awaitedAccepts = acceptsAwaitingConfirmation
         let attachment = engineAttachment
         let snapshot: (String, String, PendingFolderRead, String, FolderRead, Set<String>)? = await Task.detached { () -> (String, String, PendingFolderRead, String, FolderRead, Set<String>)? in
             // Taken before anything is read: a background outcome seen
@@ -1962,10 +2032,10 @@ final class SyncthingManager {
             #endif
             // Read before the folder list (#341): an accept the engine takes
             // between the two reads then shows as landed, never as refused.
-            let stillQueued = awaitedAccepts.filter { SyncBridgeService.acceptInFlight(folderID: $0) }
+            let stillQueued = Set(awaitedAccepts.keys.filter { SyncthingManager.pollAcceptInFlight($0) })
             let devicesJSON = SyncBridgeService.getDevicesJSON()
             let generationBeforeFolders = SyncBridgeService.eventStreamGeneration()
-            let foldersJSON = SyncBridgeService.getFoldersJSON()
+            let foldersJSON = SyncthingManager.pollFoldersJSON()
             let generationAfterFolders = SyncBridgeService.eventStreamGeneration()
             // The engine can stop between the check above and this read —
             // a background run ends, or the engine exits (#464).
@@ -1997,11 +2067,12 @@ final class SyncthingManager {
         // Decode on main — lightweight after the bridge calls are done.
         // Folders must be applied before devices so applyDeviceList sees the
         // current required-device set when reconciling disconnectedSince.
-        if applyFolderRead(
+        let folderReadApplied = applyFolderRead(
             json: snapshot.1,
             readStartedAt: snapshot.4.startedAt,
             engineRunningAcrossRead: snapshot.4.engineRunningAcrossRead
-        ) {
+        )
+        if folderReadApplied {
             refreshObsidianVisibilityIfInputsChanged()
         }
         if let data = snapshot.0.data(using: .utf8),
@@ -2022,7 +2093,13 @@ final class SyncthingManager {
         }
 
         applyPendingFolderRead(snapshot.2, attachment: attachment)
-        settleAcceptsAwaitingConfirmation(stillQueued: snapshot.5, checked: awaitedAccepts)
+        settleAcceptsAwaitingConfirmation(
+            stillQueued: snapshot.5,
+            captured: awaitedAccepts,
+            // One engine answered the folder list this poll applied, the one
+            // that held the accepts read just before it.
+            folderReadApplied: folderReadApplied && snapshot.4.engineRunningAcrossRead
+        )
 
         let bridgeEvents = decodeBridgeEvents(snapshot.3)
         if let latestEventID = bridgeEvents.map(\.id).max() {
@@ -2252,12 +2329,15 @@ final class SyncthingManager {
         return true
     }
 
-    private func refreshFolders() {
+    /// Reads the folder list and applies it; false when it could not be
+    /// decoded and the earlier list stands.
+    @discardableResult
+    private func refreshFolders() -> Bool {
         let readStartedAt = Self.monotonicNow()
         let generationBefore = SyncBridgeService.eventStreamGeneration()
         let json = bridgeFoldersJSON()
         let generationAfter = SyncBridgeService.eventStreamGeneration()
-        applyFolderRead(
+        return applyFolderRead(
             json: json,
             readStartedAt: readStartedAt,
             engineRunningAcrossRead: generationBefore != 0 && generationBefore == generationAfter
@@ -3820,6 +3900,22 @@ final class SyncthingManager {
     /// there, as the end of a background run can (#464). Compiled for tests
     /// only.
     nonisolated static let _testAfterPollCheck = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// The poll's two reads that settle a waiting accept (#341): whether the
+    /// engine still holds it, and the folder list.
+    struct PollReads: Sendable {
+        var acceptInFlight: @Sendable (String) -> Bool
+        var foldersJSON: @Sendable () -> String
+    }
+
+    /// Takes the place of the poll's two reads that settle a waiting accept,
+    /// on the poll's own thread (#341). Compiled for tests only.
+    nonisolated static let _testPollReads = OSAllocatedUnfairLock<PollReads?>(initialState: nil)
+
+    /// Runs one poll, as the timer does.
+    func _testPollOnce() async {
+        await pollBridgeState()
+    }
 
     /// Applies `read` the way the poll does (#464); `attachment` stands for
     /// a read that began under an earlier attachment.

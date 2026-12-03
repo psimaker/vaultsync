@@ -376,7 +376,6 @@ struct Issue270RefusalGuidanceTests {
             autoAcceptEligible: { [offer] },
             accept: { _, _ in outcome },
             acceptIntoTarget: { _, _ in intoTarget },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in }
         ))
     }

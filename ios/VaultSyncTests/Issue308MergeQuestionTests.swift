@@ -140,7 +140,6 @@ struct Issue308MergeQuestionTests {
             autoAcceptEligible: { [] },
             accept: { _, _ in .needsMergeConfirmation(targetName: "Projects") },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             selectedFolderHoldsEarlierCopy: { holdsEarlierCopy }
         ))

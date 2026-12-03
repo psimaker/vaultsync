@@ -2195,7 +2195,7 @@ private extension View {
     /// reasonable time.
     func onAcceptsAwaitingConfirmation(
         note: ShareAcceptNote?,
-        awaiting: [String: String],
+        awaiting: [String: SyncthingManager.WaitingAccept],
         showNote: @escaping (ShareAcceptNote) -> Void,
         awaitingChanged: @escaping () -> Void
     ) -> some View {

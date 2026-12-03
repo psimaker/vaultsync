@@ -643,7 +643,6 @@ struct Issue270AutomaticAcceptParkingTests {
                 return .accepted
             },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             selectedFolderHidesVaults: { hides }
         ))
@@ -681,7 +680,6 @@ struct Issue270AutomaticAcceptParkingTests {
                 return .accepted
             },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             selectedFolderHidesVaults: { recorder.hides }
         ))
@@ -706,7 +704,6 @@ struct Issue270AutomaticAcceptParkingTests {
             autoAcceptEligible: { [Self.offer] },
             accept: { _, _ in .refused(message: "no room") },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             selectedFolderHidesVaults: { recorder.hides }
         ))

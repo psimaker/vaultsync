@@ -1062,7 +1062,7 @@
 
 /* Accept: the engine has not confirmed the accept yet (#341) */
 "Accept Not Confirmed Yet" = "接受尚未确认";
-"VaultSync has asked the sync engine to sync this vault on this iPhone, and the engine has not confirmed it yet. The vault shows in the list once it has; accepting it again meanwhile changes nothing. If it is not listed in a minute, accept it again." = "VaultSync 已请求同步引擎在此 iPhone 上同步此 Vault，但引擎尚未确认。确认后该 Vault 会出现在列表中；在此之前再次接受不会有任何变化。如果一分钟后它仍未出现在列表中，请再次接受它。";
+"VaultSync has asked the sync engine to sync this vault on this iPhone, and the engine has not confirmed it yet. The vault shows in the list once it has; accepting it again meanwhile changes nothing. If it still waits after a minute, close VaultSync in the app switcher and open it again: the vault is then listed, or it shows again under Pending Shares, where you can accept it." = "VaultSync 已请求同步引擎在此 iPhone 上同步此 Vault，但引擎尚未确认。确认后该 Vault 会出现在列表中；在此之前再次接受不会有任何变化。如果一分钟后它仍在等待，请在应用切换器中关闭 VaultSync 并重新打开：届时该 Vault 会出现在列表中，或重新出现在“待处理共享”中，你可以在那里接受它。";
 
 /* The offered shares could not be read (#464) */
 "VaultSync could not read the shares offered to this iPhone just now. It tries again in a moment." = "VaultSync 暂时无法读取提供给此 iPhone 的共享。稍后会再试一次。";

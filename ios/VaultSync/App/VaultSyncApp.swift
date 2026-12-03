@@ -27,6 +27,10 @@ struct VaultSyncApp: App {
         // The grant asks the engine's manager which vaults sync in the
         // selected folder before it takes another one (#310, decision 060).
         let vault = VaultManager(environment: .live(syncthingManager: syncthing))
+        // Every confirmed accept reads the vaults in the selected folder
+        // again, also one the engine took after the bridge stopped waiting
+        // (#341).
+        syncthing.onAcceptConfirmed = { [weak vault] in vault?.scanForVaults() }
         _syncthingManager = State(initialValue: syncthing)
         _vaultManager = State(initialValue: vault)
         _shareAccept = State(initialValue: ShareAcceptCoordinator(

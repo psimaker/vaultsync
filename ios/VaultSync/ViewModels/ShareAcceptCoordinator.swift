@@ -52,14 +52,12 @@ final class ShareAcceptCoordinator {
         var autoAcceptEligible: @MainActor () -> [SyncthingManager.PendingFolderInfo]
         var accept: @MainActor (_ folder: SyncthingManager.PendingFolderInfo, _ mergeConfirmed: Bool) -> PendingShareAcceptOutcome
         var acceptIntoTarget: @MainActor (_ folder: SyncthingManager.PendingFolderInfo, _ targetName: String) -> String?
-        var unignorePendingFolder: @MainActor (_ id: String) -> Void
         var ignorePendingFolder: @MainActor (_ id: String) -> Void
         // Once-per-reason gating of the automatic-refusal modal (#95); the
         // inline share row keeps every failure visible regardless. Defaults
         // keep the modal ungated so focused tests need not wire the store.
         var shouldPresentRefusalAlert: @MainActor (_ folderID: String, _ reason: String) -> Bool = { _, _ in true }
         var markRefusalAlertPresented: @MainActor (_ folderID: String, _ reason: String) -> Void = { _, _ in }
-        var clearRefusalAlertRecord: @MainActor (_ folderID: String) -> Void = { _ in }
         /// The selected folder is one Obsidian lists no vault from, and the
         /// user has not chosen to keep it (#270, decision 060).
         var selectedFolderHidesVaults: @MainActor () -> Bool = { false }
@@ -97,11 +95,9 @@ final class ShareAcceptCoordinator {
                         syncthingManager: syncthingManager
                     )
                 },
-                unignorePendingFolder: { syncthingManager.unignorePendingFolder(id: $0) },
                 ignorePendingFolder: { syncthingManager.ignorePendingFolder(id: $0) },
                 shouldPresentRefusalAlert: { ShareRefusalAlertStore.shouldPresentAlert(folderID: $0, reason: $1) },
                 markRefusalAlertPresented: { ShareRefusalAlertStore.markPresented(folderID: $0, reason: $1) },
-                clearRefusalAlertRecord: { ShareRefusalAlertStore.clear(folderID: $0) },
                 selectedFolderHidesVaults: { syncthingManager.selectedFolderHidesVaultsFromObsidian },
                 selectedFolderHoldsEarlierCopy: {
                     ObsidianVisibility.selectedFolderHoldsEarlierCopy(vaultManager.obsidianBasePath)
@@ -313,11 +309,11 @@ final class ShareAcceptCoordinator {
             }
 
         case .accepted:
-            pendingShareFailures.removeValue(forKey: folder.id)
             // A future refusal after a successful accept is a new situation —
-            // it may alert again (#95).
-            environment.clearRefusalAlertRecord(folder.id)
-            environment.unignorePendingFolder(folder.id)
+            // it may alert again (#95) — and the share is no longer set
+            // aside: the manager clears both with the rest of what follows a
+            // confirmed accept, also for one that lands late (#341).
+            pendingShareFailures.removeValue(forKey: folder.id)
         }
     }
 
@@ -353,9 +349,9 @@ final class ShareAcceptCoordinator {
             // Written for the user, shown as it is (#270).
             return err
         }
+        // The refusal record and the set-aside mark are cleared by the
+        // manager with the rest of what follows a confirmed accept (#341).
         pendingShareFailures.removeValue(forKey: folder.id)
-        environment.clearRefusalAlertRecord(folder.id)
-        environment.unignorePendingFolder(folder.id)
         return nil
     }
 

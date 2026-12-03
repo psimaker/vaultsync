@@ -13,7 +13,6 @@ struct ShareAcceptCoordinatorTests {
     @MainActor
     private final class Recorder {
         var accepts: [(id: String, mergeConfirmed: Bool)] = []
-        var unignored: [String] = []
         var ignored: [String] = []
         var settled = true
     }
@@ -37,7 +36,6 @@ struct ShareAcceptCoordinatorTests {
                 return outcome(folder)
             },
             acceptIntoTarget: acceptIntoTarget,
-            unignorePendingFolder: { recorder.unignored.append($0) },
             ignorePendingFolder: { recorder.ignored.append($0) }
         )
     }
@@ -63,7 +61,7 @@ struct ShareAcceptCoordinatorTests {
         #expect(c.pendingShareFailures.isEmpty)
     }
 
-    @Test("Settled + accessible: each eligible offer accepted exactly once, without merge consent, and unignored")
+    @Test("Settled + accessible: each eligible offer accepted exactly once, without merge consent")
     func settledPassAcceptsEachEligibleOfferOnce() {
         let recorder = Recorder()
         let c = ShareAcceptCoordinator(environment: Self.env(
@@ -71,7 +69,6 @@ struct ShareAcceptCoordinatorTests {
         c.runAutomaticPass()
         #expect(recorder.accepts.map { $0.id } == ["f1", "f2"])
         #expect(recorder.accepts.allSatisfy { $0.mergeConfirmed == false })
-        #expect(recorder.unignored == ["f1", "f2"])
         #expect(c.pendingShareFailures.isEmpty)
     }
 
