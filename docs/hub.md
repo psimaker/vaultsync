@@ -210,8 +210,8 @@ vaultsync uninstall    # remove the background service; vaults stay
 
 `vaultsync start`, `stop` and `uninstall` given at the same time, from the
 menu and a terminal for instance, take turns on the background service: each
-waits for the one before it, says that it waits, then acts on what that one
-left. Ctrl-C ends that wait without changing anything.
+waits for the one before it, then acts on what that one left. In a terminal
+it says that it waits, and Ctrl-C ends that wait without changing anything.
 
 `vaultsync uninstall --remove-data` takes the sync engine's program and data
 first, and VaultSync's own copy and its record (`agent.json`) last: a removal

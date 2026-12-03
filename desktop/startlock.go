@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -65,9 +67,12 @@ func (e startLockUnusable) Unwrap() error { return e.err }
 
 // takeStartLock takes start.lock for one look-and-act, waiting for one
 // another command holds, at most startLockWait; waited says it had to. A
-// wait is said, once, through say — command names who waits — and ends
-// with ctx: Ctrl-C or a termination signal end it with questionEnded's
-// error, and the command then touches nothing (decision 098). The lock file
+// wait is said, once, through say — command names who waits — where the
+// command's output is a terminal: the line is for a person who watches the
+// command. The menu and a script read the command's answer alone, which on
+// a Mac the menu shows in four lines (#502). A wait ends with ctx: Ctrl-C
+// or a termination signal end it with questionEnded's error, and the
+// command then touches nothing (decision 098). The lock file
 // is taken as the module's other locks are (lockFileNoCreate: O_NOFOLLOW,
 // decision 051) and never makes VaultSync's folder: without that folder
 // there is nothing for the lock to guard here, so the command goes on and
@@ -78,7 +83,9 @@ func (a *app) takeStartLock(ctx context.Context, command string, say func(string
 	h, err := lockFileNoCreate(path)
 	if errors.Is(err, ErrEngineRunning) {
 		waited = true
-		say(fmt.Sprintf("Another vaultsync start, stop or removal of the background service is in progress; this %s waits for it, at most %s.", command, a.startLockWait()))
+		if outIsTerminal(a.out) {
+			say(fmt.Sprintf("Another vaultsync start, stop or removal of the background service is in progress; this %s waits for it, at most %s.", command, a.startLockWait()))
+		}
 		h, err = waitForLock(ctx, path, a.startLockWait(), lockFileNoCreate)
 		if ctx.Err() != nil {
 			// Ended in the wait — also where the lock came free in the
@@ -90,6 +97,17 @@ func (a *app) takeStartLock(ctx context.Context, command string, say func(string
 		}
 	}
 	return a.startLockTaken(h, waited, err)
+}
+
+// outIsTerminal: w, where a command prints, is a terminal — a person
+// watches the command. A test says so for the command it runs.
+var outIsTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	st, err := f.Stat()
+	return err == nil && st.Mode()&os.ModeCharDevice != 0
 }
 
 // tryStartLock takes start.lock without waiting: busy (ErrEngineRunning)

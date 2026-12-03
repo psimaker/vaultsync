@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -457,6 +458,138 @@ func serviceActions(calls []string) []string {
 	return acts
 }
 
+// outputIsATerminal says, for the commands a test runs, whether what they
+// print reaches a terminal (outIsTerminal).
+func outputIsATerminal(t *testing.T, terminal bool) {
+	t.Helper()
+	saved := outIsTerminal
+	outIsTerminal = func(io.Writer) bool { return terminal }
+	t.Cleanup(func() { outIsTerminal = saved })
+}
+
+// A wait for start.lock is said where a person watches the command — what
+// it prints reaches a terminal — and nowhere else: the menu shows a start's
+// answer in four lines on a Mac, and the wait line pushed the answer out of
+// them. Without a terminal the command waits the same and ends the same,
+// and what it prints is its answer alone (#290, point 3; decision 098).
+func TestIssue290_TheWaitIsSaidOnlyWhereTheOutputIsATerminal(t *testing.T) {
+	type outcome struct {
+		said, err string
+		actions   []string
+	}
+	for name, c := range map[string]struct {
+		goos    string
+		command string
+		arrange func(t *testing.T, a *app, run *fakeRunner)
+		cmd     func(a *app) error
+	}{
+		"start on a Mac": {"darwin", "start", func(t *testing.T, a *app, _ *fakeRunner) {
+			holdEngineLock(t, a)
+			answeringAgent(t, a)
+		}, (*app).startService},
+		"stop on a Mac":      {"darwin", "stop", nil, (*app).stopService},
+		"uninstall on a Mac": {"darwin", "uninstall", nil, func(a *app) error { return a.uninstall(context.Background(), []string{"--yes"}) }},
+		"start on Linux": {"linux", "start", func(t *testing.T, a *app, _ *fakeRunner) {
+			holdEngineLock(t, a)
+			answeringAgent(t, a)
+		}, (*app).startService},
+		"stop on Linux": {"linux", "stop", func(_ *testing.T, _ *app, run *fakeRunner) {
+			run.unitActive, run.unitEnabled = true, true
+		}, (*app).stopService},
+		"uninstall on Linux": {"linux", "uninstall", func(_ *testing.T, _ *app, run *fakeRunner) {
+			run.unitActive, run.unitEnabled = true, true
+		}, func(a *app) error { return a.uninstall(context.Background(), []string{"--yes"}) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			line := "Another vaultsync start, stop or removal of the background service is in progress; this " + c.command + " waits for it, at most "
+			waitFor := func(t *testing.T, terminal bool) outcome {
+				outputIsATerminal(t, terminal)
+				var a *app
+				var run *fakeRunner
+				if c.goos == "darwin" {
+					a, run = darwinServiceOfThisBuild(t)
+				} else {
+					a, run = linuxServiceOfThisBuild(t)
+				}
+				if c.arrange != nil {
+					c.arrange(t, a, run)
+				}
+				out := &lockedBuffer{}
+				a.out = out
+				unlock, err := lockFile(startLockPath(a.lay))
+				if err != nil {
+					t.Fatal(err)
+				}
+				errc := make(chan error, 1)
+				go func() { errc <- c.cmd(a) }()
+				select {
+				case err := <-errc:
+					unlock()
+					t.Fatalf("ended while another command held start.lock: %v\n%s", err, out.String())
+				case <-time.After(1500 * time.Millisecond):
+				}
+				if acts := serviceActions(run.callsSoFar()); len(acts) != 0 {
+					unlock()
+					t.Fatalf("acted on the service while another command held start.lock: %v", acts)
+				}
+				unlock() // the start, stop or removal waited for is done
+				select {
+				case err = <-errc:
+				case <-time.After(30 * time.Second):
+					t.Fatal("did not end once start.lock came free")
+				}
+				o := outcome{said: strings.ReplaceAll(out.String(), a.home, "~"), actions: serviceActions(run.callsSoFar())}
+				if err != nil {
+					o.err = strings.ReplaceAll(err.Error(), a.home, "~")
+				}
+				return o
+			}
+			var watched, alone outcome
+			t.Run("a terminal", func(t *testing.T) { watched = waitFor(t, true) })
+			t.Run("no terminal", func(t *testing.T) { alone = waitFor(t, false) })
+			if t.Failed() {
+				return
+			}
+			if n := strings.Count(watched.said, line); n != 1 {
+				t.Fatalf("in a terminal the wait was said %d times:\n%s", n, watched.said)
+			}
+			if strings.Contains(alone.said, "waits for it") || strings.Contains(alone.said, "in progress") {
+				t.Fatalf("without a terminal the wait was said:\n%s", alone.said)
+			}
+			i := strings.Index(watched.said, line)
+			n := strings.IndexByte(watched.said[i:], '\n')
+			if n < 0 || watched.said[:i]+watched.said[i+n+1:] != alone.said {
+				t.Fatalf("without a terminal the command did not print its answer alone:\n--- a terminal\n%s--- no terminal\n%s", watched.said, alone.said)
+			}
+			if watched.err != alone.err || strings.Join(watched.actions, "|") != strings.Join(alone.actions, "|") || len(alone.actions) == 0 {
+				t.Fatalf("the command ended differently:\na terminal: %q %v\nno terminal: %q %v", watched.err, watched.actions, alone.err, alone.actions)
+			}
+		})
+	}
+}
+
+// The menu reads a command's output through a pipe, a script through a pipe
+// or a file: none of them is a terminal, so none gets the wait line (#290,
+// point 3).
+func TestIssue290_APipeAFileOrABufferIsNoTerminal(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for name, out := range map[string]io.Writer{"a pipe": w, "a file": f, "a buffer": &bytes.Buffer{}} {
+		if outIsTerminal(out) {
+			t.Errorf("%s was taken for a terminal", name)
+		}
+	}
+}
+
 // A wait for start.lock says so, once — who waits, and for how long at
 // most — and ends with Ctrl-C. A command interrupted there touches nothing,
 // also once the lock comes free: an uninstall stopped in its wait does not
@@ -488,6 +621,7 @@ func TestIssue290_AWaitForTheStartLockSaysSoAndEndsWithCtrlC(t *testing.T) {
 				run.unitActive, run.unitEnabled = true, true
 			}
 			withInstallLocks(t, a.lay)
+			outputIsATerminal(t, true) // a person watches the wait
 			out := &lockedBuffer{}
 			a.out = out
 			var unlock func()
