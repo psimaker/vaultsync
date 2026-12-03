@@ -548,8 +548,10 @@ var peekStorageAnchor = func(configDir string) (uint64, error) {
 // record write. The check reads it here, because the engine's read makes an
 // index ID where there is none. During a run the engine gives a running
 // folder no new index ID; a folder removed and added again gets one, and its
-// add takes it here. A folder the snapshot does not know has no record that
-// applies, as far as the check can tell without writing.
+// add drops the earlier one before the change is queued and takes the new
+// one once the engine has applied it (forgetEarlierIndexLocked). A folder the
+// snapshot does not know has no record that applies, as far as the check can
+// tell without writing.
 type indexSnapshot struct {
 	mu  sync.RWMutex
 	ids map[string]uint64
@@ -568,8 +570,37 @@ func (s *indexSnapshot) set(folderID string, index uint64) {
 	s.ids[folderID] = index
 }
 
+func (s *indexSnapshot) forget(folderID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.ids, folderID)
+}
+
 // stIndexes is the running engine's snapshot. The pointer is guarded by mu.
 var stIndexes *indexSnapshot
+
+// forgetEarlierIndexLocked drops the snapshot's index ID for a folder that is
+// about to be configured again, before the change is queued. A folder of that
+// ID that was removed keeps its record, and the snapshot still holds the index
+// ID it had: the record would apply, and the engine's check would hold the
+// folder to the directory it synced in before the removal, which the removal
+// took its `.stfolder` from. The folder configured again gets a new index ID,
+// which no old record names (decision 084), but the add takes it into the
+// snapshot only once the engine has applied the change, and by then the
+// engine may have scanned the folder; an add that lands after the bridge's
+// wait never takes it. Until the add or the next reconcile takes the new one,
+// the check knows no index ID for the folder, no record applies, and the
+// engine's own marker check decides, as before there were records. The
+// caller has found no folder of the ID configured, so no folder in the
+// configuration loses its entry. Only a removed folder's runner still
+// stopping inside the removal's own change could ask the check meanwhile;
+// it is then told that no record applies, in its own directory, while it
+// stops. Caller holds mu.
+func forgetEarlierIndexLocked(folderID string) {
+	if stIndexes != nil {
+		stIndexes.forget(folderID)
+	}
+}
 
 // answer is what CheckPath returns once the engine has found the folder's
 // directory and its marker entry. It takes no bridge lock: the engine asks

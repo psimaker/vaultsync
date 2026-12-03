@@ -82,6 +82,9 @@ func AddFolder(id, label, path string) string {
 		},
 	}
 
+	// A folder removed and added again is not held to its record from before
+	// the removal (#329, decision 084).
+	forgetEarlierIndexLocked(id)
 	if err := commitConfigLocked(func(cfg *config.Configuration) {
 		cfg.Folders = append(cfg.Folders, newFolder)
 	}); err != nil {

@@ -233,6 +233,9 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 		Devices:          devices,
 	}
 
+	// A vault removed and accepted again is not held to its record from
+	// before the removal (#329, decision 084).
+	forgetEarlierIndexLocked(folderID)
 	if err := commitConfigLocked(func(cfg *config.Configuration) {
 		cfg.Folders = append(cfg.Folders, newFolder)
 	}); err != nil {
