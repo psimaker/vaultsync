@@ -99,8 +99,9 @@ Two safety nets compensate:
   `FolderVersionName` is a variable for the tests. The test peer does not
   carry it (`build-peer-syncthing.sh` applies 001 to 003). VaultSync
   doctrine, not for upstreaming. On a bump,
-  `TestIssue331_EveryUseOfTheVersionNameWasRead` fails until every new or
-  moved use of the name has been read; `TestIssue331_CombiningAShareWithAnEarlierCopy`
+  `TestIssue331_EveryUseOfTheVersionNameWasRead` fails until every use of
+  the name that is new, changed or moved to another file has been read (a
+  text search; its comment names what it cannot see); `TestIssue331_CombiningAShareWithAnEarlierCopy`
   fails without the patch.
 - `syncthing/010-natpmp-result-after-cancel.patch` — the NAT-PMP device runs
   its blocking requests (`AddPortMapping`, `GetExternalIPv4Address`) through
