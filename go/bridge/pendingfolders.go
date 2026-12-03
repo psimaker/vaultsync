@@ -317,37 +317,70 @@ func nonEmptyTargetError(path string) string {
 // else: a share synced into the folder itself, or two levels down, arrives in
 // full and never shows up as a vault (#270). Both paths are cleaned first, so
 // a name of "." or ".." cannot stand in for the selected folder or its parent.
-// Compared case-insensitively like the overlap check: the iOS data volume is
-// case-folding APFS.
+//
+// A direct subfolder is judged by where it leads (decision 102). The text is
+// compared without regard to case, as before. Where both paths resolve the
+// same way, the resolved path's parent must be the resolved selected folder.
+// Where the subfolder exists, the directory above where it leads must be the
+// selected folder by its file number. A path that is not absolute is judged
+// by its text only.
 func notDirectChildError(root, path string) string {
 	if root == "" {
 		return "the selected folder is required"
 	}
+	const refused = "the folder must be a direct subfolder of the selected folder"
 	r := filepath.Clean(root)
 	p := filepath.Clean(path)
 	if strings.EqualFold(p, r) || !strings.EqualFold(filepath.Dir(p), r) {
-		return "the folder must be a direct subfolder of the selected folder"
+		return refused
+	}
+	if !filepath.IsAbs(r) || !filepath.IsAbs(p) {
+		return ""
+	}
+	if rr, rp, ok := resolvedPair(r, p); ok {
+		fr, fp := foldPath(rr), foldPath(rp)
+		if fp == fr || filepath.Dir(fp) != fr {
+			return refused
+		}
+	}
+	if _, exists := existingDirectory(p); exists {
+		// Built by hand: filepath.Join would clean the ".." away, and the
+		// kernel's ".." is the parent of where the path leads.
+		above, aboveExists := existingDirectory(p + string(filepath.Separator) + "..")
+		selected, selectedExists := existingDirectory(r)
+		if aboveExists && selectedExists && !os.SameFile(above, selected) {
+			return refused
+		}
 	}
 	return ""
 }
 
 // folderPathOverlapError returns a non-empty error message when candidate
 // overlaps existing: the same directory, a directory inside it, or a directory
-// containing it. Paths are cleaned (so `./` and trailing-slash differences do
-// not matter) and compared case-insensitively: the iOS data volume is
-// case-folding APFS, where "Vault" and "vault" are one and the same directory.
-// The prefix checks are boundary-aware, so "/VaultA" never matches "/VaultAx".
+// containing it. Three verdicts decide, and any one of them refuses
+// (decision 102):
+//   - the text: both paths folded (foldPath) and compared as spelled, so a
+//     folder whose directory is gone still counts (decision 082);
+//   - the resolved text: both paths resolved the same way through their
+//     nearest existing directory, then compared as the text is, so a link in
+//     either path, the system's own `/var` and `/private/var` among them, is
+//     followed;
+//   - the file number: the directories the two paths name, where they exist.
+//
+// The text is asked first, so a pair today's floor refused keeps its text. A
+// path that is not absolute is compared as text only: the working directory
+// is never read for it.
 func folderPathOverlapError(existing, candidate string) string {
-	e := strings.ToLower(filepath.Clean(existing))
-	c := strings.ToLower(filepath.Clean(candidate))
-	sep := string(filepath.Separator)
-	switch {
-	case e == c:
-		return "another folder already syncs to this path"
-	case strings.HasPrefix(c, e+sep):
-		return "this path is inside a directory another folder already syncs"
-	case strings.HasPrefix(e, c+sep):
-		return "another folder already syncs a directory inside this path"
+	if msg := overlapByText(foldPath(existing), foldPath(candidate)); msg != "" {
+		return msg
 	}
-	return ""
+	if !filepath.IsAbs(existing) || !filepath.IsAbs(candidate) {
+		return ""
+	}
+	if e, c, ok := resolvedPair(existing, candidate); ok {
+		if msg := overlapByText(foldPath(e), foldPath(c)); msg != "" {
+			return msg
+		}
+	}
+	return overlapByFileNumber(existing, candidate)
 }
