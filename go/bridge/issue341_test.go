@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -585,6 +586,9 @@ func TestIssue341_NothingOfTheVaultIsExchangedUntilTheTap(t *testing.T) {
 	// The peer's event API keeps a subscription per set of types from its
 	// first request on: open it before the window.
 	_, peerMark := r.peerEventsSince(t, 0, issue341PeerEventTypes)
+	// The window starts after every event the engine logged so far: one
+	// of the first sync, taken late, would count as an exchange in it.
+	r.ev.barrier(t)
 	bridgeMark := r.ev.count()
 
 	r.removeAndExpectTheOffer(t, "removed")
@@ -826,8 +830,10 @@ func TestIssue341_ARemovalThatOutlastsTheWaitIsOfferedOnceItLands(t *testing.T) 
 // it listed them before the replay wrote, the replayed offer would outlive
 // the announcement that dropped it. The replay and the handler take one lock
 // for that span (decision 088). Two hooks put the new announcement into
-// exactly that gap: the replay waits there until the handler has reached
-// the lock — or, without the lock, has handled the cluster config already.
+// exactly that gap: the replay goes on only once the handler of the new
+// cluster config is seen waiting for the lock in a dump of every goroutine.
+// Without the lock it never waits, handles the cluster config before the
+// replay writes, and the test fails on every schedule.
 func TestIssue341_AnAnnouncementInTheReplaysGapIsTheOneThatCounts(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real peer process; skipped in -short")
@@ -850,6 +856,9 @@ func TestIssue341_AnAnnouncementInTheReplaysGapIsTheOneThatCounts(t *testing.T) 
 	}
 	var replayed atomic.Bool
 	var unshareErr error
+	// How the replay's wait ended: only "waited" lets the replay write after
+	// the handler's listing of the pending entries, which the lock is for.
+	var replayWait string
 	replayHook := func(folderID string, device protocol.DeviceID) {
 		if folderID != removedID || device != peer || replayed.Swap(true) {
 			return
@@ -870,18 +879,25 @@ func TestIssue341_AnAnnouncementInTheReplaysGapIsTheOneThatCounts(t *testing.T) 
 		if unshareErr = r.peer.do(http.MethodPut, "/rest/config/folders/"+removedID, folderCfg, nil); unshareErr != nil {
 			return
 		}
+		reached := false
 		deadline := time.Now().Add(20 * time.Second)
 		for time.Now().Before(deadline) {
 			select {
 			case <-atLock:
-				return // the handler waits for the replay
+				reached = true
 			default:
 			}
+			if reached && issue341HandlerWaitsForTheAnnouncements() {
+				replayWait = "waited"
+				return
+			}
 			if len(r.ev.about(mark, events.ClusterConfigReceived, "", r.peer.id)) > 0 {
-				return // the handler did not wait
+				replayWait = "the handler did not wait"
+				return
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
+		replayWait = "no handler reached the lock within 20 s"
 	}
 	model.TestHookAnnouncementsLocking.Store(&lockHook)
 	model.TestHookReplayRead.Store(&replayHook)
@@ -900,6 +916,9 @@ func TestIssue341_AnAnnouncementInTheReplaysGapIsTheOneThatCounts(t *testing.T) 
 	if unshareErr != nil {
 		t.Fatalf("the peer did not stop sharing: %v", unshareErr)
 	}
+	if replayWait != "waited" {
+		t.Fatalf("the peer's new cluster config was not held at the announcement lock while the replay wrote: %s", replayWait)
+	}
 	r.waitClusterConfig(t, mark, "the peer's cluster config without the vault")
 	if r.offeredNow(t, "removed") {
 		t.Fatal("the vault is offered again although the peer stopped sharing it in the replay's gap")
@@ -908,6 +927,24 @@ func TestIssue341_AnAnnouncementInTheReplaysGapIsTheOneThatCounts(t *testing.T) 
 	if fresh := r.pendingAfterAFreshConnection(t, "kept"); now != fresh {
 		t.Fatalf("pending differs from what a fresh connection shows:\n  now:   %s\n  fresh: %s", now, fresh)
 	}
+}
+
+// issue341HandlerWaitsForTheAnnouncements reports whether a cluster config
+// handler waits for a connection's announcement lock, from a dump of every
+// goroutine (as #152's and #465's tests read one).
+func issue341HandlerWaitsForTheAnnouncements() bool {
+	buf := make([]byte, 1<<16)
+	n := runtime.Stack(buf, true)
+	for n == len(buf) {
+		buf = make([]byte, 2*len(buf))
+		n = runtime.Stack(buf, true)
+	}
+	for _, g := range strings.Split(string(buf[:n]), "\n\n") {
+		if strings.Contains(g, ".ccHandleFolders(") && strings.Contains(g, ".lockAnnouncements(") && strings.Contains(g, "sync.(*Mutex).") {
+			return true
+		}
+	}
+	return false
 }
 
 // The replay writes what an announcement writes for a folder this side does
