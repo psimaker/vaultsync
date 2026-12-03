@@ -327,9 +327,19 @@ struct Issue329CopyInItsOwnPlaceTests {
     ])
     func designPreviewShowsTheCard(screen: String, title: String) throws {
         #expect(DesignPreviewFixture.Screen(rawValue: screen) != nil)
+        // The fixture reads the screen from the standard defaults; a value
+        // stored there before the test is put back after it.
         let defaults = UserDefaults.standard
-        defaults.set(screen, forKey: "design-preview-screen")
-        defer { defaults.removeObject(forKey: "design-preview-screen") }
+        let key = "design-preview-screen"
+        let stored = defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?[key]
+        defaults.set(screen, forKey: key)
+        defer {
+            if let stored {
+                defaults.set(stored, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+        }
         let manager = SyncthingManager()
         DesignPreviewFixture.seed(syncthingManager: manager, vaultManager: VaultManager())
         let card = try #require(manager.folderUserError(folderID: DesignPreviewFixture.workID))

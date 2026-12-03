@@ -265,7 +265,7 @@ VaultSync knows the folder a vault synced in by the hidden `.stfolder` folder in
 2. Otherwise tap **Remove Vault** on the vault's page, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under **Pending Shares** once it shows there. If the share says that its folder already holds files, do not combine them — tap **Choose Vault…** and give the vault another folder name. The vault then arrives in a folder of its own, complete, from your other devices.
 
 **Afterwards:**
-- Keep the folder that was in the vault's place until you have copied over the notes only it holds: written in it, or written on this iPhone and never synced before the vault's folder went away. Compare the two by hand first, then copy over in the Files app only the notes the vault's folder does not have. If Files asks whether to replace a note, keep both: the one in the vault's folder is the one your other devices have. Delete the other folder only after that.
+- Keep the folder that was in the vault's place until you have copied over the notes only it holds: written in it, or written on this iPhone and never synced before the vault's folder went away. Compare the two by hand first. Then copy over in the Files app every note the vault's folder does not have, and every note whose text differs from the note of the same name there. When Files asks whether to replace a note, choose Keep Both: the one in the vault's folder is the one your other devices have. Delete the other folder only after that.
 - After the second way, Sync Filters start fresh in the vault's new folder. Set them again on the vault's page before large folders you had excluded start to sync.
 
 ---
