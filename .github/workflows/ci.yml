@@ -421,6 +421,20 @@ jobs:
         # tokens — keeps the redesign's single source of truth from eroding.
         run: ios/scripts/design-token-lint.sh
 
+  privacy-lint:
+    name: Privacy Lint
+    runs-on: ubuntu-latest # bash, grep and perl; no Xcode needed
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check logs and diagnostics for user data
+        # The app's log lines mark every value private unless it is reviewed
+        # in the script, relay bodies never become text, the helper logs no
+        # identifier (#482). Not a required check, and never in Build &
+        # Test's needs (#218).
+        run: ios/scripts/sync-proof-privacy-lint.sh
+
   strings-parity:
     name: Strings Key Parity
     runs-on: ubuntu-latest # pure bash/sed guardrail; no Xcode needed
