@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -511,14 +512,59 @@ func waitFor(t *testing.T, what string, timeout time.Duration, cond func() bool)
 	}
 }
 
+// freePort returns a loopback port for an engine of a test, never one it
+// returned before in this test binary (#508).
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	port, err := loopbackPorts.take()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	return port
+}
+
+var loopbackPorts = &portSource{listen: func() (net.Listener, error) {
+	return net.Listen("tcp", "127.0.0.1:0")
+}}
+
+// portSource asks the kernel for a free port by listening on port 0, and
+// remembers each port it handed out. The kernel may give the port a listener
+// just closed to the next listen on port 0, so two calls could return one
+// port: the peer then got it for its API and its sync listener, could not
+// bind its API, and the test timed out waiting for it (#508). A port handed
+// out before stays held while take asks again, so the kernel cannot give it
+// once more in that call; every listener is closed before take returns.
+type portSource struct {
+	mu        sync.Mutex
+	listen    func() (net.Listener, error)
+	handedOut map[int]bool
+}
+
+func (s *portSource) take() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.handedOut == nil {
+		s.handedOut = map[int]bool{}
+	}
+	var held []net.Listener
+	defer func() {
+		for _, l := range held {
+			l.Close()
+		}
+	}()
+	for len(held) < 64 {
+		l, err := s.listen()
+		if err != nil {
+			return 0, err
+		}
+		held = append(held, l)
+		port := l.Addr().(*net.TCPAddr).Port
+		if !s.handedOut[port] {
+			s.handedOut[port] = true
+			return port, nil
+		}
+	}
+	return 0, fmt.Errorf("no loopback port that was not handed out before in %d tries", len(held))
 }
 
 func envInt(name string, def int) int {

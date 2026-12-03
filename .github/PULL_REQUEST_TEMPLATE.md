@@ -18,4 +18,5 @@
 - [ ] `cd hub && go test ./... -race && go vet ./...`
 - [ ] `cd desktop && go test ./... -race && go vet ./...`
 - [ ] iOS build / `xcodebuild test`
+- [ ] `ios/scripts/sync-proof-privacy-lint.sh` (a log line changed)
 - [ ] Not applicable

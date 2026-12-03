@@ -54,6 +54,8 @@ An honest picture of what you can build where:
 
 The full build, signing, and test guide is [`docs/setup.md`](docs/setup.md). If you only touch the Go side, you don't need a Mac at all.
 
+A log line in the app marks every value it shows `privacy: .private`, unless the value is a count or a nil check, or a boolean or fixed kind that the list in `ios/scripts/sync-proof-privacy-lint.sh` names. CI runs that script as **Privacy Lint**; it needs only bash, grep and perl, so it runs on Linux too: `ios/scripts/sync-proof-privacy-lint.sh`.
+
 ## Pull request conventions
 
 - **PR titles must be Conventional Commits** — CI enforces this, and since PRs are squash-merged, your title becomes the commit subject on `main`. Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `perf`, `build`, `style`, `revert`. Example: `fix(notify): handle missing config path`.
