@@ -28,9 +28,10 @@
 #                           starting attention error paused starting:never)
 #   --languages "<list>"    any of en de es zh-Hans (default: all four)
 #   --sizes "<list>"        text sizes, as `xcrun simctl ui <udid> content_size`
-#                           names (default: large and extra-extra-extra-large,
-#                           the largest size the widget follows; it draws the
-#                           accessibility sizes like that one)
+#                           names (default: large and accessibility-medium).
+#                           On iOS 27.2 the widget drew every size up to large
+#                           like large, and every accessibility size like
+#                           accessibility-medium
 #   --appearances "<list>"  light dark (default: light)
 #   --derived-data <dir>    where the builds, logs and frames go (default: a
 #                           folder under $TMPDIR)
@@ -52,7 +53,7 @@ UDID=""
 DEVICE="iPhone 17 Pro"
 STATES="synced syncing starting attention error paused starting:never"
 LANGUAGES="en de es zh-Hans"
-SIZES="large extra-extra-extra-large"
+SIZES="large accessibility-medium"
 APPEARANCES="light"
 DD="${TMPDIR:-/tmp}/vaultsync-widget-shots"
 KEEP=0
