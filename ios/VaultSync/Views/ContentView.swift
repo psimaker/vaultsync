@@ -60,6 +60,8 @@ struct ContentView: View {
     /// Non-error notice (e.g. "you selected a single vault") — its own alert so
     /// it is not presented under the "Error" title.
     @State private var infoMessage: String?
+    /// The info alert's title when a note brings its own (#341).
+    @State private var infoTitle: String?
     @State private var showInfoAlert = false
     @State private var shareTargetPickerFolder: SyncthingManager.PendingFolderInfo?
     @State private var pendingFilterSheetFolder: SyncthingManager.FolderInfo?
@@ -136,8 +138,8 @@ struct ContentView: View {
         } message: {
             Text(alertMessage ?? "")
         }
-        .alert(L10n.tr("Note"), isPresented: $showInfoAlert) {
-            Button("OK") { }
+        .alert(infoTitle ?? L10n.tr("Note"), isPresented: $showInfoAlert) {
+            Button("OK") { infoTitle = nil }
         } message: {
             Text(infoMessage ?? "")
         }
@@ -312,6 +314,24 @@ struct ContentView: View {
             alertMessage = message
             showAlert = true
         }
+        .onAcceptsAwaitingConfirmation(
+            note: shareAccept.noteAlert,
+            awaiting: syncthingManager.acceptsAwaitingConfirmation,
+            showNote: { note in
+                // A note, not a failure (#341): the info alert, under its title.
+                shareAccept.noteAlert = nil
+                infoTitle = note.title
+                infoMessage = note.message
+                showInfoAlert = true
+            },
+            awaitingChanged: {
+                // An accept the engine has not confirmed was settled (#341):
+                // once refused, the share is an ordinary pending one again.
+                if syncthingManager.pathSettlement.settled {
+                    shareAccept.runAutomaticPass()
+                }
+            }
+        )
         .onChange(of: syncthingManager.lastSyncTime, initial: true) { old, new in
             maybePresentRelayUpsell()
             maybePresentNotificationPrimer()
@@ -769,7 +789,8 @@ struct ContentView: View {
     private func openDesignPreviewScreen() {
         let notes = DesignPreviewFixture.notesID
         switch DesignPreviewFixture.screen {
-        case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .vaultGoneOthersSync, .syncing, .onboarding, .onboardingShare:
+        case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .vaultGoneOthersSync, .syncing, .onboarding, .onboardingShare,
+             .copyInPlace, .folderUnchecked:
             break
         case .devices:
             selectedTab = .devices
@@ -778,7 +799,7 @@ struct ContentView: View {
             devicesPath = [.device(id: DesignPreviewFixture.serverID)]
         case .vault:
             syncPath = [.vault(id: notes)]
-        case .vaultFolderMissing:
+        case .vaultFolderMissing, .copyInPlacePage, .folderUncheckedPage:
             syncPath = [.vault(id: DesignPreviewFixture.workID)]
         case .conflicts:
             syncPath = [.vault(id: notes), .conflicts(folderID: notes, pathPrefix: nil)]
@@ -1414,6 +1435,7 @@ struct ContentView: View {
                 failureByFolderID: shareAccept.pendingShareFailures,
                 destinationByFolderID: pendingShareDestinationLines,
                 inFlightFolderIDs: shareAccept.pendingShareInFlight,
+                awaitingFolderIDs: Set(syncthingManager.acceptsAwaitingConfirmation.keys),
                 obsidianAccessible: vaultManager.isAccessible,
                 listUnreadable: syncthingManager.pendingFoldersUnreadable,
                 onAccept: { folder in
@@ -1451,6 +1473,7 @@ struct ContentView: View {
             + syncthingManager.actionablePendingFolders.map { "share|\($0.id)|\($0.label)" }
             + syncthingManager.folders.map { "folder|\($0.id)|\($0.path)" }
             + shareAccept.pendingShareFailures.keys.sorted().map { "parked|\($0)" }
+            + syncthingManager.acceptsAwaitingConfirmation.keys.sorted().map { "awaiting|\($0)" }
     }
 
     /// Where each pending share would arrive, by the accept's own decision
@@ -1471,7 +1494,9 @@ struct ContentView: View {
             return holds
         }
         var lines: [String: PendingShareDestination.Line] = [:]
-        for folder in folders where shareAccept.pendingShareFailures[folder.id] == nil {
+        // Nor does one whose accept is queued: it says what it waits for (#341).
+        for folder in folders where shareAccept.pendingShareFailures[folder.id] == nil
+            && syncthingManager.acceptsAwaitingConfirmation[folder.id] == nil {
             let decision = vaultManager.previewShareDestination(
                 folderID: folder.id,
                 label: folder.label,
@@ -2161,4 +2186,26 @@ struct ContentView: View {
         ),
         hubLinkRouter: HubLinkRouter()
     )
+}
+
+private extension View {
+    /// The shell's two observers of an accept the engine has not confirmed
+    /// (#341) as one modifier: written as two more `onChange` calls in the
+    /// shell's chain, the chain is more than the compiler type-checks in
+    /// reasonable time.
+    func onAcceptsAwaitingConfirmation(
+        note: ShareAcceptNote?,
+        awaiting: [String: SyncthingManager.WaitingAccept],
+        showNote: @escaping (ShareAcceptNote) -> Void,
+        awaitingChanged: @escaping () -> Void
+    ) -> some View {
+        self
+            .onChange(of: note) { _, note in
+                guard let note else { return }
+                showNote(note)
+            }
+            .onChange(of: awaiting) { _, _ in
+                awaitingChanged()
+            }
+    }
 }

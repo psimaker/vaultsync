@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,9 +23,11 @@ import (
 )
 
 // #224 against real Syncthing: what the Hub's engine does when it forgets a
-// device. The removal here is the engine's own DELETE /rest/config/devices/ID,
-// the one change a Hub command would make; these tests pin down what follows
-// from it on the Hub and on the device that was removed.
+// device (decision 094). The first test runs `device remove` itself; the
+// second removes a device while it is connected, which the command refuses,
+// with the engine's own DELETE /rest/config/devices/ID — the one change the
+// command makes — because a device can connect between the command's last
+// look and its removal.
 //
 // VAULTSYNC_HUB_SYNCTHING_BIN runs the Hub; VAULTSYNC_HUB_SYNCTHING_PEER_BIN,
 // when set, runs the devices (a Hub on Syncthing 1.x with devices on 2.x is
@@ -285,9 +289,13 @@ func sortedIDs(ids ...string) []string {
 // The issue's own case, then the removal: the computer "hermes" pairs, is
 // wiped (`vaultsync uninstall --remove-data`: identity and database go, the
 // vault's files stay) and set up again, and the Hub lists two devices of one
-// name. Removing the old identity drops it from the vault's device list in the
-// same change, and leaves the vault's settings and every file on the Hub as
-// they were; the new identity syncs on.
+// name. `device remove` refuses the connected new identity. It removes the
+// old one from the engine first and from the state file second: when the
+// second write fails, a run with the full ID drops the record. The removal
+// takes the old identity out of the vault's device list in the same change
+// and leaves the vault's settings and every file on the Hub as they were; the
+// new identity syncs on. A Hub whose Syncthing does not answer removes
+// nothing.
 func TestE2EIssue224_TheOldIdentityGoesAndTheVaultStaysAsItWas(t *testing.T) {
 	hubBin, peerBin := e2eIssue224Bins(t)
 	ctx, cancel := context.WithTimeout(context.Background(), e2eIssue224Budget)
@@ -347,15 +355,36 @@ func TestE2EIssue224_TheOldIdentityGoesAndTheVaultStaysAsItWas(t *testing.T) {
 		}
 	}
 
-	// The removal: the engine forgets the old identity.
+	// The command refuses the identity in use.
+	var said bytes.Buffer
+	err = removeDevice(ctx, hub.st.client, shortDeviceID(newDev.id), hub.removeOptions(&said, newDev.id, nil))
+	if err == nil || !strings.Contains(err.Error(), "is connected right now") || !hasDeviceEntry(t, ctx, hub.st, newDev.id) {
+		t.Fatalf("the connected new identity: %v", err)
+	}
+
+	// The removal of the old identity, with the state file's write failing.
 	rescanAndSettle(t, ctx, hub.st, vault.ID)
 	filesBefore := tree(t, hubDir)
 	settingsBefore := folderWithoutDevices(t, ctx, hub.st, vault.ID)
-	if code, body := rest(t, ctx, hub.st, http.MethodDelete, "/rest/config/devices/"+oldDev.id); code != http.StatusOK {
-		t.Fatalf("remove the old identity: HTTP %d %s", code, body)
+	failing := func(string) (*pairedDevice, error) { return nil, errors.New("read-only file system") }
+	err = removeDevice(ctx, hub.st.client, shortDeviceID(oldDev.id), hub.removeOptions(&said, oldDev.id, failing))
+	if err == nil || !strings.Contains(err.Error(), "is removed from the Hub's Syncthing and from its vaults, but its record") {
+		t.Fatalf("remove the old identity: %v\n%s", err, said.String())
 	}
+	t.Logf("vaultsync-hub device remove, state file failing:\n%s\nerror: %v", said.String(), err)
 	if hasDeviceEntry(t, ctx, hub.st, oldDev.id) {
 		t.Fatal("the old identity is still a device of the Hub")
+	}
+	if !hasRecord(t, hub.store, oldDev.id) {
+		t.Fatal("the state file lost the record although its write failed")
+	}
+	said.Reset()
+	if err := removeDevice(ctx, hub.st.client, oldDev.id, hub.removeOptions(&said, "", nil)); err != nil || !strings.Contains(said.String(), "is dropped now") {
+		t.Fatalf("the second run: %v\n%s", err, said.String())
+	}
+	t.Logf("vaultsync-hub device remove, second run:\n%s", said.String())
+	if hasRecord(t, hub.store, oldDev.id) || !hasRecord(t, hub.store, newDev.id) {
+		t.Fatal("the second run did not drop exactly the old identity's record")
 	}
 	if got, want := folderDeviceIDs(t, ctx, hub.st, vault.ID), sortedIDs(hub.st.id, newDev.id); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after the removal the vault is shared with %v, want %v", got, want)
@@ -381,9 +410,55 @@ func TestE2EIssue224_TheOldIdentityGoesAndTheVaultStaysAsItWas(t *testing.T) {
 	if !fileIs(filepath.Join(hubDir, "from-hermes.md"), "# hermes\n") || !fileIs(filepath.Join(newDir, "from-hermes.md"), "# hermes\n") {
 		t.Fatal("the old identity's note is gone")
 	}
+
+	// A Hub whose Syncthing does not answer removes nothing, records included.
+	hub.st.stop()
+	newDev.stop()
+	err = removeDevice(ctx, hub.st.client, newDev.id, hub.removeOptions(&said, newDev.id, nil))
+	if err == nil || !strings.Contains(err.Error(), "the Hub's Syncthing did not answer") || !hasRecord(t, hub.store, newDev.id) {
+		t.Fatalf("with the Hub's Syncthing stopped: %v", err)
+	}
 }
 
-// The removed device still runs — the worst case, removed while connected.
+// removeOptions answers no question (there is no terminal): confirm is the
+// --confirm value; forget, when set, replaces the state file's own.
+func (h *e2eHub) removeOptions(out io.Writer, confirm string, forget func(string) (*pairedDevice, error)) removeOptions {
+	if forget == nil {
+		forget = h.store.forgetDevice
+	}
+	return removeOptions{
+		out:      out,
+		confirm:  confirm,
+		terminal: func() (io.ReadCloser, error) { return nil, errors.New("no terminal") },
+		forget:   forget,
+		records: func() ([]pairedDevice, error) {
+			st, err := h.store.load()
+			if err != nil {
+				return nil, err
+			}
+			return st.Devices, nil
+		},
+	}
+}
+
+func hasRecord(t *testing.T, store *stateStore, id string) bool {
+	t.Helper()
+	st, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range st.Devices {
+		if d.DeviceID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// The removed device still runs — the worst case, removed while connected,
+// as can happen when it connects between the command's last look and the
+// removal (the command refuses a connected device, so the engine's DELETE is
+// sent directly here).
 // The Hub closes the connection and sends it nothing: the device's folder, its
 // settings and its files stay as they were, its retries land in the Hub's
 // pending devices, and nothing crosses either way. The vault it was the only

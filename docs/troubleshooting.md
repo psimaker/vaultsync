@@ -15,6 +15,8 @@ Find your symptom, jump to the fix. After each fix, retry from the app to confir
 | The vault syncs, but Obsidian does not show it | [Vault Syncs but Never Appears in Obsidian](#vault-syncs-but-never-appears-in-obsidian) |
 | "Vault Folder Was Moved or Deleted" on a vault | [Vault Folder Was Moved or Deleted](#vault-folder-was-moved-or-deleted) |
 | A vault's card says the folder that was found is a copy | [The Folder Found Is a Copy](#the-folder-found-is-a-copy) |
+| A vault's card says a different folder is in the vault's place | [A Different Folder Is in the Vault's Place](#a-different-folder-is-in-the-vaults-place) |
+| "Folder Could Not Be Checked" on a vault | [Folder Could Not Be Checked](#folder-could-not-be-checked) |
 | A vault's card says its folder is another vault's folder too, or lies inside or around one | [The Folder Found Overlaps Another Vault](#the-folder-found-overlaps-another-vault) |
 | "Cannot access this folder" / reconnect needed | [Bookmark Access Expired](#bookmark-access-expired) |
 | Syncs in foreground but not when closed | [Background Sync Not Working](#background-sync-not-working) |
@@ -133,7 +135,7 @@ In the app: **Plus** tab (**Relay** before 3.0.1) → **Relay health & diagnosti
 2. On desktop Syncthing, open the folder → **Sharing**, and confirm the iOS Device ID is listed.
 3. Confirm that Device ID matches the one VaultSync shows.
 4. Ensure desktop Syncthing is online and the folder isn't paused.
-5. In VaultSync, pull to refresh (or close VaultSync in the app switcher and open it again) and check **Pending Shares**; accept manually if shown. If it says that VaultSync could not read the shares offered to this iPhone, wait a moment: it reads them again by itself, and a share you set aside with **Ignore for Now** stays set aside meanwhile.
+5. In VaultSync, pull to refresh (or close VaultSync in the app switcher and open it again) and check **Pending Shares**; accept manually if shown. If it says that VaultSync could not read the shares offered to this iPhone, wait a moment: it reads them again by itself, and a share you set aside with **Ignore for Now** stays set aside meanwhile. If VaultSync then says that the sync engine has not confirmed the accept yet, keep VaultSync open: the vault shows in the list once the engine has taken the accept, and accepting the share again meanwhile changes nothing. If it still waits after a minute, close VaultSync in the app switcher and open it again: the vault is then listed, or the share shows again under **Pending Shares**, where you can accept it.
 6. Still empty? Unshare and re-share the folder from the desktop.
 
 ---
@@ -246,7 +248,35 @@ VaultSync does not go on in a copy. A copy holds what the vault held when it was
 - The copy stays where it is, untouched. It may hold notes that exist nowhere else: written in the copy, or written on this iPhone and never synced before the vault's folder went away. Compare the two by hand first, then copy over in the Files app only the notes the vault's new folder does not have. If Files asks whether to replace a note, keep both: the one in the new folder is the one your other devices have. Delete the copy only after that.
 - If the vault's own folder still exists in another place and you took step 2, that folder stays untouched too, and it may hold notes written on this iPhone that never synced. Compare it with the vault's new folder in the same way, and copy over only what the new folder does not have.
 - Sync Filters belong to the vault's folder and start fresh in the new one. Set them again on the vault's page before large folders you had excluded start to sync.
-- Never put a copy in a vault's place yourself, under the vault's name in the folder it syncs in. There VaultSync cannot tell it from the vault, and what the copy lacks would be deleted on your other devices.
+- Never put a copy in a vault's place yourself, under the vault's name in the folder it syncs in. VaultSync stops a vault when it finds another folder in its place ([A Different Folder Is in the Vault's Place](#a-different-folder-is-in-the-vaults-place)), but it cannot tell every copy from the vault, and what a copy it takes for the vault lacks would be deleted on your other devices.
+
+---
+
+## A Different Folder Is in the Vault's Place
+
+**Looks like:** under **Sync Issues**, a vault's card says that the folder now in the vault's place is not the folder this vault synced in, and that it may be a copy put there. The vault's page says the same.
+
+VaultSync knows the folder a vault synced in by the hidden `.stfolder` folder in it, and before every sync it checks that the folder in the vault's place still holds that one. Here it holds another. Most often the vault's own folder was deleted or moved away, in the Files app or by another app, and another folder — an earlier copy of the vault, for one — was put under its name in its place; nothing was selected for this. But it is not always a copy: a vault moved to another storage location — out of iCloud Drive, for one — and back into its place can arrive as newly created files, and then looks the same. While this stands, VaultSync syncs nothing into that folder or out of it, and the notes in it stay as they are.
+
+**These steps belong to that card.** If your VaultSync shows no such card, update it first: a version without it can go on in a copy as if it were the vault, and what the copy lacks is then deleted on your other devices.
+
+**Fix:**
+1. If the vault's own folder still exists, move the folder now in the vault's place somewhere else — for example to the top of "On My iPhone", never into another vault's folder — and move the vault's own folder back into its place, under its name. That place is shown under **Location** on the vault's page. While VaultSync is open, it checks again before the next sync and goes on once the folder is the vault's own; there is nothing to tap. If the card is still there afterwards — as for a vault's own folder that came back from another storage location — take the second way.
+2. Otherwise tap **Remove Vault** on the vault's page, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under **Pending Shares** once it shows there. If the share says that its folder already holds files, do not combine them — tap **Choose Vault…** and give the vault another folder name. The vault then arrives in a folder of its own, complete, from your other devices.
+
+**Afterwards:**
+- Keep the folder that was in the vault's place until you have copied over the notes only it holds: written in it, or written on this iPhone and never synced before the vault's folder went away. Compare the two by hand first. Then copy over in the Files app every note the vault's folder does not have, and every note whose text differs from the note of the same name there. When Files asks whether to replace a note, choose Keep Both: the one in the vault's folder is the one your other devices have. Delete the other folder only after that.
+- After the second way, Sync Filters start fresh in the vault's new folder. Set them again on the vault's page before large folders you had excluded start to sync.
+
+---
+
+## Folder Could Not Be Checked
+
+**Looks like:** a vault's page shows "Folder Could Not Be Checked", and under **Sync Issues** the vault's card says that VaultSync could not check that the vault's folder is the folder it synced in. Before it syncs a vault, VaultSync checks that the folder in the vault's place is the one the vault synced in. Here something that check reads could not be read, so it could not tell either way. That says nothing about the folder itself.
+
+**Fix:** in most cases none. VaultSync does not sync the vault until the check works, checks again before the next sync, and goes on by itself once it can. Until then nothing in the folder is changed or sent to your other devices.
+1. If the card stays, close VaultSync in the app switcher and open it again.
+2. If it is still there, leave the vault and its folder as they are and see [Still stuck?](#still-stuck).
 
 ---
 

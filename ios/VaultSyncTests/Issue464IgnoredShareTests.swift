@@ -64,7 +64,6 @@ extension EngineBridgeSuites {
                     return .accepted
                 },
                 acceptIntoTarget: { _, _ in nil },
-                unignorePendingFolder: { _ in },
                 ignorePendingFolder: { _ in }
             ))
             coordinator.runAutomaticPass()
@@ -265,7 +264,6 @@ extension EngineBridgeSuites {
                     accepted.append(folder.id)
                     return nil
                 },
-                unignorePendingFolder: { _ in },
                 ignorePendingFolder: { _ in },
                 offersUnreadable: { unreadable.withLock { $0 } }
             ))

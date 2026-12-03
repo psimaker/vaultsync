@@ -569,6 +569,19 @@ final class VaultManager {
         syncthingManager: SyncthingManager,
         mergeConfirmed: Bool
     ) -> PendingShareAcceptOutcome {
+        // An accept of this share the engine has not confirmed yet is
+        // settled before anything is decided (#341): one that landed
+        // meanwhile is this accept having worked, and one still queued
+        // would only get the same answer — and its folder, holding the
+        // engine's marker by now, would read as one with files.
+        switch syncthingManager.settleAwaitedAccept(folder.id) {
+        case .landed:
+            return .accepted
+        case .stillQueued:
+            return .notConfirmed(note: SyncthingManager.acceptNotConfirmedNote)
+        case .notAwaited, .gone:
+            break
+        }
         let placement: SharePlacement
         switch sharePlacement(
             folderID: folder.id,
@@ -623,6 +636,15 @@ final class VaultManager {
             root: basePath,
             allowNonEmpty: manualTargetConsented || mergeConfirmed
         ) {
+            if let note = SyncthingManager.acceptNotConfirmedNote(forAnswer: err) {
+                // Not a refusal: the accept may still land (#341). What
+                // follows any confirmed accept runs in the manager once it
+                // lands. The chosen name is recorded only below, for an
+                // accept answered in time: it is consent for later accepts
+                // into that directory (#52), and a late landing is not
+                // checked again when it lands (#517).
+                return .notConfirmed(note: note)
+            }
             return .refused(message: Self.presentable(engineRefusal: err))
         }
 
@@ -636,21 +658,9 @@ final class VaultManager {
             )
         }
 
-        // Record where this folder lives relative to the Obsidian root so its
-        // absolute path can be re-derived after an iOS container change (#25).
-        // Derive from the resolved path, not the share name, so the whole-dir
-        // and subdirectory cases are both captured correctly. If the resolved
-        // path unexpectedly isn't under the root, leave the mapping unset and
-        // let the next launch's reconcile backfill it, rather than mislabeling a
-        // subdirectory as the whole directory.
-        if let rel = FolderPathReconciler.relativeIfUnder(
-            FolderPathReconciler.canonical(path),
-            root: FolderPathReconciler.canonical(basePath)
-        ) {
-            FolderPathReconciler.setRel(rel, forFolder: folder.id)
-        }
-
-        scanForVaults()
+        // The path mapping (#25), the vault scan and the rest of what follows
+        // a confirmed accept ran in the manager's accept, the same steps a
+        // late landing gets (#341).
         logger.info("Auto-accepted pending share")
         return .accepted
     }
@@ -1050,6 +1060,17 @@ final class VaultManager {
         intoTargetNamed targetName: String,
         syncthingManager: SyncthingManager
     ) -> String? {
+        // The same settling as the default path's (#341): a landed accept is
+        // done, one still queued gets its note, and no second folder is
+        // chosen for it.
+        switch syncthingManager.settleAwaitedAccept(folder.id) {
+        case .landed:
+            return nil
+        case .stillQueued:
+            return SyncthingManager.acceptNotConfirmedNote
+        case .notAwaited, .gone:
+            break
+        }
         guard let basePath = obsidianBasePath,
               let baseURL = obsidianDirectoryURL else {
             return L10n.tr("Obsidian directory not accessible.")
@@ -1095,7 +1116,13 @@ final class VaultManager {
                 root: basePath,
                 allowNonEmpty: false
             ) {
-                return Self.presentable(engineRefusal: err)
+                // Shown in the picker as it is, a note and not a refusal
+                // (#341). The choice is not recorded, also not once the
+                // accept lands: it is consent for later accepts into that
+                // directory (#52), and a late landing is not checked again
+                // when it lands (#517).
+                return SyncthingManager.acceptNotConfirmedNote(forAnswer: err)
+                    ?? Self.presentable(engineRefusal: err)
             }
             // Only a successful accept records the choice — a failed one must
             // not pin future auto-accepts to a target that never materialized.
@@ -1104,13 +1131,8 @@ final class VaultManager {
                 forFolder: folder.id,
                 underRoot: ManualShareTargetStore.rootKey(basePath)
             )
-            if let rel = FolderPathReconciler.relativeIfUnder(
-                FolderPathReconciler.canonical(path),
-                root: FolderPathReconciler.canonical(basePath)
-            ) {
-                FolderPathReconciler.setRel(rel, forFolder: folder.id)
-            }
-            scanForVaults()
+            // The path mapping and the vault scan ran in the manager's
+            // accept, as for a late landing (#341).
             logger.info("Accepted pending share into manual target")
             return nil
         }
@@ -1443,6 +1465,9 @@ enum PendingShareAcceptOutcome: Equatable, Sendable {
     case accepted
     case refused(message: String)
     case needsMergeConfirmation(targetName: String)
+    /// Handed to the engine and not confirmed within the bridge's wait: it
+    /// may still land, and is not sent again meanwhile (#341).
+    case notConfirmed(note: String)
 }
 
 /// Sidecar: the local folder name the user manually picked for a share

@@ -17,11 +17,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const maxResponseBytes = 8 << 20
@@ -197,6 +200,14 @@ func (c *Client) PatchDevice(ctx context.Context, deviceID string, patch map[str
 	return c.do(ctx, http.MethodPatch, "/rest/config/devices/"+url.PathEscape(deviceID), patch, nil)
 }
 
+// RemoveDevice deletes one device entry. In the same configuration change
+// Syncthing takes the device out of every folder's device list (only
+// configured devices stay on a folder), so no folder object is sent. Only
+// the Hub's `device remove` calls it (decision 094).
+func (c *Client) RemoveDevice(ctx context.Context, deviceID string) error {
+	return c.do(ctx, http.MethodDelete, "/rest/config/devices/"+url.PathEscape(deviceID), nil, nil)
+}
+
 // Folders lists configured folders.
 func (c *Client) Folders(ctx context.Context) ([]FolderConfig, error) {
 	var out []FolderConfig
@@ -311,6 +322,32 @@ func (c *Client) Get(ctx context.Context, path string, out any) error {
 	return c.do(ctx, http.MethodGet, path, nil, out)
 }
 
+// ErrDatabaseMigration is what every request gets while Syncthing migrates
+// its database at a start: 2.x converting a 1.x database, which can take
+// minutes on a large vault, or a 2.x opening a database that an update
+// changes. Until the database is open, a temporary server on the GUI port
+// answers every path and method with HTTP 200 and migrationAnswer, then the
+// engine's log so far. It writes nothing and reads nothing: an answer to a
+// read holds no data, and a write it answers was not made. The log names
+// folders and paths, so it is never carried into an error (decision 100).
+var ErrDatabaseMigration = errors.New("syncthing is migrating its database after an update and does not answer yet (from 1.x this can take long); try again once it answers")
+
+// ErrNotAWriteAnswer is what a write gets when Syncthing answers it with a
+// non-empty text/plain body. A config write Syncthing made answers 200 with an
+// empty body and no content type (1.30.0 and 2.1.7, pinned by
+// TestE2EIssue448_*), so such an answer came from something that did not
+// make the write — the migration's server under other words, another
+// program on the port, or a Syncthing release that answers writes otherwise —
+// and nothing counts as written. The error carries the answer's first line,
+// cleaned and cut short (firstLine), so that the log shows which it was; the
+// rest of the body is never carried: it can name paths (decision 100).
+var ErrNotAWriteAnswer = errors.New("not the answer of a write, so nothing counts as written")
+
+// migrationAnswer opens every answer of Syncthing's temporary server during a
+// database migration (cmd/syncthing, migratingAPI). A JSON answer never
+// starts with '*', so no folder label or log line in real data can match.
+var migrationAnswer = []byte("*** Database migration in progress ***")
+
 // APIError carries the status code so callers can distinguish "not found"
 // from a transport failure without string matching.
 type APIError struct {
@@ -348,6 +385,9 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	if err != nil {
 		return err
 	}
+	if bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), migrationAnswer) {
+		return fmt.Errorf("%s %s: %w", method, route(path), ErrDatabaseMigration)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		msg := strings.TrimSpace(string(data))
 		if len(msg) > 200 {
@@ -355,10 +395,72 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		}
 		return &APIError{Status: resp.StatusCode, Body: msg}
 	}
-	if out != nil && len(data) > 0 {
+	if out == nil {
+		// A write: Syncthing answers one it made with an empty body.
+		if len(data) > 0 && isPlainText(resp.Header.Get("Content-Type")) {
+			return fmt.Errorf("%s %s: HTTP %d with the text %q: %w", method, route(path), resp.StatusCode, firstLine(data), ErrNotAWriteAnswer)
+		}
+		return nil
+	}
+	if len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
 			return fmt.Errorf("decode %s: %w", path, err)
 		}
 	}
 	return nil
+}
+
+// route is an API path as the new errors name it: without its query, and
+// without the device or folder ID a path ends in. The errors reach the Hub's
+// log and a paired device's screen; the pairing log names a device only as
+// "a paired device", and a device shows the first 300 bytes of an error
+// (#324), which a folder ID of any length would push the advice out of.
+func route(path string) string {
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		path = path[:i]
+	}
+	for _, kind := range []string{"/rest/config/devices/", "/rest/config/folders/"} {
+		if strings.HasPrefix(path, kind) && len(path) > len(kind) {
+			return kind + "…"
+		}
+	}
+	return path
+}
+
+// firstLineMax bounds the line ErrNotAWriteAnswer carries, so that a paired
+// device, which shows the first 300 bytes of an error (#324), still reads
+// the whole of it after the Hub's longest step prefix.
+const firstLineMax = 48
+
+// firstLine is the first line of an answer's body with nothing that acts on
+// a terminal or reorders what it shows: only printable characters stay
+// (unicode.IsPrint drops controls, format and bidirectional characters, and
+// line and paragraph separators). It is cut on a character boundary at
+// firstLineMax bytes, with "…" where something was cut.
+func firstLine(data []byte) string {
+	line, rest, _ := strings.Cut(strings.ToValidUTF8(string(data), "\uFFFD"), "\n")
+	cut := strings.TrimSpace(rest) != ""
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(line) {
+		if !unicode.IsPrint(r) {
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > firstLineMax {
+			cut = true
+			break
+		}
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if cut {
+		out += "…"
+	}
+	return out
+}
+
+// isPlainText reports whether a Content-Type header names text/plain, with or
+// without parameters.
+func isPlainText(contentType string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	return err == nil && mediaType == "text/plain"
 }
