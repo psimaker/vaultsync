@@ -54,7 +54,9 @@ jobs:
   go-tests:
     name: Go Tests
     runs-on: ubuntu-latest # pure-Go bridge suite; needs no macOS/Xcode
-    timeout-minutes: 15
+    # The suite's own step takes about seven and a half minutes since #331,
+    # and the whole job about nine and a half.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
 
