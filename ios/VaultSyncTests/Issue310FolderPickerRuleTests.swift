@@ -181,6 +181,25 @@ struct Issue310VaultCardTests {
         #expect(try self.card(manager, second, rel: rel).offersReconnect)
     }
 
+    @Test("A vault in an error without a card of its own counts: the engine refusing its directory (#329) withholds Reconnect")
+    func aVaultRefusedForItsDirectoryCounts() throws {
+        let gone = "work-\(UUID().uuidString)"
+        let refused = "notes-\(UUID().uuidString)"
+        let manager = SyncthingManager()
+        manager._testSetRunning(true)
+        manager._testSetFolders([folder(gone), folder(refused)])
+        manager._testSetFolderStatuses([
+            gone: status("error", reason: "folder_path_missing"),
+            refused: status("error", reason: "folder_not_its_directory"),
+        ])
+        manager._testSetLastReconcileObsidianRoot(root)
+        manager._testFinishReconcile(manager._testBeginReconcile(), finding: FolderPathReconciler.Outcome())
+        // Not one of the errors that give a vault its own card: it counts as
+        // a vault that syncs there, and the rule fails closed.
+        #expect(manager.selectedFolderVaults == .known([refused]))
+        #expect(try !self.card(manager, gone, rel: [gone: "Work", refused: "Notes"]).offersReconnect)
+    }
+
     @Test("Case 4: a copy found while another vault syncs there — no Reconnect, the copy's text without another selection")
     func copyWhileAnotherVaultSyncs() throws {
         let gone = "work-\(UUID().uuidString)"
