@@ -138,9 +138,13 @@ func TestIssue330_TheRepairRefusesAPathInsideAnotherFolder(t *testing.T) {
 	if errMsg := AddFolder("issue330-outer", "Outer", outer); errMsg != "" {
 		t.Fatalf("AddFolder outer: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-outer")
+	NoteFolderStorage()
 	if errMsg := AddFolder("issue330-inner", "Inner", inner); errMsg != "" {
 		t.Fatalf("AddFolder inner: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-inner")
+	NoteFolderStorage()
 
 	moved := filepath.Join(outer, "Inner")
 	issue330Rename(t, inner, moved)
@@ -156,6 +160,8 @@ func TestIssue330_TheRepairRefusesAPathAroundAnotherFolder(t *testing.T) {
 	if errMsg := AddFolder("issue330-outer", "Outer", outer); errMsg != "" {
 		t.Fatalf("AddFolder outer: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-outer")
+	NoteFolderStorage()
 	moved := filepath.Join(root, "Moved")
 	issue330Rename(t, outer, moved)
 
@@ -164,6 +170,8 @@ func TestIssue330_TheRepairRefusesAPathAroundAnotherFolder(t *testing.T) {
 	if errMsg := AddFolder("issue330-inner", "Inner", filepath.Join(moved, "Inner")); errMsg != "" {
 		t.Fatalf("AddFolder inner: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-inner")
+	NoteFolderStorage()
 
 	issue330WantRefused(t, "issue330-outer", moved, outer)
 }
@@ -177,6 +185,8 @@ func TestIssue330_TheRepairRefusesAnotherFoldersDirectory(t *testing.T) {
 	if errMsg := AddFolder("issue330-a", "Vault", own); errMsg != "" {
 		t.Fatalf("AddFolder a: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-a")
+	NoteFolderStorage()
 	moved := filepath.Join(root, "Notes")
 	issue330Rename(t, own, moved)
 
@@ -197,6 +207,8 @@ func TestIssue330_TheRepairRefusesAPathAroundAnotherFoldersMissingDirectory(t *t
 	if errMsg := AddFolder("issue330-outer", "Outer", outer); errMsg != "" {
 		t.Fatalf("AddFolder outer: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-outer")
+	NoteFolderStorage()
 	moved := filepath.Join(root, "Moved")
 	issue330Rename(t, outer, moved)
 
@@ -204,6 +216,8 @@ func TestIssue330_TheRepairRefusesAPathAroundAnotherFoldersMissingDirectory(t *t
 	if errMsg := AddFolder("issue330-inner", "Inner", innerPath); errMsg != "" {
 		t.Fatalf("AddFolder inner: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-inner")
+	NoteFolderStorage()
 	issue330Rename(t, innerPath, filepath.Join(root, "Elsewhere"))
 
 	issue330WantRefused(t, "issue330-outer", moved, outer)
@@ -246,6 +260,8 @@ func TestIssue330_TheFloorAloneRefusesTheSecondOfALegacyPair(t *testing.T) {
 			if errMsg := AddFolder(id(p.viaAddFolder), p.viaAddFolder, filepath.Join(old, p.rel[p.viaAddFolder])); errMsg != "" {
 				t.Fatalf("AddFolder %s: %s", p.viaAddFolder, errMsg)
 			}
+			waitForFolderMarkerFile(t, id(p.viaAddFolder))
+			NoteFolderStorage()
 			issue330AddPastTheFloor(t, id(past), filepath.Join(old, p.rel[past]), true)
 
 			// While the pair does not move, nothing is written: a path that
@@ -270,10 +286,14 @@ func TestIssue330_ARepairBesideAnotherFolderGoesThrough(t *testing.T) {
 	if errMsg := AddFolder("issue330-other", "Outer", filepath.Join(root, "Outer")); errMsg != "" {
 		t.Fatalf("AddFolder other: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-other")
+	NoteFolderStorage()
 	own := filepath.Join(root, "Vault")
 	if errMsg := AddFolder("issue330-vault", "Vault", own); errMsg != "" {
 		t.Fatalf("AddFolder vault: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-vault")
+	NoteFolderStorage()
 	moved := filepath.Join(root, "OuterNotes")
 	issue330Rename(t, own, moved)
 
@@ -292,6 +312,8 @@ func TestIssue330_TheEngineMarksOnlyTheFirstFolderOfADirectory(t *testing.T) {
 	if errMsg := AddFolder("issue330-a", "a", old); errMsg != "" {
 		t.Fatalf("AddFolder a: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "issue330-a")
+	NoteFolderStorage()
 	second := issue330AddPastTheFloor(t, "issue330-b", old, false)
 	if _, err := os.Stat(folderMarkerPath(second, old)); !os.IsNotExist(err) {
 		t.Fatalf("the second folder's marker file: err = %v, want it missing", err)

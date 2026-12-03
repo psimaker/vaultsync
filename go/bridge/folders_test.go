@@ -193,6 +193,8 @@ func TestSetFolderPath(t *testing.T) {
 	if errMsg := AddFolder("pathtest", "Path Test", pathA); errMsg != "" {
 		t.Fatalf("AddFolder failed: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, "pathtest")
+	NoteFolderStorage()
 
 	// Share with a device so we can assert the share survives the path change.
 	testDeviceID := "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD"
