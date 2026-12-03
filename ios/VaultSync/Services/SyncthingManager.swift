@@ -2874,19 +2874,25 @@ final class SyncthingManager {
         return nil
     }
 
+    /// The vaults a sync request asks the engine to rescan; none while no
+    /// engine runs. The vaults shown stay through a read a stopped engine
+    /// answered (#477), but a request has nothing to ask of a stopped
+    /// engine: it ends before any rescan, error or widget write, as it did
+    /// when that answer emptied the list.
     private func waitForFoldersForSyncRequest(maxWait: TimeInterval) async -> [FolderInfo] {
         let deadline = Date(timeIntervalSinceNow: maxWait)
 
         while Date() < deadline {
             refreshFolders()
-            if !folders.isEmpty || !SyncBridgeService.isRunning() {
+            guard SyncBridgeService.isRunning() else { return [] }
+            if !folders.isEmpty {
                 return folders
             }
             try? await Task.sleep(for: .milliseconds(250))
         }
 
         refreshFolders()
-        return folders
+        return SyncBridgeService.isRunning() ? folders : []
     }
 
     private func updateWidgetSyncMetrics(
