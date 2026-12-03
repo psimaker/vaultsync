@@ -10,4 +10,6 @@
 
 **Amended.** By decision 086 (#419): `engine-started.lock` is one of the own lock files. Only a holder of the engine lock (`agent.lock`) takes it, so `uninstall --remove-data` does not probe it: it removes it with VaultSync's other files while it holds the engine lock.
 
+**Amended.** By decision 098 (#290): `start.lock` is one of the own locks. `vaultsync start`, `stop` and the service's removal hold it for their look-and-act on the service manager; every `uninstall` looks before its question whether it can be taken at all, and `uninstall --remove-data` probes, holds and removes it as it does the others.
+
 **Links.** #176, PR #246; decisions 046, 050.

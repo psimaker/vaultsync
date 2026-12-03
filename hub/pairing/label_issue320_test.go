@@ -162,3 +162,89 @@ func FuzzIssue320_CleanLabel(f *testing.F) {
 		}
 	})
 }
+
+// #320: a folder made from a vault's label is named by the cleaned label, cut
+// to at most 143 bytes between two characters (decision 089 point 8).
+
+func TestIssue320_CutFolderNameCutsTo143BytesBetweenTwoCharacters(t *testing.T) {
+	n := func(k int) string { return strings.Repeat("n", k) }
+	zwj, zwnj := r(0x200d), r(0x200c)
+	cases := []struct{ name, in, want string }{
+		{"short", "Notes", "Notes"},
+		{"exactly 143 bytes", n(143), n(143)},
+		{"144 bytes", n(144), n(143)},
+		{"300 bytes", n(300), n(143)},
+		{"three-byte letters: 47 fit", strings.Repeat("笔", 64), strings.Repeat("笔", 47)},
+		{"never through a character", n(142) + "é", n(142)},
+		{"a letter whose mark does not fit goes with it", n(142) + "e" + r(0x301), n(142)},
+		{"so does one whose second mark does not fit", n(140) + "e" + r(0x301) + r(0x302), n(140)},
+		{"a variation selector is a mark too", n(140) + r(0x2764) + r(0xfe0f), n(140)},
+		{"a letter whose marks all fit stays", n(139) + "e" + r(0x301) + "xyz", n(139) + "e" + r(0x301) + "x"},
+		{"a cut among one letter's marks leaves nothing of it", "e" + strings.Repeat(r(0x301), 72), ""},
+		{"a space the cut leaves at the end goes", n(142) + " mmm", n(142)},
+		{"a joiner the cut leaves at the end goes", n(140) + zwj + "x", n(140)},
+		{"so does the other joiner", n(140) + zwnj + "x", n(140)},
+		{"a flag cut before its cancel tag keeps the black flag", n(130) + scotland, n(130) + r(0x1f3f4)},
+		{"a whole flag stays", n(115) + scotland + "x", n(115) + scotland},
+		{"a whole flag inside the cut stays", n(100) + scotland + n(20), n(100) + scotland + n(15)},
+		{"a cut that leaves only joiners leaves nothing", strings.Repeat(zwj, 48) + "x", ""},
+		{"what fits keeps its joiner", n(140) + zwj, n(140) + zwj},
+		{"empty", "", ""},
+	}
+	for _, c := range cases {
+		if got := CutFolderName(c.in); got != c.want {
+			t.Errorf("%s: CutFolderName(%+q) = %+q, want %+q", c.name, c.in, got, c.want)
+		}
+	}
+	if MaxFolderNameBytes != 143 {
+		t.Fatalf("MaxFolderNameBytes = %d: decision 089 point 8 names 143 bytes, the longest name eCryptfs takes", MaxFolderNameBytes)
+	}
+}
+
+func FuzzIssue320_CutFolderName(f *testing.F) {
+	for _, s := range []string{
+		"", "Notes", strings.Repeat("n", 143), strings.Repeat("n", 144), strings.Repeat("笔", 64),
+		strings.Repeat("n", 142) + "é", strings.Repeat("n", 142) + " mmm", strings.Repeat("n", 140) + r(0x200d) + "x",
+		strings.Repeat("n", 130) + scotland, strings.Repeat("n", 115) + scotland + "x", strings.Repeat(r(0x200d), 48) + "x",
+		strings.Repeat(scotland, 6), strings.Repeat("😀", 40) + r(0x202e), "a\xffb",
+		strings.Repeat("n", 142) + "e" + r(0x301), strings.Repeat("n", 140) + "e" + r(0x301) + r(0x302),
+		strings.Repeat("e"+r(0x301), 80), strings.Repeat(r(0x301), 72),
+	} {
+		f.Add(s)
+	}
+	trailing := func(r rune) bool {
+		return unicode.IsSpace(r) || joiner(r) || flagTag(r) && r != cancelTag
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		c := CleanLabel(s)
+		got := CutFolderName(c)
+		if len(got) > MaxFolderNameBytes || !utf8.ValidString(got) {
+			t.Fatalf("CutFolderName(%+q) = %+q: %d bytes, or no valid text", c, got, len(got))
+		}
+		if !strings.HasPrefix(c, got) {
+			t.Fatalf("CutFolderName(%+q) = %+q is not where the name begins", c, got)
+		}
+		if len(c) <= MaxFolderNameBytes && got != c {
+			t.Fatalf("CutFolderName(%+q) = %+q changed a name that fits", c, got)
+		}
+		if CutFolderName(got) != got || CleanLabel(got) != got {
+			t.Fatalf("CutFolderName(%+q) = %+q changes when cut or cleaned again", c, got)
+		}
+		if len(c) > MaxFolderNameBytes && got != "" {
+			if last, _ := utf8.DecodeLastRuneInString(got); trailing(last) {
+				t.Fatalf("CutFolderName(%+q) = %+q ends in what draws nothing", c, got)
+			}
+		}
+		// An empty result is the ID's turn, whatever came first.
+		if len(c) > MaxFolderNameBytes && got != "" {
+			if next, _ := utf8.DecodeRuneInString(c[len(got):]); unicode.Is(unicode.M, next) {
+				t.Fatalf("CutFolderName(%+q) = %+q ends right before a mark, %+q", c, got, next)
+			}
+		}
+		// Whatever it is given, the cut is at most 143 bytes and where the
+		// name begins.
+		if raw := CutFolderName(s); len(raw) > MaxFolderNameBytes || !strings.HasPrefix(s, raw) {
+			t.Fatalf("CutFolderName(%+q) = %+q", s, raw)
+		}
+	})
+}

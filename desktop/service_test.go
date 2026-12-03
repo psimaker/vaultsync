@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -16,6 +17,9 @@ import (
 // fakeRunner records the service manager's commands; loaded says whether
 // `launchctl print` finds the job.
 type fakeRunner struct {
+	// mu: two commands may run at once against one fake (#290, point 3);
+	// a test reads calls through callsSoFar while they run.
+	mu     sync.Mutex
 	calls  []string
 	loaded bool
 	fail   map[string]error
@@ -74,8 +78,17 @@ type fakeRunner struct {
 	onCall func(call string)
 	// systemd models the user unit: enable --now, start and restart make it
 	// active, disable --now and stop inactive, and is-active answers from
-	// unitActive as systemctl does (exit 3 for an inactive unit).
-	systemd, unitActive bool
+	// unitActive as systemctl does (exit 3 for an inactive unit);
+	// is-enabled answers from unitEnabled, which enable sets and disable
+	// clears.
+	systemd, unitActive, unitEnabled bool
+}
+
+// callsSoFar is calls, read while other commands may still run.
+func (f *fakeRunner) callsSoFar() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
 }
 
 // trayJob is launchd for the menu-bar app's start at login.
@@ -153,6 +166,8 @@ func launchdUID(args []string) string {
 }
 
 func (f *fakeRunner) run(name string, args ...string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	call := name + " " + strings.Join(args, " ")
 	if f.notFound {
 		return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
@@ -175,8 +190,17 @@ func (f *fakeRunner) run(name string, args ...string) (string, error) {
 		return f.answers[call], nil
 	}
 	f.calls = append(f.calls, call)
-	if f.onCall != nil {
-		f.onCall(call)
+	if hook := f.onCall; hook != nil {
+		// Without the fake's lock: a hook may run another command against
+		// this fake meanwhile (#290, point 3). Taken again however the hook
+		// ends — a t.Fatal in it ends this goroutine, and the deferred
+		// Unlock above must then find the lock held, or the whole test
+		// binary dies instead of one test failing.
+		func() {
+			f.mu.Unlock()
+			defer f.mu.Lock()
+			hook(call)
+		}()
 	}
 	if f.noSession {
 		if name == "launchctl" {
@@ -191,6 +215,10 @@ func (f *fakeRunner) run(name string, args ...string) (string, error) {
 	}
 	if strings.HasPrefix(call, "launchctl print-disabled") {
 		out := "disabled services = {\n"
+		if f.disabled {
+			// vaultsync stop disables the service's job; start enables it.
+			out += "\t\"" + launchdLabel + "\" => disabled\n"
+		}
 		if f.trayOverride {
 			out += "\t\"" + trayLabel + "\" => disabled\n"
 		}
@@ -206,10 +234,21 @@ func (f *fakeRunner) run(name string, args ...string) (string, error) {
 				return "active\n", nil
 			}
 			return "inactive\n", exitErr(3)
+		case strings.HasPrefix(call, "systemctl --user is-enabled"):
+			if f.unitEnabled {
+				return "enabled\n", nil
+			}
+			return "disabled\n", exitErr(1)
 		case strings.HasPrefix(call, "systemctl --user enable --now"), strings.HasPrefix(call, "systemctl --user start"), strings.HasPrefix(call, "systemctl --user restart"):
 			f.unitActive = true
+			if strings.Contains(call, " enable ") {
+				f.unitEnabled = true
+			}
 		case strings.HasPrefix(call, "systemctl --user disable --now"), strings.HasPrefix(call, "systemctl --user stop"):
 			f.unitActive = false
+			if strings.Contains(call, " disable ") {
+				f.unitEnabled = false
+			}
 		}
 	}
 	switch {
@@ -233,8 +272,11 @@ func (f *fakeRunner) run(name string, args ...string) (string, error) {
 		}
 		return "\tstate = running\n" + program, nil
 	case strings.HasPrefix(call, "launchctl bootstrap"):
-		if f.disabled {
-			return "Bootstrap failed: 5: Input/output error", errors.New("exit status 5")
+		// A disabled job, and one already loaded, cannot be bootstrapped:
+		// "Bootstrap failed: 5: Input/output error", exit 5 (measured on
+		// macOS 27.2 for both, #290).
+		if f.disabled || f.loaded {
+			return "Bootstrap failed: 5: Input/output error\nTry re-running the command as root for richer errors.", errors.New("exit status 5")
 		}
 		f.loaded, f.idle = true, false
 		f.loadedProgram = plistProgramOf(args[len(args)-1])
@@ -403,7 +445,7 @@ func TestIssue175_LaunchAgentInstallIsIdempotent(t *testing.T) {
 		t.Fatalf("stop: %v %v", err, run.calls)
 	}
 	run.calls = nil
-	if _, err := svc.start(); err != nil || strings.Join(run.calls, "|") != "launchctl enable gui/501/eu.vaultsync.agent|launchctl print gui/501/eu.vaultsync.agent|launchctl bootstrap gui/501 "+mustUnitPath(t, svc) {
+	if _, err := svc.start(false); err != nil || strings.Join(run.calls, "|") != "launchctl enable gui/501/eu.vaultsync.agent|launchctl print gui/501/eu.vaultsync.agent|launchctl bootstrap gui/501 "+mustUnitPath(t, svc) {
 		t.Fatalf("start: %v %v", err, run.calls)
 	}
 
@@ -447,7 +489,7 @@ func TestIssue175_SystemdInstallIsIdempotent(t *testing.T) {
 	run.calls = nil
 	// One look first, which tells a unit that was already active (#290);
 	// the action is the same.
-	if _, err := svc.start(); err != nil || strings.Join(run.calls, "|") != "systemctl --user is-active vaultsync.service|systemctl --user enable --now vaultsync.service" {
+	if _, err := svc.start(false); err != nil || strings.Join(run.calls, "|") != "systemctl --user is-active vaultsync.service|systemctl --user enable --now vaultsync.service" {
 		t.Fatalf("start: %v %v", err, run.calls)
 	}
 	run.calls = nil
