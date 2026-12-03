@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -115,6 +116,52 @@ func issue329ScannedAgain(t *testing.T, folderID string, answers *issue329CheckA
 	})
 }
 
+// issue329AddsFolder matches the change that configures folderID.
+func issue329AddsFolder(folderID string) func(from, to config.Configuration) bool {
+	return func(from, to config.Configuration) bool {
+		_, _, had := from.Folder(folderID)
+		_, _, has := to.Folder(folderID)
+		return !had && has
+	}
+}
+
+// issue329HoldTheAddUntilAsked holds the commit of the change that configures
+// folderID until the engine's check has been asked about the folder. The
+// engine starts the folder while that commit is held, and the bridge takes
+// the folder's new index ID only once the commit is through, so every answer
+// given while it is held is given with the index ID the bridge held before
+// the add. The channel says whether such an answer came before the hold gave
+// up; the hold gives up well inside the bridge's wait for the commit.
+func issue329HoldTheAddUntilAsked(t *testing.T, folderID string, answers *issue329CheckAnswers) <-chan bool {
+	t.Helper()
+	held := newHeldCommitter(issue329AddsFolder(folderID))
+	subscribeHeld(t, held)
+	asked := make(chan bool, 1)
+	go func() {
+		defer held.let()
+		limit := time.After(20 * time.Second)
+		select {
+		case <-held.entered:
+		case <-limit:
+			asked <- false
+			return
+		}
+		for {
+			if n, _ := answers.read(); n > 0 {
+				asked <- true
+				return
+			}
+			select {
+			case <-limit:
+				asked <- false
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}()
+	return asked
+}
+
 // issue329ConfiguredAgain is one way a removed folder is configured again,
 // into dir under the selected folder root.
 type issue329ConfiguredAgain struct {
@@ -143,7 +190,15 @@ func TestIssue329_AVaultAcceptedAgainIsNotHeldToItsRecordFromBeforeTheRemoval(t 
 		t.Run(way.name, func(t *testing.T) {
 			folderID := "issue329-again-" + string(rune('a'+i))
 			e, own, earlier, answers := issue329RemovedVault(t, folderID)
+			// The add's commit is held until the engine has asked its check
+			// about the vault, so a bridge that still holds the removed
+			// folder's index ID then refuses for certain, not only when the
+			// folder's runner wins a race with the bridge's note.
+			askedWhileHeld := issue329HoldTheAddUntilAsked(t, folderID, answers)
 			way.configure(t, e, folderID, own, filepath.Dir(own))
+			if !<-askedWhileHeld {
+				t.Fatal("the engine did not ask its check about the vault while its add was held: the test proves nothing")
+			}
 
 			if path, ok := issue329ConfiguredPath(t, folderID); !ok || path != own {
 				t.Fatalf("the vault is configured at %q (%v), want %q", path, ok, own)
@@ -188,6 +243,60 @@ func TestIssue329_AVaultAcceptedAgainIsNotHeldToItsRecordFromBeforeTheRemoval(t 
 			now := e.expectRecord(own)
 			if now.Stfolder != reading.dir || now.Index == earlier.Index {
 				t.Errorf("the record after the reconcile is %+v, want the new .stfolder %d and an index other than the earlier %d", now, reading.dir, earlier.Index)
+			}
+		})
+	}
+}
+
+// issue329SnapshotIndex is the index ID the engine's check holds for a folder.
+func issue329SnapshotIndex(folderID string) (uint64, bool) {
+	mu.Lock()
+	indexes := stIndexes
+	mu.Unlock()
+	if indexes == nil {
+		return 0, false
+	}
+	return indexes.get(folderID)
+}
+
+// The drop sits below every refusal: an accept or an add refused because a
+// folder of the ID is configured takes nothing from that folder. Its index ID
+// stays in the snapshot, and a copy put in its place afterwards is still
+// refused.
+func TestIssue329_AnAddRefusedForAConfiguredFolderLeavesItHeldToItsDirectory(t *testing.T) {
+	refused := []struct {
+		name string
+		call func(folderID, dir, root string) string
+	}{
+		{"an accept", func(folderID, dir, root string) string {
+			return AcceptPendingFolder(folderID, "Vault", dir, root, true)
+		}},
+		{"an add", func(folderID, dir, _ string) string {
+			return AddFolder(folderID, "Vault", dir)
+		}},
+	}
+	for i, way := range refused {
+		t.Run(way.name, func(t *testing.T) {
+			folderID := "issue329-refused-" + string(rune('a'+i))
+			e, own := newIssue315Engine(t, folderID)
+			t.Cleanup(func() { StopSyncthing() })
+			NoteFolderStorage()
+			record := e.expectRecord(own)
+			if index, known := issue329SnapshotIndex(folderID); !known || index != record.Index {
+				t.Fatalf("the snapshot holds %d (%v) for the folder, want its record's index %d", index, known, record.Index)
+			}
+
+			if got := way.call(folderID, own, filepath.Dir(own)); got != "folder already exists" {
+				t.Fatalf("%s of the configured folder's ID = %q, want %q", way.name, got, "folder already exists")
+			}
+			if index, known := issue329SnapshotIndex(folderID); !known || index != record.Index {
+				t.Errorf("after %s was refused the snapshot holds %d (%v) for the folder, want %d", way.name, index, known, record.Index)
+			}
+			copied := filepath.Join(e.base, "elsewhere", "Vault")
+			issue315CopyTree(t, own, copied)
+			issue329PutInPlace(t, folderID, own, copied)
+			if err := issue329CheckPath(t, folderID); !errors.Is(err, errFolderNotItsDirectory) {
+				t.Errorf("the engine's CheckPath over a copy in the folder's place after %s was refused = %v, want %q", way.name, err, folderNotItsDirectory)
 			}
 		})
 	}

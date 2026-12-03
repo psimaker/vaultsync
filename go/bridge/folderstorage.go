@@ -592,10 +592,12 @@ var stIndexes *indexSnapshot
 // the check knows no index ID for the folder, no record applies, and the
 // engine's own marker check decides, as before there were records. The
 // caller has found no folder of the ID configured, so no folder in the
-// configuration loses its entry. Only a removed folder's runner still
-// stopping inside the removal's own change could ask the check meanwhile;
-// it is then told that no record applies, in its own directory, while it
-// stops. Caller holds mu.
+// configuration loses its entry. A removed folder's runner can still be
+// stopping, though: where a removal outlasted the bridge's wait and the ID is
+// configured again before that runner has stopped, the runner's last commit
+// of scan results is not held to the record. That scan read the folder's own
+// directory unless the directory was exchanged while it ran (decision 084,
+// "Not covered"; #542). Caller holds mu.
 func forgetEarlierIndexLocked(folderID string) {
 	if stIndexes != nil {
 		stIndexes.forget(folderID)
