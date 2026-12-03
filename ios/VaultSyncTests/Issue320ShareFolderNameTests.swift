@@ -111,11 +111,16 @@ final class Issue320ShareFolderNameTests {
         }
     }
 
-    @Test("A label that leaves no folder of its own is refused under its cleaned name")
+    @Test("A label that leaves no folder of its own is refused under its cleaned name, unless its earlier folder lies there")
     func aLabelOfADotIsRefusedUnderItsCleanedName() throws {
         let root = try makeAppDocumentsRoot()
-        #expect(destination(root: root, label: "." + text(0x200E)) == .refused(message: L10n.fmt("Invalid folder name: '%@'", ".")))
+        let dot = "." + text(0x200E)
+        #expect(destination(root: root, label: dot) == .refused(message: L10n.fmt("Invalid folder name: '%@'", ".")))
         #expect(destination(root: root, label: ".." + text(0x202E)) == .refused(message: L10n.fmt("Invalid folder name: '%@'", "..")))
+        // A vault an earlier VaultSync accepted under the label as sent goes
+        // back to that folder: it is looked for before the name is checked.
+        try FileManager.default.createDirectory(at: root.appendingPathComponent(dot, isDirectory: true), withIntermediateDirectories: false)
+        #expect(scalars(destination(root: root, label: dot)) == scalars(child(root, dot)))
     }
 
     @Test("A long label is cut to 143 bytes between two characters, never ending in a space")
@@ -128,6 +133,9 @@ final class Issue320ShareFolderNameTests {
             (String(repeating: "笔", count: 64), String(repeating: "笔", count: 47)),
             // The cut falls right after a space.
             (String(repeating: "n", count: 142) + " " + String(repeating: "m", count: 10), String(repeating: "n", count: 142)),
+            // The cut falls between a letter and its accent: the letter goes
+            // with it.
+            (String(repeating: "n", count: 142) + "e" + text(0x301), String(repeating: "n", count: 142)),
         ]
         for c in cases {
             #expect(
@@ -299,18 +307,41 @@ final class Issue320ShareFolderNameGoingBackTests {
     func theEarlierRuleIsFrozen() {
         let id = "abcde-12345"
         let long = String(repeating: "n", count: 300)
-        let cases: [(label: String, name: String)] = [
+        var cases: [(label: String, name: String)] = [
             ("Notes", "Notes"),
             ("Work/Private", "Work-Private"),
             ("a:b", "a-b"),
+            ("a" + text(0x0) + "b", "a-b"),
             ("  Notes \n", "Notes"),
             ("No" + text(0x200B) + "tes", "No" + text(0x200B) + "tes"),
             (text(0x202E) + "Home", text(0x202E) + "Home"),
             (long, long),
             ("", id),
+            // Trimmed only at the ends: inside, a space or a line end stays.
+            ("Work" + text(0x3000) + "Notes", "Work" + text(0x3000) + "Notes"),
+            ("Work" + text(0x2028) + "Notes", "Work" + text(0x2028) + "Notes"),
         ]
+        // Each space and line end the trim takes at the ends today
+        // (Foundation's whitespacesAndNewlines, measured on 2026-12-03). The
+        // set belongs to the system: if it changes, a vault from before
+        // would no longer find its folder, and this fails.
+        let trimmed: [UInt32] = [
+            0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680,
+            0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x200B,
+            0x2028, 0x2029, 0x202F, 0x205F, 0x3000,
+        ]
+        for value in trimmed {
+            cases.append((text(value) + "Notes" + text(value), "Notes"))
+        }
+        // And what it leaves at the ends, though it draws nothing.
+        for value: UInt32 in [0x180E, 0x200C, 0x200D, 0x200E, 0x200F, 0x202E, 0x2060, 0xFEFF] {
+            cases.append((text(value) + "Notes" + text(value), text(value) + "Notes" + text(value)))
+        }
         for c in cases {
-            #expect(VaultManager.shareFolderNameBefore320(folderID: id, label: c.label).unicodeScalars.elementsEqual(c.name.unicodeScalars))
+            #expect(
+                VaultManager.shareFolderNameBefore320(folderID: id, label: c.label).unicodeScalars.elementsEqual(c.name.unicodeScalars),
+                "label \(c.label.unicodeScalars.map { String(format: "U+%04X", $0.value) }.joined(separator: " "))"
+            )
         }
     }
 
@@ -346,19 +377,26 @@ final class Issue320ShareFolderNameGoingBackTests {
         #expect(scalars(preview(root: root, folderID: newID(), label: label)) == scalars(.path(path(root, earlierName))))
     }
 
-    @Test("Both folders there: the rule's name, and whatever lies there is asked about")
+    @Test("Both folders there: back to the earlier folder, never to the look-alike")
     func bothFolders() throws {
-        // Nothing on disk tells which of the two the vault synced in last;
-        // the rule's folder may be where this version put it. The rule's
-        // name is taken, and its folder is held to the same rules.
+        // The earlier name is the label exactly as sent; the rule's name is
+        // shared by every label that looks the same, so a folder under it is
+        // more likely another vault's, and the person cannot tell the two
+        // names apart at the merge question.
         let root = try makeAppDocumentsRoot()
         try makeFolder(root, earlierName, withNote: true)
         try makeFolder(root, ruleName, withNote: false)
-        #expect(scalars(preview(root: root, folderID: newID(), label: label)) == scalars(.path(path(root, ruleName))))
+        #expect(scalars(preview(root: root, folderID: newID(), label: label))
+            == scalars(.requiresMergeConfirmation(path: path(root, earlierName), targetName: earlierName)))
 
         try Data("# Note\n".utf8).write(to: URL(fileURLWithPath: path(root, ruleName)).appendingPathComponent("Note.md"))
         #expect(scalars(preview(root: root, folderID: newID(), label: label))
-            == scalars(.requiresMergeConfirmation(path: path(root, ruleName), targetName: ruleName)))
+            == scalars(.requiresMergeConfirmation(path: path(root, earlierName), targetName: earlierName)))
+
+        // The earlier folder empty: accepted there, beside the look-alike.
+        try FileManager.default.removeItem(atPath: path(root, earlierName))
+        try makeFolder(root, earlierName, withNote: false)
+        #expect(scalars(preview(root: root, folderID: newID(), label: label)) == scalars(.path(path(root, earlierName))))
     }
 
     @Test("Neither folder there: the rule's name")
@@ -406,8 +444,8 @@ final class Issue320ShareFolderNameGoingBackTests {
 extension EngineBridgeSuites {
     /// #320 through every layer: the folder a real accept makes and the
     /// label it stores — on this iPhone a vault's label is its folder's
-    /// name. An accept into a folder that already lies there, never a vault
-    /// removed and accepted again.
+    /// name — and a vault removed and accepted again, which goes back to its
+    /// folder from before #320 beside a look-alike.
     @Suite("A real accept names the folder and the label by the cleaned label (#320)")
     struct Issue320AcceptThroughTheBridgeTests {
 
@@ -489,6 +527,101 @@ extension EngineBridgeSuites {
                 .elementsEqual(FolderPathReconciler.canonical(earlier.path).unicodeScalars))
             #expect(backFolder.label.unicodeScalars.elementsEqual(earlierName.unicodeScalars))
             #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Journal").path))
+        }
+
+        @MainActor
+        @Test("A vault from before #320, removed and accepted again: back to its folder beside a look-alike, and the engine syncs it")
+        func aVaultRemovedAndAcceptedAgainGoesBack() async throws {
+            TestSupport.resetSyncthingState()
+            BackgroundSyncService.lifecycleLock.withLock { $0.releaseForeground() }
+            #expect(SyncBridgeService.startSyncthing(configDir: TestSupport.syncthingConfigPath()) == nil)
+
+            let syncthingManager = SyncthingManager()
+            #expect(syncthingManager.adoptRunningEngine())
+
+            let folderID = "issue320-\(UUID().uuidString)"
+            let sandbox = FileManager.default.temporaryDirectory
+                .appendingPathComponent("issue320-again-\(UUID().uuidString)", isDirectory: true)
+            defer {
+                syncthingManager.stop()
+                TestSupport.resetSyncthingState()
+                FolderPathReconciler.removeRel(forFolder: folderID)
+                try? FileManager.default.removeItem(at: sandbox)
+            }
+
+            let root = sandbox
+                .appendingPathComponent("Containers/Data/Application/\(UUID().uuidString)/Documents", isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let vaultManager = VaultManager()
+            vaultManager._testSetAccess(accessible: true, detectedVaults: [], obsidianDirectoryURL: root)
+
+            // The vault syncs in its folder under the label as sent, as an
+            // earlier VaultSync accepted it, with a note in its index and the
+            // bridge's record of the directory it syncs in.
+            let label = "Jour" + text(0x200B) + "nal"
+            let own = root.appendingPathComponent(label, isDirectory: true)
+            try FileManager.default.createDirectory(at: own, withIntermediateDirectories: false)
+            let share = SyncthingManager.PendingFolderInfo(id: folderID, label: label, offeredBy: [])
+            #expect(vaultManager.acceptPendingShare(folder: share, syncthingManager: syncthingManager, mergeConfirmed: false) == .accepted)
+            try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: own))
+            try Data("# Day one\n".utf8).write(to: own.appendingPathComponent("day-one.md"))
+            #expect(await scanned(folderID, files: 1))
+            SyncBridgeService.noteFolderStorage()
+
+            // Beside it, a folder under the rule's name that looks the same:
+            // another vault's, or one made by hand.
+            let lookAlike = root.appendingPathComponent("Journal", isDirectory: true)
+            try FileManager.default.createDirectory(at: lookAlike, withIntermediateDirectories: false)
+            try Data("# Someone else\n".utf8).write(to: lookAlike.appendingPathComponent("other.md"))
+
+            // Removed, the way the app's texts send people, and accepted
+            // again: the merge question names its own folder, and the yes
+            // takes it back there.
+            #expect(syncthingManager.removeFolder(id: folderID) == nil)
+            #expect(configured(folderID) == nil)
+            let asked = vaultManager.acceptPendingShare(folder: share, syncthingManager: syncthingManager, mergeConfirmed: false)
+            guard case .needsMergeConfirmation(let targetName) = asked else {
+                Issue.record("expected the merge question, got \(asked)")
+                return
+            }
+            #expect(targetName.unicodeScalars.elementsEqual(label.unicodeScalars))
+            #expect(vaultManager.acceptPendingShare(folder: share, syncthingManager: syncthingManager, mergeConfirmed: true) == .accepted)
+            try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: own))
+            let again = try #require(configured(folderID))
+            #expect(FolderPathReconciler.canonical(again.path).unicodeScalars
+                .elementsEqual(FolderPathReconciler.canonical(own.path).unicodeScalars))
+            #expect(again.label.unicodeScalars.elementsEqual(label.unicodeScalars))
+
+            // The engine syncs it there and never refuses the folder as
+            // another directory, on its first scans or after a reconcile.
+            #expect(await scanned(folderID, files: 1))
+            SyncBridgeService.noteFolderStorage()
+            #expect(await scanned(folderID, files: 1))
+
+            // The look-alike is untouched.
+            let lookAlikeEntries = try FileManager.default.contentsOfDirectory(atPath: lookAlike.path)
+            #expect(lookAlikeEntries == ["other.md"])
+        }
+
+        /// Rescans until the engine is idle without an error and its index
+        /// holds `files` files. False if it never is, or if it refuses the
+        /// folder as another directory on the way.
+        @MainActor
+        private func scanned(_ folderID: String, files: Int) async -> Bool {
+            for _ in 0..<150 {
+                _ = SyncBridgeService.rescanFolder(folderID: folderID)
+                if let status = SyncBridgeService.getFolderStatus(folderID: folderID) {
+                    if status.errorReason == "folder_not_its_directory" {
+                        Issue.record("the engine refused the folder as another directory")
+                        return false
+                    }
+                    if status.state == "idle", status.errorReason == nil, status.localFiles == files {
+                        return true
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return false
         }
     }
 }

@@ -8,8 +8,8 @@ import (
 )
 
 // #320: the app names a share's folder through these two exports; they are
-// pairing's functions, so a folder made from a label has one name on every
-// device (decision 089 point 8).
+// pairing's functions, so the app cleans and cuts a label by the same rule
+// as pairing (decision 089 point 8).
 func TestIssue320_TheAppsLabelFunctionsArePairings(t *testing.T) {
 	text := func(cp ...rune) string { return string(cp) }
 	for _, s := range []string{

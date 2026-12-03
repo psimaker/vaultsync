@@ -11,8 +11,9 @@ func CleanLabel(label string) string {
 
 // CutFolderName returns the name of a folder made from a cleaned label, cut
 // to at most pairing.MaxFolderNameBytes bytes between two characters
-// (pairing.CutFolderName): the app's folder for a share is cut where the
-// desktop's default folder is (#320, decision 089 point 8).
+// (pairing.CutFolderName). The app cuts a share's folder name by it (#320,
+// decision 089 point 8); the cut is pairing's, each device's own rules for
+// a folder's name come before it.
 func CutFolderName(name string) string {
 	return pairing.CutFolderName(name)
 }

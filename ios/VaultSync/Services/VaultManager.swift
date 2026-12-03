@@ -622,13 +622,6 @@ final class VaultManager {
         // share back where the user put it, never silently at the label default.
         let manualTarget = ManualShareTargetStore.target(forFolder: folderID)
 
-        // The label has to name a folder only when the target is derived
-        // from it: a recorded target keeps its place whatever the offering
-        // device calls the share now.
-        guard manualTarget != nil || Self.isUsableDirectoryName(ruleName) else {
-            return .refused(L10n.fmt("Invalid folder name: '%@'", ruleName))
-        }
-
         guard let basePath = obsidianBasePath,
               let baseURL = obsidianDirectoryURL else {
             return .refused(L10n.tr("Obsidian directory not accessible."))
@@ -651,7 +644,8 @@ final class VaultManager {
         })
 
         // A vault an earlier VaultSync accepted goes back to its folder
-        // (#320).
+        // (#320), before the rule's name is checked: a folder that lies
+        // there is a name that works.
         let folderName = Self.placedShareFolderName(
             ruleName: ruleName,
             earlierName: Self.shareFolderNameBefore320(folderID: folderID, label: label),
@@ -664,6 +658,13 @@ final class VaultManager {
                     && isDirectory.boolValue
             }
         )
+
+        // The label has to name a folder only when the target is derived
+        // from it: a recorded target keeps its place whatever the offering
+        // device calls the share now.
+        guard manualTarget != nil || Self.isUsableDirectoryName(folderName) else {
+            return .refused(L10n.fmt("Invalid folder name: '%@'", folderName))
+        }
 
         let decision = Self.resolveAcceptPath(
             manualTarget: manualTarget,
@@ -1104,11 +1105,14 @@ final class VaultManager {
     /// #320): the label without what hides (`CleanLabel`, the rule of the
     /// Hub, the desktop agent and the pairing client), with the separators
     /// every folder name loses (`sanitizeDirectoryName`), cut to at most
-    /// 143 bytes between two characters (`CutFolderName`, where the
-    /// desktop's folder is cut). Where nothing is left, the vault's ID takes
-    /// the same steps. On this iPhone the name is also the vault's label
-    /// (`acceptPendingShare`). `clean` and `cut` are the bridge's, injected
-    /// for tests.
+    /// 143 bytes between two characters (`CutFolderName`, the cut decision
+    /// 089 gives every folder made from a label; each device keeps its own
+    /// rules before it, so the names need not match across devices). Where
+    /// nothing is left, the vault's ID takes the same steps. A label that
+    /// begins with a dot keeps it, and its folder is hidden in Files and
+    /// Obsidian, as before. On this iPhone the name is also the vault's
+    /// label (`acceptPendingShare`). `clean` and `cut` are the bridge's,
+    /// injected for tests.
     nonisolated static func shareFolderName(
         folderID: String,
         label: String,
@@ -1153,15 +1157,17 @@ final class VaultManager {
     /// a new, empty folder beside its own, under a name that looks the
     /// same, and download everything again.
     ///
-    /// The two are compared where the share would go (`resolveSharePath`):
-    /// the earlier name is taken where its folder lies on disk and the
-    /// rule's does not. A vault whose rule name another vault already syncs
-    /// under so goes back to its own folder, not to a numbered new one.
-    /// Where both lie on disk the rule's name is taken: nothing on disk
-    /// tells which one the vault synced in last, the rule's may be where
-    /// this version put it, and whatever lies there is held to the same
-    /// rules — a numbered name beside a folder another vault syncs in, the
-    /// merge question for a folder with files.
+    /// The earlier name is taken wherever its folder lies on disk, where
+    /// the share would go (`resolveSharePath`), also when a folder under the
+    /// rule's name lies there too: the earlier name is the label exactly as
+    /// sent, while the rule's name is shared by every label that looks the
+    /// same, so a folder under it is more likely another vault's, or one
+    /// made by hand — and the person cannot tell the two names apart at the
+    /// merge question. A vault whose rule name another vault already syncs
+    /// under so goes back to its own folder, not to a numbered new one. The
+    /// rule's name applies only where the earlier rule's folder is not on
+    /// disk. It is checked after this, so a vault from before always finds
+    /// its way back to a folder that exists.
     nonisolated static func placedShareFolderName(
         ruleName: String,
         earlierName: String,
@@ -1182,9 +1188,6 @@ final class VaultManager {
             )
         }
         guard let earlierTarget = target(earlierName), directoryExists(earlierTarget) else {
-            return ruleName
-        }
-        if let ruleTarget = target(ruleName), directoryExists(ruleTarget) {
             return ruleName
         }
         return earlierName
