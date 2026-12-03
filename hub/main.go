@@ -759,7 +759,7 @@ func chooseVault(vaults []vaultInfo) (string, bool, error) {
 		if err != nil {
 			return "", false, err
 		}
-		if _, err := slugify(name); err != nil {
+		if err := checkVaultName(name); err != nil {
 			fmt.Println("  ", err)
 			continue
 		}
