@@ -155,10 +155,10 @@ final class SyncthingManager {
     private var waitingAcceptsQueued = 0
     private(set) var ignoredPendingFolderIDs: Set<String> = []
     /// Folder IDs the user removed on this iPhone. While a peer still shares
-    /// such a folder, its offer reappears as pending once the peer announces
-    /// the folder again — when a connection to it is set up or the peer's
-    /// own configuration changes, not upon the removal (#316) — and
-    /// auto-accepting it would silently undo the removal. Re-adding is an explicit user
+    /// such a folder, its offer is pending again the moment the removal
+    /// lands (#341, decision 088), and at the next connection to a peer
+    /// that was not connected then — and auto-accepting it would silently
+    /// undo the removal. Re-adding is an explicit user
     /// decision (doctrine 002 / #52). Deliberately never pruned: the set
     /// stays tiny and an entry is only lifted by an explicit accept.
     private(set) var userRemovedFolderIDs: Set<String> = []
@@ -217,6 +217,19 @@ final class SyncthingManager {
     /// applied after it (#464). The manager's own count, so the poll's apply
     /// on the main actor compares without asking the bridge.
     private var engineAttachment = 0
+    /// Raised by every `refreshPendingFolders` that read the list: a poll's
+    /// read of the offered shares that began before one is older than what
+    /// the refresh read, and is not applied after it (#341) — a removal's
+    /// refresh lists the share that is back at once, and a poll that read
+    /// the list before the removal would take it away again until its next
+    /// read. A refresh that read no list leaves the poll's read standing.
+    private var pendingFolderRefreshes = 0
+    /// Raised by every removal the engine answered as done: a poll's folder
+    /// list read before one still shows the removed vault, and is not
+    /// applied after it (#341). Shown again until the next poll, the vault
+    /// keeps its folder's name taken, and a tap on its share, which is back
+    /// at once, would place the share beside it under another name.
+    private var folderRemovals = 0
     private var rescanTask: Task<Void, Never>?
     /// Runs once an accept is confirmed, wherever: the app reads the vaults
     /// in the selected folder again (`VaultManager.scanForVaults`). Set where
@@ -1441,17 +1454,14 @@ final class SyncthingManager {
     /// Remove a folder by ID.
     func removeFolder(id: String) -> String? {
         // Never auto-re-accept a share the user just removed: while a peer
-        // still shares the folder, its offer comes back once the peer
-        // announces the folder again, and silently pulling it back in
-        // would undo the removal (doctrine 002 / #52). The removal sends
-        // our configuration without the folder and discards its pending
-        // offer, but gives the peer no cause to send its own: the offer
-        // returns when a connection to the peer is set up or its own
-        // configuration changes — in practice once VaultSync was closed
-        // and opened again, which is why the texts that say to accept it
-        // again say to reopen VaultSync first (#316). The share then
-        // stays under Pending Shares until the user explicitly accepts
-        // it — which honours a manually chosen target.
+        // still shares the folder, its offer is back the moment the removal
+        // lands, and silently pulling it back in would undo the removal
+        // (doctrine 002 / #52). The engine writes that offer itself, inside
+        // the commit that removes the folder, from what each connected
+        // device announced on the connection that is up (#341, decision
+        // 088): no reconnect and no restart. The share then stays under
+        // Pending Shares until the user explicitly accepts it — which
+        // honours a manually chosen target.
         //
         // Recorded before the engine is asked, and kept whatever it answers
         // (#343, decision 006): a removal can go ahead after a failed
@@ -1497,7 +1507,12 @@ final class SyncthingManager {
         // stays (#343).
         guard result == nil || result == SyncBridgeService.folderNotFoundError else { return result }
 
+        folderRemovals += 1
         refreshFolders()
+        // The share is pending again by now while a device that shares it
+        // is connected (#341): list it at once, not at the next poll. The
+        // record above keeps the automatic pass away from it.
+        refreshPendingFolders()
         folderStatuses.removeValue(forKey: id)
         // Drop the path mapping so a future folder reusing this ID does not
         // inherit a stale relative path.
@@ -1617,7 +1632,8 @@ final class SyncthingManager {
     }
 
     /// The bridge's list of offered shares for `refreshPendingFolders`, which
-    /// runs after an accept, or what a test put in its place (#464).
+    /// runs after an accept (#464) and after a removal (#341), or what a test
+    /// put in its place.
     private func bridgePendingFoldersJSON() -> String {
         #if DEBUG
         if let read = _testPendingRead { return read() }
@@ -1626,7 +1642,9 @@ final class SyncthingManager {
     }
 
     /// Where the record of removed folders is kept: the standard defaults,
-    /// or a test's own (#343).
+    /// or a test's own (#343). A test's own also take the note that a
+    /// pending share was seen, which a removal's refresh writes (#341), so
+    /// that no other suite reads it from the standard defaults.
     private var userRemovedRecordDefaults: UserDefaults {
         #if DEBUG
         if let removal = _testRemoval { return removal.defaults }
@@ -2014,6 +2032,8 @@ final class SyncthingManager {
         // about (#341).
         let awaitedAccepts = acceptsAwaitingConfirmation
         let attachment = engineAttachment
+        let refreshesBeforeRead = pendingFolderRefreshes
+        let removalsBeforeRead = folderRemovals
         // The sixth element is the generation of the engine that answered
         // the whole folder read, zero when no one engine did (#477); the
         // seventh the waiting accepts that engine still held (#341).
@@ -2077,7 +2097,9 @@ final class SyncthingManager {
         // Decode on main — lightweight after the bridge calls are done.
         // Folders must be applied before devices so applyDeviceList sees the
         // current required-device set when reconciling disconnectedSince.
-        let folderReadApplied = applyFolderRead(
+        // A removal since the poll began read the list again once the
+        // vault was gone: this older list is not applied (#341).
+        let folderReadApplied = removalsBeforeRead == folderRemovals && applyFolderRead(
             json: snapshot.1,
             readStartedAt: snapshot.4.startedAt,
             engineRunningAcrossRead: snapshot.4.engineRunningAcrossRead
@@ -2106,7 +2128,7 @@ final class SyncthingManager {
             }
         }
 
-        applyPendingFolderRead(snapshot.2, attachment: attachment)
+        applyPolledPendingFolderRead(snapshot.2, attachment: attachment, refreshesBeforeRead: refreshesBeforeRead)
         settleAcceptsAwaitingConfirmation(
             stillQueued: snapshot.6,
             captured: awaitedAccepts,
@@ -2431,10 +2453,14 @@ final class SyncthingManager {
         let generationBefore = SyncBridgeService.eventStreamGeneration()
         let json = bridgePendingFoldersJSON()
         let generationAfter = SyncBridgeService.eventStreamGeneration()
-        applyPendingFolderRead(
-            Self.pendingFolderRead(generationBefore: generationBefore, json: json, generationAfter: generationAfter),
-            attachment: engineAttachment
-        )
+        let read = Self.pendingFolderRead(generationBefore: generationBefore, json: json, generationAfter: generationAfter)
+        // Only a list is newer than what a poll under way read: a read no
+        // one engine answered, or one it could not read, changes nothing
+        // the poll's read could undo (#341).
+        if case .list = read {
+            pendingFolderRefreshes += 1
+        }
+        applyPendingFolderRead(read, attachment: engineAttachment)
     }
 
     /// What one read of the offered shares found (#464, decision 039).
@@ -2465,6 +2491,14 @@ final class SyncthingManager {
             return .unreadable
         }
         return .list(decoded)
+    }
+
+    /// Apply the poll's read of the offered shares, unless
+    /// `refreshPendingFolders` read them since the poll began: that read is
+    /// the newer one (#341). The next poll reads again.
+    private func applyPolledPendingFolderRead(_ read: PendingFolderRead, attachment: Int, refreshesBeforeRead: Int) {
+        guard refreshesBeforeRead == pendingFolderRefreshes else { return }
+        applyPendingFolderRead(read, attachment: attachment)
     }
 
     /// Apply a read of the offered shares — the poll's or
@@ -3572,7 +3606,7 @@ final class SyncthingManager {
     private func markPendingShareSeen() {
         guard !hasSeenPendingFolderOffer else { return }
         hasSeenPendingFolderOffer = true
-        UserDefaults.standard.set(true, forKey: Self.hasSeenPendingOfferDefaultsKey)
+        userRemovedRecordDefaults.set(true, forKey: Self.hasSeenPendingOfferDefaultsKey)
     }
 
     private func pruneIgnoredPendingFolders(availableFolderIDs: Set<String>) {
@@ -3915,12 +3949,14 @@ final class SyncthingManager {
 
     /// Answers every removal with `bridge` instead of the engine and keeps
     /// the record of removed folders in `defaults`, read from there at once
-    /// the way a manager reads it at launch (#343). A test then needs
-    /// neither the engine nor the standard defaults, which other suites
-    /// write at the same time.
+    /// the way a manager reads it at launch (#343), and with it the note
+    /// that a pending share was seen, which a removal's refresh writes
+    /// there (#341). A test then needs neither the engine nor the standard
+    /// defaults, which other suites write at the same time.
     func _testUseRemoval(bridge: @escaping (String) -> String?, defaults: UserDefaults) {
         _testRemoval = (bridge, defaults)
         userRemovedFolderIDs = Self.loadUserRemovedFolderIDs(from: defaults)
+        hasSeenPendingFolderOffer = defaults.bool(forKey: Self.hasSeenPendingOfferDefaultsKey)
     }
 
     /// What `_testUseAccept` put in the place of the bridge's accept.
@@ -3959,7 +3995,8 @@ final class SyncthingManager {
     @ObservationIgnored private var _testPendingRead: (() -> String)?
 
     /// Reads the offered shares from `read` instead of the engine when the
-    /// manager refreshes them itself after an accept (#464).
+    /// manager refreshes them itself, after an accept (#464) or a removal
+    /// (#341).
     func _testUsePendingRead(_ read: @escaping () -> String) {
         _testPendingRead = read
     }
@@ -3998,9 +4035,23 @@ final class SyncthingManager {
     nonisolated static let _testInConflictRead = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
 
     /// Applies `read` the way the poll does (#464); `attachment` stands for
-    /// a read that began under an earlier attachment.
-    func _testApplyPolledPendingRead(_ read: PendingFolderRead, attachment: Int? = nil) {
-        applyPendingFolderRead(read, attachment: attachment ?? engineAttachment)
+    /// a read that began under an earlier attachment, `refreshesBeforeRead`
+    /// for one that began before a `refreshPendingFolders` (#341).
+    func _testApplyPolledPendingRead(_ read: PendingFolderRead, attachment: Int? = nil, refreshesBeforeRead: Int? = nil) {
+        applyPolledPendingFolderRead(
+            read,
+            attachment: attachment ?? engineAttachment,
+            refreshesBeforeRead: refreshesBeforeRead ?? pendingFolderRefreshes
+        )
+    }
+
+    func _testPendingFolderRefreshes() -> Int {
+        pendingFolderRefreshes
+    }
+
+    /// Reads the offered shares again, as a removal or an accept does.
+    func _testRefreshPendingFolders() {
+        refreshPendingFolders()
     }
 
     func _testEngineAttachment() -> Int {
