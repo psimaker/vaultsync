@@ -224,8 +224,9 @@ const everyVaultSyncs = "Every vault on your Hub already syncs here."
 // words, in the notice as in the message: "Every vault on your Hub already
 // syncs here." where the agent's answer names a vault of the Hub that syncs
 // here, not "Nothing to choose: Choose a vault to sync." A message zenity
-// cannot show — a name outside ASCII in a session without a UTF-8 locale —
-// leaves the notice as it is (#291).
+// cannot show — a name outside ASCII where zenity runs in the C locale, as in
+// a session whose locale is not installed (#479) — leaves the notice as it is
+// (#291).
 func TestIssue381_NothingToChooseIsSaidInTheMenusOwnWords(t *testing.T) {
 	menu := Menu{
 		Already:     []MenuEntry{{Label: "Café", Vault: "vs-cafe", Note: "~/Vaults/Café"}, {Label: "Work", Path: "/home/me/Vaults/Work", Note: "~/Vaults/Work"}},
