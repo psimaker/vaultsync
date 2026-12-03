@@ -1567,14 +1567,6 @@ final class SyncthingManager {
         L10n.tr("Accept Not Confirmed Yet")
     }
 
-    /// The bridge's folder list, or what a test put in its place (#341).
-    private func bridgeFoldersJSON() -> String {
-        #if DEBUG
-        if let read = _testFolderRead { return read() }
-        #endif
-        return SyncBridgeService.getFoldersJSON()
-    }
-
     /// The poll's read whether the bridge still holds an accept in the
     /// engine's queue, off the main actor, or what a test put in its place
     /// (#341).
@@ -2377,8 +2369,14 @@ final class SyncthingManager {
     @discardableResult
     private func refreshFolders() -> Bool {
         let readStartedAt = Self.monotonicNow()
+        #if DEBUG
+        // A test's folder list stands for one engine's whole answer (#341).
+        if let read = _testFolderRead {
+            return applyFolderRead(json: read(), readStartedAt: readStartedAt, engineRunningAcrossRead: true)
+        }
+        #endif
         let generationBefore = SyncBridgeService.eventStreamGeneration()
-        let json = bridgeFoldersJSON()
+        let json = SyncBridgeService.getFoldersJSON()
         let generationAfter = SyncBridgeService.eventStreamGeneration()
         return applyFolderRead(
             json: json,
@@ -3940,7 +3938,9 @@ final class SyncthingManager {
     @ObservationIgnored private var _testFolderRead: (() -> String)?
 
     /// Reads the folder list from `read` instead of the engine when the
-    /// manager refreshes it itself, as around an accept (#341).
+    /// manager refreshes it itself, as around an accept (#341). The list is
+    /// applied as one running engine's whole answer, also while no engine
+    /// runs (#477).
     func _testUseFolderRead(_ read: @escaping () -> String) {
         _testFolderRead = read
     }
