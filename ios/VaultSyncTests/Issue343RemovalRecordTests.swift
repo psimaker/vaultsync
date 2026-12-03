@@ -46,6 +46,28 @@ struct Issue343RemovalRecordTests {
             defaults.stringArray(forKey: Issue343RemovalRecordTests.recordKey) ?? []
         }
 
+        /// The folder's state as the app last polled it. Known at the
+        /// removal: without any, the removal drops the consent by itself
+        /// (#329), and the tests of the other conditions would prove nothing.
+        func know(reason: String?) {
+            manager._testSetFolderStatuses([folderID: SyncthingManager.FolderStatusInfo(payload: .init(
+                state: reason == nil ? "idle" : "error",
+                stateChanged: "2026-12-03T10:00:00Z",
+                completionPct: 100,
+                globalBytes: 0,
+                globalFiles: 1,
+                localBytes: 0,
+                localFiles: 1,
+                needBytes: 0,
+                needFiles: 0,
+                inProgressBytes: 0,
+                errorReason: reason,
+                errorMessage: nil,
+                errorPath: nil,
+                errorChanged: nil
+            ))])
+        }
+
         /// Paths settled, as after the launch reconcile.
         func settle() {
             let token = manager._testBeginReconcile()
@@ -161,6 +183,7 @@ struct Issue343RemovalRecordTests {
         defer { rig.tearDown() }
         rig.settle()
         #expect(rig.manager.pathSettlement.settled)
+        rig.know(reason: "folder_path_missing")
         rig.manager._testSetFoldersWithoutTheirStorage([rig.folderID])
         ManualShareTargetStore.setTarget("Vault", forFolder: rig.folderID, underRoot: "/issue343-root")
 
@@ -175,6 +198,7 @@ struct Issue343RemovalRecordTests {
         let rig = Rig(answer: SyncBridgeService.folderRemovalNotConfirmedError)
         defer { rig.tearDown() }
         rig.settle()
+        rig.know(reason: nil)
         ManualShareTargetStore.setTarget("Vault", forFolder: rig.folderID, underRoot: "/issue343-root")
 
         _ = rig.manager.removeFolder(id: rig.folderID)
@@ -195,6 +219,7 @@ struct Issue343RemovalRecordTests {
         let rig = Rig(answer: SyncBridgeService.folderRemovalNotConfirmedError)
         defer { rig.tearDown() }
         #expect(!rig.manager.pathSettlement.settled)
+        rig.know(reason: nil)
         ManualShareTargetStore.setTarget("Vault", forFolder: rig.folderID, underRoot: "/issue343-root")
 
         _ = rig.manager.removeFolder(id: rig.folderID)

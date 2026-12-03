@@ -714,8 +714,7 @@ final class SyncthingManager {
         // guided "remove / reconnect" card, so exclude them here to avoid
         // double-listing them with the generic (and, for them, useless)
         // "rescan failed vaults" remediation.
-        let unreachableIDs = Set(unreachableFolders.map(\.id))
-        let erroredFolderIDs = folderIDsWithErrors.filter { !unreachableIDs.contains($0) }
+        let erroredFolderIDs = folderIDsOnTheErrorsCard
         if !erroredFolderIDs.isEmpty {
             let count = erroredFolderIDs.count
             issues.append(
@@ -1463,11 +1462,16 @@ final class SyncthingManager {
         // question too many costs less than a copy combined unasked. So it
         // goes for a vault refused for an overlap (#330): another vault
         // synced in its folder or around it, and what the folder holds by
-        // the time the share is accepted again is not known. Before the
-        // engine is asked too, since it only adds a question.
+        // the time the share is accepted again is not known. So it goes,
+        // too, when the engine refused the folder in the vault's place, or
+        // could not check it (#329, decision 084), and when nothing is
+        // known of the folder's state at the removal: see
+        // `removalForgetsConsent(status:)`. Before the engine is asked too,
+        // since it only adds a question.
         if foldersWithoutTheirStorage.contains(id)
             || foldersOverlappingAnotherFolder.contains(id)
-            || !pathSettlement.settled {
+            || !pathSettlement.settled
+            || Self.removalForgetsConsent(status: folderStatuses[id]) {
             ManualShareTargetStore.forgetConsent(forFolder: id)
         }
 
@@ -1497,6 +1501,22 @@ final class SyncthingManager {
         ObsidianVisibility.forget(folderID: id)
         refreshObsidianVisibility()
         return nil
+    }
+
+    /// Whether removing a vault in this state drops the consent a folder
+    /// name remembered for its share stood for (decision 007). The engine's
+    /// refusal of the folder in the vault's place, or of a check it could
+    /// not make, says that the folder there is not, or not known to be, the
+    /// one the vault synced in (#329, decision 084): a remembered name would
+    /// send the share into it unasked, and the copy would be combined with
+    /// the vault on every device (#331). Without any status for the folder,
+    /// what lies there is not known either. A question too many costs less
+    /// than a copy combined unasked; a vault whose state is known and is not
+    /// such a refusal keeps its consent (#52).
+    nonisolated static func removalForgetsConsent(status: FolderStatusInfo?) -> Bool {
+        guard let status else { return true }
+        return status.errorReason == "folder_not_its_directory"
+            || status.errorReason == "folder_directory_unchecked"
     }
 
     /// What every place that lists the offered shares says while they could
@@ -3118,15 +3138,48 @@ final class SyncthingManager {
         )
     }
 
-    /// True when at least one errored folder could plausibly be helped by a
-    /// rescan. A folder whose sync marker is gone cannot — Syncthing refuses
-    /// to scan without the marker, by design — so when marker loss is the
-    /// only error, the rescan CTA is hidden and the doctrine-002 prose is the
-    /// guidance (#65).
+    /// The vaults the "Vaults Have Sync Errors" card lists: every vault in
+    /// error but those on a dead path, whose own recovery card speaks for
+    /// them. Its rescan offer and its link are decided over the same vaults,
+    /// so a vault the card does not list cannot bring them back (#329).
+    var folderIDsOnTheErrorsCard: [String] {
+        let unreachableIDs = Set(unreachableFolders.map(\.id))
+        return folderIDsWithErrors.filter { !unreachableIDs.contains($0) }
+    }
+
+    /// True when at least one vault on the errors card could plausibly be
+    /// helped by a rescan. A folder whose sync marker is gone cannot —
+    /// Syncthing refuses to scan without the marker, by design — so when
+    /// marker loss is the only error, the rescan CTA is hidden and the
+    /// doctrine-002 prose is the guidance (#65). Nor can a vault with a copy
+    /// in its place (#315) or another folder in its place (#329): a rescan
+    /// asks the engine the same question and is refused again.
     var hasRescanableFolderErrors: Bool {
-        folderIDsWithErrors.contains { id in
-            folderUserError(folderID: id)?.category != .folderMarkerMissing
+        folderIDsOnTheErrorsCard.contains { id in
+            let category = folderUserError(folderID: id)?.category
+            return category != .folderMarkerMissing
+                && category != .folderIsACopy
+                && category != .folderNotItsDirectory
         }
+    }
+
+    /// Where the errors card's "Learn how to fix" goes; nil for no link.
+    /// The section on reconnecting and rescanning is right only while no
+    /// vault on the card has a section of its own whose advice differs: for
+    /// a copy or another folder in a vault's place a reconnect or a rescan
+    /// is refused again, and a vault whose folder could not be checked is to
+    /// be left as it is (#329). When every vault on the card is such an
+    /// unchecked one, the card links to that section; otherwise each vault's
+    /// own card links to its section.
+    var folderErrorsTroubleshootingURL: URL? {
+        let categories = folderIDsOnTheErrorsCard.map { folderUserError(folderID: $0)?.category }
+        if !categories.isEmpty, categories.allSatisfy({ $0 == .folderUnchecked }) {
+            return SyncUserError.troubleshootingURL(anchor: SyncUserError.folderUncheckedAnchor)
+        }
+        let ownSections: Set<SyncUserErrorCategory> = [.folderIsACopy, .folderNotItsDirectory, .folderUnchecked]
+        guard !categories.contains(where: { $0.map(ownSections.contains) ?? false }),
+              hasRescanableFolderErrors else { return nil }
+        return SyncUserError.troubleshootingURL(anchor: "bookmark-access-expired")
     }
 
     /// A folder stuck in a path-related error that the launch-time path
@@ -3818,6 +3871,11 @@ final class SyncthingManager {
 
     func _testSetFolderStatuses(_ newStatuses: [String: FolderStatusInfo]) {
         folderStatuses = newStatuses
+    }
+
+    func _testRaise(error newError: String?, userError newUserError: SyncUserError?) {
+        error = newError
+        userError = newUserError
     }
 
     func _testSetFoldersWithoutTheirStorage(_ folderIDs: Set<String>) {

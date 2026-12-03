@@ -158,13 +158,48 @@ func guiURL(address, tls string) string {
 	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
+// The waits for Syncthing. Variables so that tests need not take minutes.
+var (
+	// syncthingPoll is how often waitForSyncthing asks again.
+	syncthingPoll = 2 * time.Second
+	// syncthingMigrationNote is how often a wait through Syncthing's
+	// database migration says it is still waiting.
+	syncthingMigrationNote = 5 * time.Minute
+	// syncthingMigrationLimit ends a wait through a migration that has not
+	// ended, counted from its first answer: five times the slowest one
+	// measured (a 1.x conversion of 50,204 files in 11 min 51 s on a
+	// fiftieth of a CPU, #363), as the setup link's own wait (decision 090).
+	// Started again by Docker, the service waits once more (decision 100).
+	syncthingMigrationLimit = time.Hour
+)
+
+// errSyncthingMigrating is what a command that asks Syncthing once — status,
+// vault, pair — says while Syncthing migrates its database: at once, instead
+// of a wait that could not end in time.
+var errSyncthingMigrating = errors.New("syncthing is migrating its database after an update and does not answer yet (from 1.x this can take long on a large vault); try again once it answers")
+
 // waitForSyncthing polls until config.xml is readable and the API answers, or
 // the deadline passes. On a fresh Hub the Syncthing container writes its config
 // a few seconds after start; the Hub must ride that out instead of crashing.
-func waitForSyncthing(ctx context.Context, apiURLOverride string, timeout time.Duration, log func(string)) (*SyncthingClient, detectedSyncthing, error) {
+//
+// While Syncthing migrates its database at a start it answers every request
+// with syncthing.ErrDatabaseMigration (decision 100). throughMigration says
+// what a wait does then. Set (serve, init), it waits: the timeout counts only
+// from the last migration answer, it says once that Syncthing migrates, notes
+// the minutes every syncthingMigrationNote and says when Syncthing answers
+// again; syncthingMigrationLimit after the first migration answer it stops,
+// and so does ctx. Unset (status, vault, pair), it returns
+// errSyncthingMigrating at the first migration answer.
+func waitForSyncthing(ctx context.Context, apiURLOverride string, timeout time.Duration, throughMigration bool, log func(string)) (*SyncthingClient, detectedSyncthing, error) {
+	say := func(msg string) {
+		if log != nil {
+			log(msg)
+		}
+	}
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	announced := false
+	var migrating, noted time.Time // zero until a migration answer is seen
 	for {
 		det, err := detectSyncthing(apiURLOverride)
 		if err == nil {
@@ -172,6 +207,9 @@ func waitForSyncthing(ctx context.Context, apiURLOverride string, timeout time.D
 			client, err = newSyncthingClientTLS(det.APIURL, det.APIKey, det.CertPath)
 			if err == nil {
 				if perr := client.Ping(ctx); perr == nil {
+					if !migrating.IsZero() {
+						say("Syncthing answers again: its database migration is done.")
+					}
 					return client, det, nil
 				} else {
 					err = perr
@@ -179,17 +217,35 @@ func waitForSyncthing(ctx context.Context, apiURLOverride string, timeout time.D
 			}
 		}
 		lastErr = err
-		if !announced && log != nil {
-			log("waiting for Syncthing to come up…")
+		migrates := errors.Is(err, syncthing.ErrDatabaseMigration)
+		if migrates && !throughMigration {
+			return nil, detectedSyncthing{}, errSyncthingMigrating
+		}
+		if !announced {
+			say("waiting for Syncthing to come up…")
 			announced = true
 		}
-		if time.Now().After(deadline) {
+		now := time.Now()
+		if migrates {
+			switch {
+			case migrating.IsZero():
+				migrating, noted = now, now
+				say("Syncthing is migrating its database after an update and does not answer yet; from 1.x this can take long on a large vault. The Hub waits and starts once Syncthing answers again.")
+			case now.Sub(migrating) >= syncthingMigrationLimit:
+				return nil, detectedSyncthing{}, fmt.Errorf("syncthing still answered that it migrates its database %s after its first such answer; the Hub stops waiting, and started again it waits once more (Syncthing's own log shows whether the migration goes on)", syncthingMigrationLimit)
+			case now.Sub(noted) >= syncthingMigrationNote:
+				noted = now
+				say(fmt.Sprintf("The Hub has waited %d min for Syncthing to migrate its database.", int(now.Sub(migrating)/time.Minute)))
+			}
+			deadline = now.Add(timeout)
+		}
+		if now.After(deadline) {
 			return nil, detectedSyncthing{}, fmt.Errorf("syncthing not reachable after %s: %w", timeout, lastErr)
 		}
 		select {
 		case <-ctx.Done():
 			return nil, detectedSyncthing{}, ctx.Err()
-		case <-time.After(2 * time.Second):
+		case <-time.After(syncthingPoll):
 		}
 	}
 }

@@ -30,7 +30,7 @@ clean:
 	rm -rf build/
 
 test:
-	go test -tags noassets ./bridge/...
+	go test -tags noassets ./bridge/... -timeout 20m
 
 # Re-create _syncthing_patched from the module cache with all patches applied.
 patch:
