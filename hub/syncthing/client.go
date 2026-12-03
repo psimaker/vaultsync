@@ -314,9 +314,8 @@ func (c *Client) Get(ctx context.Context, path string, out any) error {
 
 // ErrDatabaseMigration is what every request gets while Syncthing 2.x
 // converts a 1.x database at its first start. A temporary server stands on
-// the GUI port until the conversion is done and answers every path and method,
-// with or without the key, with HTTP 200 and migrationAnswer followed by the
-// engine's log so far. It writes nothing and reads nothing: an answer to a
+// the GUI port until the conversion is done and answers every path and method
+// with HTTP 200 and migrationAnswer followed by the engine's log so far. It writes nothing and reads nothing: an answer to a
 // read holds no data, and a write it answers was not made. The log names
 // folders and paths, so it is never carried into an error (decision 100).
 var ErrDatabaseMigration = errors.New("syncthing is converting its database to the 2.x format and answers no request until that is done")

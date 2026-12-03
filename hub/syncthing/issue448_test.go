@@ -11,8 +11,8 @@ import (
 
 // While Syncthing 2.x converts a 1.x database at its first start, a
 // temporary server on its GUI port answers every request — any path, any
-// method, with or without the key — with HTTP 200, text/plain, the line
-// below and the engine's log so far (cmd/syncthing, migratingAPI) (#448).
+// method — with HTTP 200, text/plain, the line below and the engine's log
+// so far (cmd/syncthing, migratingAPI) (#448).
 // The client tells that answer apart from every other one: as
 // ErrDatabaseMigration, never as a decode error, never as a success, and
 // without the log, which names folders and paths.
