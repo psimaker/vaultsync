@@ -1,0 +1,122 @@
+--- a/lib/model/folder.go
++++ b/lib/model/folder.go
+@@ -40,6 +40,34 @@
+ // Arbitrary limit that triggers a warning on kqueue systems
+ const kqueueItemCountThreshold = 10000
+ 
++// VaultSync: this device's changes in a folder are counted under the folder's
++// local index ID, not under the device's short ID (#331, decision 087). A
++// folder that starts a new index — removed and accepted again, a database
++// begun anew — has forgotten every version it wrote. Under the device's name
++// its first scan would come after all of them, and an earlier copy's text
++// would replace a newer one on every device without a conflict copy. Under a
++// name of its own it stands beside them, and the engine combines the folder
++// as it combines one from a device that never had it.
++//
++// The index ID is created in one place, the database's GetIndexID, by
++// whichever asks for it first; this only asks.
++//
++// FolderVersionName is a variable so that a test can write versions under
++// the device's name, as before this change, or make the read fail.
++// readIndexID reads the folder's local index ID from the database.
++var FolderVersionName = func(folder string, readIndexID func() (protocol.IndexID, error)) (protocol.ShortID, error) {
++	id, err := readIndexID()
++	if err != nil {
++		return 0, err
++	}
++	return protocol.ShortID(id), nil
++}
++
++// ErrNoVersionName is the folder's error while its index ID cannot be read:
++// nothing is scanned and nothing is changed, and the device's own name is
++// never used in its place.
++var ErrNoVersionName = errors.New("the folder's index cannot be read, so its changes have no name")
++
+ type folder struct {
+ 	stateTracker
+ 	config.FolderConfiguration
+@@ -90,6 +118,12 @@
+ 	versioner versioner.Versioner
+ 
+ 	warnedKqueue bool
++
++	// VaultSync: a failure to read the folder's index ID is logged once,
++	// not at every health check (decision 087). Read and written only by
++	// ensureVersionName, in the folder's own goroutine (Serve and the
++	// health checks, scans, pulls and requests it runs), as shortID is.
++	warnedVersionName bool
+ }
+ 
+ type syncRequest struct {
+@@ -108,8 +142,9 @@
+ 		FolderStatisticsReference: stats.NewFolderStatisticsReference(db.NewTyped(model.sdb, "folderstats/"+cfg.ID)),
+ 		ioLimiter:                 ioLimiter,
+ 
+-		model:         model,
+-		shortID:       model.shortID,
++		model: model,
++		// VaultSync: named by ensureVersionName before the folder's first
++		// scan or change (decision 087).
+ 		db:            model.sdb,
+ 		ignores:       ignores,
+ 		mtimefs:       cfg.Filesystem(fs.NewMtimeOption(model.sdb, cfg.ID)),
+@@ -223,7 +258,10 @@
+ 
+ 		case req := <-f.doInSyncChan:
+ 			f.sl.DebugContext(ctx, "Running something due to request")
+-			err = req.fn(ctx)
++			// VaultSync: a revert or an override writes versions too.
++			if err = f.ensureVersionName(); err == nil {
++				err = req.fn(ctx)
++			}
+ 			req.err <- err
+ 
+ 		case next := <-f.scanDelay:
+@@ -348,6 +386,10 @@
+ 	// Check for folder errors, with the most serious and specific first and
+ 	// generic ones like out of space on the home disk later.
+ 
++	if err := f.ensureVersionName(); err != nil {
++		return err
++	}
++
+ 	if err := f.CheckPath(); err != nil {
+ 		return err
+ 	}
+@@ -364,6 +406,36 @@
+ 	return nil
+ }
+ 
++// ensureVersionName names the folder's changes after its local index ID
++// (decision 087). It runs in the folder's own goroutine — before every scan
++// and pull through the health check, and before every request run there —
++// which is where every use of f.shortID runs too. A name once read stays for
++// the life of this folder runner: the engine changes a folder's local index
++// ID only by dropping its index, before the folder starts.
++func (f *folder) ensureVersionName() error {
++	if f.shortID != 0 {
++		return nil
++	}
++	name, err := FolderVersionName(f.folderID, func() (protocol.IndexID, error) {
++		return f.db.GetIndexID(f.folderID, protocol.LocalDeviceID)
++	})
++	if err != nil || name == 0 {
++		// Once, not at every health check, scan or request that asks again:
++		// the folder's error says it for as long as it lasts, and a name
++		// once read is kept, so the failure does not come back.
++		if !f.warnedVersionName {
++			if err == nil {
++				err = errors.New("the index ID is zero")
++			}
++			f.sl.Warn("Failed to read the folder's index ID", slogutil.Error(err))
++			f.warnedVersionName = true
++		}
++		return ErrNoVersionName
++	}
++	f.shortID = name
++	return nil
++}
++
+ func (f *folder) pull(ctx context.Context) (success bool, err error) {
+ 	f.pullFailTimer.Stop()
+ 	select {

@@ -37,8 +37,8 @@ An honest picture of what you can build where:
 # VaultSync for Mac and Linux (the desktop agent and its menu-bar app)
 (cd desktop && go test ./... -race && go vet ./...)
 
-# Sync bridge (applies the Syncthing patches first; about 3 min with a warm build cache, longer on a first run; starts real Syncthing instances)
-(cd go && make patch && go test -tags noassets ./bridge)
+# Sync bridge (applies the Syncthing patches first; about 7 min with a warm build cache, longer on a first run; starts real Syncthing instances, so it needs more than go test's default ten-minute timeout)
+(cd go && make patch && go test -tags noassets ./bridge -timeout 20m)
 ```
 
 `gofmt` is enforced by CI for `go/bridge`, `notify`, `hub` and `desktop`: `gofmt -l go/bridge notify hub desktop` should print nothing. The end-to-end runs with real Syncthing binaries, and the checks for `setup.sh`, are in [`hub/README.md`](hub/README.md#run-the-tests) and [`desktop/README.md`](desktop/README.md#run-the-tests).
