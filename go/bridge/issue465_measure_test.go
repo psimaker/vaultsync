@@ -68,17 +68,22 @@ func TestIssue465_MeasureSave(t *testing.T) {
 			}
 			d = append(d, time.Since(start))
 		}
-		info, _ := os.Stat(filepath.Join(configDir, "config.xml"))
+		info, err := os.Stat(filepath.Join(configDir, "config.xml"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		t.Logf("Save, %2d folders, config.xml %d bytes: %s", n, info.Size(), issue465Stats(d))
 		StopSyncthing()
 	}
 }
 
-// Who finishes first when the bridge writes right after the engine has taken
-// a removal, as commitConfigLocked does: the write, or the model's removal
-// (stop the folder, take its marker away, drop its database)? For a folder
-// with 1 note and with 1000 notes. "Services done" is when the wait for the
-// services ends, just after the model's last step.
+// When the bridge writes right after the engine has taken a removal, as
+// commitConfigLocked does: does Save return before the wait for the services
+// (the model stops the folder, takes its marker away, drops its database)
+// ends? For a folder with 1 note and with 1000 notes. These are two points
+// near the window, not its ends: Save returns after its rename and the
+// directory's sync, and the wait ends after the model's last step and what
+// follows it. So the count is no bound on the rounds a kill would lose.
 func TestIssue465_MeasureTheWriteAgainstTheModelsRemoval(t *testing.T) {
 	issue465MeasureOn(t)
 	for _, notes := range []int{1, 1000} {

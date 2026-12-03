@@ -286,7 +286,7 @@ func (w *configWrites) write() error {
 	err := w.cfg.Save()
 	w.failed.Store(err != nil)
 	if err != nil {
-		configWriteLog.Printf("config.xml was not written (%s); the next change, the engine's save timer or a stop writes it again", configWriteErrorKind(err))
+		configWriteLog.Printf("config.xml was not written (%s); the bridge's next change, or a stop, writes it again", configWriteErrorKind(err))
 	}
 	return err
 }

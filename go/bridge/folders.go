@@ -156,7 +156,10 @@ func RemoveFolder(id string) string {
 	// When that outlasts the wait, the folder is already gone from the
 	// configuration, and the removal the user asked for has happened. It can
 	// also have landed after the wait ended, and then nothing has written it
-	// yet: write it before answering that it is done (#465).
+	// yet: write it before answering that it is done (#465). When the change
+	// was taken within the wait and only the services outlasted it, this
+	// writes a file that already holds the removal: one more save under the
+	// lock, after a wait of 30 seconds, and nothing else.
 	if _, still := stCfg.Folder(id); !still {
 		_ = stConfigWrites.write()
 		return ""

@@ -39,6 +39,7 @@ A pause the launch shield makes (#45, decision 001) was lost the same way, and t
    - **The bridge logs one line** with the error's kind and no path or name. It goes to the process's standard error: the bridge has no log the app keeps, and the engine's own log output stays discarded.
    - **`FlushConfiguration` writes now and answers whether the file holds the configuration**: `""`, or `config.xml was not written: <kind>`. It is for a caller that must know a change is on disk before it records that the change was made, such as the launch shield's one-time pause. Its answer is how the app's log can keep a failed write. Nothing in the app calls it yet.
    - The app shows nothing new.
+   - **What it means for a removal.** A removal whose write failed is answered done. If VaultSync ends before a later write succeeds, the next start loads a file that still names the vault. With its database dropped and its marker taken away, the engine makes the marker again and syncs the directory as a new folder. That is the harm this decision fixes, left open for a disk that cannot be written. Neither the app's removal record, which only filters the automatic accept, nor the record of the folder's directory (#329, decision 084), which no longer matches the index ID the engine makes anew, holds it back. The app can learn it by asking `FlushConfiguration` after a removal; that and the other records the app keeps after a write that failed are #537.
 5. **Beyond the 30-second wait.**
    - A change the engine took within the wait was written then; a service that outlasts the wait changes nothing on disk.
    - **A change still queued when the wait ends** (#343's "not confirmed") is written when the engine takes it, by the engine's writer (`configWrites`).
@@ -50,7 +51,8 @@ A pause the launch shield makes (#45, decision 001) was lost the same way, and t
 6. **Concurrent writes.** `Save` writes the wrapper's configuration, read under the wrapper's lock, to a temporary file in the same directory. It syncs the file, renames it over `config.xml` and syncs the directory (`lib/osutil/atomic.go:36-128`).
    - A process ended during a write leaves the previous file whole.
    - Two writes of one wrapper are serialized by that lock, and the configuration only moves forward: the wrapper takes changes one at a time from its queue. So the later write holds the newer configuration, whether it is the timer's, the stop's or the bridge's.
-   - An earlier engine's wrapper is never written once a later one runs: its writer has ended (5), and a start is refused until an earlier stop has made its last write (038, 075).
+   - An earlier engine's wrapper is not written once a later one runs: its writer has ended (5), and a start is refused until an earlier stop has made its last write (038, 075).
+   - Two paths are outside that, within 075's own limits. A start that fails cancels its early services without waiting (075, "Not covered"), so its writer and its wrapper's last save can still run after a next start has begun. A stop whose last save outlasts suture's 10 seconds returns without it (075, "Why"). On the first path the write takes milliseconds, and a next start takes far longer before it writes a change of its own; the second needs a single save that outlasts 10 seconds.
 7. **Left on the timer on purpose.**
    - The address cache's change (`go/bridge/addresscache.go`, outside `commitConfigLocked`): a cached address that is lost costs one discovery round trip.
    - The engine's own changes.
@@ -66,9 +68,10 @@ A pause the launch shield makes (#45, decision 001) was lost the same way, and t
 - *Pausing a folder before removing it,* so that a lost race leaves it paused. A later resume would then merge its directory without the question, and every removal would take two changes.
 
 **Not covered.** The model's removal runs in parallel with the bridge's write from the moment the engine takes the change. If the model drops the database before the write's rename, a kill in between still brings the vault back.
-- Measured: the write finished first in 40 of 40 rounds on Linux, and in 31 of 40 on a Mac (APFS), with folders of 1 and 1000 notes.
+- Measured: `Save` returned before the wait for the services ended in 40 of 40 rounds on Linux, and in 31 of 40 on a Mac (APFS), with folders of 1 and 1000 notes.
+- Those are two points near the window, not its ends: `Save` returns after its rename and the directory's sync, and the wait ends after the model's removal and the steps that follow it. The counts show which of the two came first, not how many kills would bring a vault back.
 - The measurement can be repeated: `TestIssue465_MeasureTheWriteAgainstTheModelsRemoval` and `TestIssue465_MeasureSave` in `go/bridge/issue465_measure_test.go`. They run only with `VAULTSYNC_BRIDGE_ISSUE465_MEASURE=1`.
-- A lost round leaves milliseconds, sometimes tens of them. The kill has to fall inside a call that has not answered yet, before the screen shows the removal.
+- In the rounds where the wait ended first, `Save` returned milliseconds after it, sometimes tens of them. The kill has to fall inside a call that has not answered yet, before the screen shows the removal.
 - What it costs when it happens: the vault comes back, as all of them did before this decision.
 - The step to take if a report ever shows it: a patch to the engine's wrapper that writes the file after the verifiers and before it tells its services (`wrapper.go:323-325`), without the save event under its lock (075's hazard). The file could then never lag, for every change by anyone.
 
