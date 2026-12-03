@@ -1215,25 +1215,21 @@ func TestIssue419_PairAsksOnlyThePortRecordedAsItAsks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var running atomic.Bool
+	// pair reads the port before it asks the agent: the run moves the port
+	// under state.lock, as it does, at the agent's first answer — after
+	// pair read it — and its agent says its engine runs.
+	var once sync.Once
 	agentSaying(t, a, func() controlStatus {
-		if running.Load() {
-			return controlStatus{Engine: "running"}
-		}
-		return controlStatus{Engine: "starting"}
+		once.Do(func() {
+			unlock, err := lockFileWait(stateLockOf(a.lay.State))
+			if err != nil {
+				return
+			}
+			_ = updateStateHeld(a.lay.State, func(s *agentState) { s.GUIPort = moved })
+			unlock()
+		})
+		return controlStatus{Engine: "running"}
 	})
-	// The run moves the port under state.lock, as it does, after pair has
-	// read it, and then its agent says its engine runs.
-	timer := time.AfterFunc(600*time.Millisecond, func() {
-		unlock, err := lockFileWait(stateLockOf(a.lay.State))
-		if err != nil {
-			return
-		}
-		_ = updateStateHeld(a.lay.State, func(s *agentState) { s.GUIPort = moved })
-		unlock()
-		running.Store(true)
-	})
-	t.Cleanup(func() { timer.Stop() })
 	said := withCopy(a, func(b *app) error {
 		return b.pair(context.Background(), []string{"--code", "TULIP-ANCHOR-42", "--hub", "127.0.0.1:1"})
 	})
@@ -1355,5 +1351,26 @@ func TestIssue419_TheGateAsksNothingOnARecordItCannotRead(t *testing.T) {
 	}
 	if err := a.pairEngineGate(st.GUIPort)(context.Background()); !errors.Is(err, errEngineNotStarted) {
 		t.Fatalf("pair's gate on a record it cannot read: %v", err)
+	}
+}
+
+// setup --no-service asks its own engine only at the port agent.json
+// records as it asks: an engine that moved off the port setup chose ends
+// setup's wait with a line that says so, and the port setup chose is not
+// asked (#419).
+func TestIssue419_SetupWithoutTheServiceAsksOnlyThePortRecordedAsItAsks(t *testing.T) {
+	a, _ := runFixture(t)
+	st, err := loadState(a.lay.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its engine moves off the port setup chose as it starts (decision 079,
+	// point 3).
+	reached, _ := answeringAtTheRecordedPort(t, st.GUIPort)
+	sup := superviseInBackground(context.Background(), a.engine(), st)
+	t.Cleanup(func() { sup.stop(30 * time.Second) })
+	err = waitEngine(context.Background(), syncthingClientAt(st.GUIPort), 10*time.Second, sup, a.ownEngineGate(sup, st.GUIPort))
+	if n := reached.Load(); n > 0 || !errors.Is(err, errEnginePortMoved) {
+		t.Fatalf("setup asked the port it chose %d times after its engine moved off it: %v", n, err)
 	}
 }
