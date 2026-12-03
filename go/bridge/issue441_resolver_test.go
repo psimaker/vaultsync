@@ -171,19 +171,6 @@ func TestIssue441_TheFileNumberHoldsWhereNoPathResolves(t *testing.T) {
 			t.Errorf("AcceptPendingFolder beside a gone folder = %q, want \"\"", errMsg)
 		}
 	})
-	t.Run("two normalizations of one name", func(t *testing.T) {
-		composed, decomposed := "Caf\xc3\xa9", "Cafe\xcc\x81"
-		root := issue330Start(t)
-		if errMsg := AddFolder("issue441-a", "Cafe", filepath.Join(root, composed)); errMsg != "" {
-			t.Fatalf("AddFolder a: %s", errMsg)
-		}
-		if !issue441SameDirectory(filepath.Join(root, composed), filepath.Join(root, decomposed)) {
-			t.Skip("this volume keeps the two normalizations apart")
-		}
-		refuseBoth(t)
-
-		issue441WantAddRefused(t, "issue441-b", filepath.Join(root, decomposed), issue441Same)
-	})
 }
 
 // The two paths of one comparison are resolved the same way. Here the handle

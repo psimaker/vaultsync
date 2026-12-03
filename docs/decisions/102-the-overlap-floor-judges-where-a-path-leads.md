@@ -31,7 +31,7 @@ The text has a strength of its own. `canonical` returns a path that does not exi
 **Why.** The floor holds whatever the layers above compute (001). A spelling that the system resolves is the same directory to the engine, so it must be the same directory to the floor. Each verdict covers what another cannot:
 - the text judges paths whose directories are gone, and holds the `/private` case above;
 - the resolved text judges a link anywhere in either path, and a folder whose directory is gone but is configured through a link that is still there;
-- the file number judges the names a volume folds, and holds where resolution is refused.
+- the file number holds where resolution is refused, and judges the names a volume folds beyond lower case and NFC.
 
 Keeping the text is what makes the change refuse more and never less.
 
