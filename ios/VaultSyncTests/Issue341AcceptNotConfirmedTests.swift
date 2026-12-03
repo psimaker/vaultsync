@@ -213,7 +213,8 @@ struct Issue341AcceptNotConfirmedTests {
         awaiting: @escaping @MainActor (String) -> Bool,
         recorder: Recorder,
         outcome: PendingShareAcceptOutcome,
-        intoTarget: @escaping @MainActor () -> String? = { nil }
+        intoTarget: @escaping @MainActor () -> String? = { nil },
+        offersUnreadable: @escaping @MainActor () -> Bool = { false }
     ) -> ShareAcceptCoordinator {
         var environment = ShareAcceptCoordinator.Environment(
             settled: { true },
@@ -229,6 +230,7 @@ struct Issue341AcceptNotConfirmedTests {
             ignorePendingFolder: { _ in }
         )
         environment.acceptAwaitingConfirmation = awaiting
+        environment.offersUnreadable = offersUnreadable
         return ShareAcceptCoordinator(environment: environment)
     }
 
@@ -288,6 +290,40 @@ struct Issue341AcceptNotConfirmedTests {
             obsidianConnected: true
         )
         #expect(status == .accepting)
+    }
+
+    @Test("While the offers cannot be read, a tap on a share whose accept is queued sends nothing and gets the note every tap gets then (#464)")
+    func tapWhileTheOffersCannotBeRead() {
+        let recorder = Recorder()
+        let share = SyncthingManager.PendingFolderInfo(id: "issue341-unreadable-tap", label: "Vault", offeredBy: [])
+        let c = Self.coordinator(pending: [share], awaiting: { _ in true }, recorder: recorder, outcome: .accepted,
+                                 offersUnreadable: { true })
+        c.accept(share, source: .manual)
+        #expect(recorder.accepts.isEmpty, "no second accept of a share whose accept is queued")
+        #expect(c.alertMessage == SyncthingManager.pendingFoldersUnreadableTapNote)
+        #expect(c.noteAlert == nil)
+        #expect(c.pendingShareFailures[share.id] == nil)
+        #expect(c.acceptManually(folder: share, intoTargetNamed: "Chosen") == SyncthingManager.pendingFoldersUnreadableTapNote)
+        #expect(recorder.accepts.isEmpty)
+    }
+
+    @Test("While the offers cannot be read, the Hub's hand-off says so rather than that a queued accept is being added; a landed one syncs (#464)")
+    func hubHandoffWhileTheOffersCannotBeRead() {
+        func status(configured: Set<String> = [], unreadable: Bool) -> HubShareHandoff {
+            HubShareHandoff.status(
+                folderID: "vs-a",
+                configuredFolderIDs: configured,
+                pendingFolderIDs: ["vs-a"],
+                autoAcceptEligibleIDs: [],
+                recordedFailureIDs: [],
+                awaitingConfirmationIDs: ["vs-a"],
+                obsidianConnected: true,
+                offersUnreadable: unreadable
+            )
+        }
+        #expect(status(unreadable: true) == .offersUnreadable)
+        #expect(status(unreadable: false) == .accepting)
+        #expect(status(configured: ["vs-a"], unreadable: true) == .syncing)
     }
 
     @Test("A row whose accept is queued offers neither Ignore nor another folder")

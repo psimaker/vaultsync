@@ -183,6 +183,19 @@ var issue329WaysBack = []issue329ConfiguredAgain{
 			t.Fatalf("AddFolder() = %q", got)
 		}
 	}},
+	{"an accept that lands after the bridge's wait", func(t *testing.T, e *issue315Engine, folderID, dir, root string) {
+		t.Helper()
+		// The change ahead of the accept is held in the engine's queue
+		// past the bridge's wait, so the accept lands afterwards (#341).
+		held := holdTheQueueWithARemoval(t, e.base)
+		defer overrideLifecycleTimeouts(t)()
+		lifecycleTimeouts.configCommit = 300 * time.Millisecond
+		if got := AcceptPendingFolder(folderID, "Vault", dir, root, true); got != FolderAcceptNotConfirmedError() {
+			t.Fatalf("AcceptPendingFolder() behind a held change = %q, want %q", got, FolderAcceptNotConfirmedError())
+		}
+		held.let()
+		drainTheQueue(t)
+	}},
 }
 
 func TestIssue329_AVaultAcceptedAgainIsNotHeldToItsRecordFromBeforeTheRemoval(t *testing.T) {

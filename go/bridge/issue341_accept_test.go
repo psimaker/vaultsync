@@ -279,7 +279,7 @@ func TestIssue341_ADuplicateTheEngineRefusedIsNotTakenForTheAccept(t *testing.T)
 // wait ended is accepted, whatever the services still do.
 func TestIssue341_AnAcceptAppliedBeforeTheWaitEndsIsAccepted(t *testing.T) {
 	const id = "issue341-applied-accept"
-	_, root := startEngineForAccepts(t)
+	configDir, root := startEngineForAccepts(t)
 	held := newHeldCommitter(addsFolder(id))
 	subscribeHeld(t, held)
 	defer overrideLifecycleTimeouts(t)()
@@ -295,6 +295,9 @@ func TestIssue341_AnAcceptAppliedBeforeTheWaitEndsIsAccepted(t *testing.T) {
 	if answer != "" {
 		t.Fatalf("AcceptPendingFolder() = %q for an accept already in the configuration, want success", answer)
 	}
+	if !issue302Persisted(configDir, id) {
+		t.Error("AcceptPendingFolder() answered the accept done while config.xml did not name it (#465)")
+	}
 	if got, ok := configuredPath(t, id); !ok || got != path {
 		t.Fatalf("configured at %q (%v), want %q", got, ok, path)
 	}
@@ -302,6 +305,55 @@ func TestIssue341_AnAcceptAppliedBeforeTheWaitEndsIsAccepted(t *testing.T) {
 		t.Fatal("an accept already in the configuration still counts as in flight")
 	}
 	held.let()
+}
+
+// An accept the engine takes in the instant the bridge's wait ended is
+// answered as accepted, and it is on disk when that answer comes (#465,
+// decision 096). The engine's writer for late changes is held here, so only
+// the accept's own write can have written it.
+func TestIssue341_AnAcceptTakenAsTheWaitEndsIsOnDiskWhenAnswered(t *testing.T) {
+	const id = "issue341-taken-as-the-wait-ends"
+	configDir, root := startEngineForAccepts(t)
+	held := issue465HoldTheConfigurationLoop(t)
+
+	mu.Lock()
+	cfg, writes := stCfg, stConfigWrites
+	mu.Unlock()
+	writes.mu.Lock()
+	writerHeld := true
+	letWriter := func() {
+		if writerHeld {
+			writerHeld = false
+			writes.mu.Unlock()
+		}
+	}
+	defer letWriter()
+
+	saved := commitDeadlinePassed
+	t.Cleanup(func() { commitDeadlinePassed = saved })
+	commitDeadlinePassed = func() {
+		held.let()
+		issue465Poll(t, "the accept to land as the wait ends", 10*time.Second, func() bool {
+			_, landed := cfg.Folder(id)
+			return landed
+		})
+	}
+
+	defer overrideLifecycleTimeouts(t)()
+	lifecycleTimeouts.configCommit = 300 * time.Millisecond
+	path := filepath.Join(root, "Vault")
+	answer := AcceptPendingFolder(id, "Vault", path, root, false)
+	onDisk := issue302Persisted(configDir, id)
+	letWriter()
+	if answer != "" {
+		t.Fatalf("AcceptPendingFolder() = %q for an accept taken as the wait ended, want success", answer)
+	}
+	if !onDisk {
+		t.Fatal("AcceptPendingFolder() answered the accept done while config.xml did not name it")
+	}
+	if AcceptInFlight(id) {
+		t.Fatal("an accept the engine took still counts as in flight")
+	}
 }
 
 // The engine works through its queue while it stops and saves what it
