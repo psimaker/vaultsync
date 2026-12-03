@@ -20,6 +20,9 @@ enum UIAuditFixture {
     /// Representative fictional state for redesign screenshots (#187) —
     /// see `DesignPreviewFixture`.
     static let designPreview = "design-preview"
+    /// Writes a widget snapshot named by its own arguments, for the widget's
+    /// pictures on a simulator (#510) — see `WidgetPreviewFixture`.
+    static let widgetPreview = "widget-preview"
 
     /// The fixture named by `-uiaudit-fixture <name>`, read via the argument
     /// domain UserDefaults overlay; nil in any normal run.

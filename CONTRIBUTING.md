@@ -56,6 +56,8 @@ The full build, signing, and test guide is [`docs/setup.md`](docs/setup.md). If 
 
 A log line in the app marks every value it shows `privacy: .private`, unless the value is a count or a nil check, or a boolean or fixed kind that the list in `ios/scripts/sync-proof-privacy-lint.sh` names. CI runs that script as **Privacy Lint**; it needs only bash, grep and perl, so it runs on Linux too: `ios/scripts/sync-proof-privacy-lint.sh`.
 
+A change to the Home Screen widget can show it in every state. `ios/scripts/widget-shots/widget-shots.sh <folder>` builds the app for a simulator and puts the small and the medium widget on that simulator's Home Screen. It then saves one picture of each widget per state, language and text size. It runs on macOS only; the script's header lists its options and what it cannot show.
+
 ## Pull request conventions
 
 - **PR titles must be Conventional Commits** — CI enforces this, and since PRs are squash-merged, your title becomes the commit subject on `main`. Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `perf`, `build`, `style`, `revert`. Example: `fix(notify): handle missing config path`.
