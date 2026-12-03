@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/psimaker/vaultsync/hub/syncthing"
 )
 
 // `vaultsync-hub device remove` takes a device the Hub no longer needs off
@@ -67,7 +69,12 @@ func cmdDevice(ctx context.Context, cfg config, args []string) error {
 	if _, _, err := parseDeviceArg(id); err != nil {
 		return err
 	}
-	client, err := connect(ctx, cfg, 10*time.Second)
+	// Like status and vault, it asks once and does not wait through a
+	// database migration (decision 100).
+	client, err := connect(ctx, cfg, 10*time.Second, false)
+	if errors.Is(err, errSyncthingMigrating) {
+		return fmt.Errorf("%w. Nothing was removed", err)
+	}
 	if err != nil {
 		return fmt.Errorf("the Hub's Syncthing did not answer (%v). Nothing was removed", err)
 	}
@@ -216,10 +223,16 @@ func removeDevice(ctx context.Context, client *SyncthingClient, arg string, o re
 		}
 		var apiErr *apiError
 		switch {
+		case errors.Is(err, syncthing.ErrDatabaseMigration):
+			// The temporary server of a database migration answered; the
+			// engine's configuration never saw the request (decision 100).
+			return fmt.Errorf("the Hub's Syncthing answered the removal of %s from its database migration, which takes no change, so nothing was removed. Its record in the Hub's state file is kept. Run this command again once Syncthing answers", deviceLabel(d))
 		case errors.As(err, &apiErr):
 			return fmt.Errorf("the Hub's Syncthing answered the removal of %s with an error (%v), so it is not removed for good: %s", deviceLabel(d), err, restart("Once the cause is fixed, restart"))
 		case ctx.Err() != nil:
 			return fmt.Errorf("the command was interrupted while the Hub's Syncthing removed %s, so whether it is removed is not known: %s", deviceLabel(d), restart("Restart"))
+		case errors.Is(err, syncthing.ErrNotAWriteAnswer):
+			return fmt.Errorf("the Hub's Syncthing answered the removal of %s with something other than the answer of a change (%v), so whether it is removed is not known: %s", deviceLabel(d), err, restart("Restart"))
 		default:
 			return fmt.Errorf("the Hub's Syncthing did not answer the removal of %s (%v), so whether it is removed is not known: %s", deviceLabel(d), err, restart("Restart"))
 		}
@@ -422,8 +435,8 @@ func confirmRemoval(ctx context.Context, d deviceConfig, o removeOptions) error 
 // removal without an error: the device is gone, and no vault is shared with
 // it. Every failure keeps the record and says how a second run finishes the
 // removal (decision 094 (2)): an answer without an error is not yet a
-// removal — a Syncthing that has begun a database migration answers every
-// request so.
+// removal. The client refuses what a database migration answers (decision
+// 100); the read-back is for what no rule of the client catches.
 func checkRemoved(ctx context.Context, client *SyncthingClient, myID string, d deviceConfig) error {
 	answered := fmt.Sprintf("the Hub's Syncthing answered the removal of %s without an error", deviceLabel(d))
 	again := fmt.Sprintf("Its record in the Hub's state file is kept. Run this command again with its full ID, %s, to finish: it removes the device if the Hub's Syncthing still lists it, and drops the record if not", d.DeviceID)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,7 +48,9 @@ type fakeSyncthing struct {
 	folderWrites   int                  // POST, PUT and PATCH of folders
 	// What a DELETE of a device can meet besides a plain removal:
 	delUnsaved     bool            // the change is applied, then the save fails and the answer is 500, as Syncthing does
-	delIgnored     bool            // the answer is 200 and nothing changes, as from a Syncthing that has begun a migration
+	delIgnored     bool            // the answer is 200 with an empty body and nothing changes (no real engine does)
+	delMigrating   bool            // a database migration's temporary server answers the removal: 200, text, nothing changes
+	delTextAnswer  bool            // the answer is 200 with a line of text and nothing changes
 	delKeepsShares bool            // the device leaves the list but stays on its folders (no real engine does)
 	readBackFails  map[string]bool // once a device was deleted, a GET of this path answers 500
 	emptyAnswer    map[string]bool // a GET of this path answers 200 without a body (no real engine does)
@@ -192,6 +195,15 @@ func (f *fakeSyncthing) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if f.delIgnored {
+			return
+		}
+		if f.delMigrating || f.delTextAnswer {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			if f.delMigrating {
+				_, _ = io.WriteString(w, "*** Database migration in progress ***\n[ABCDE] INFO: Migrating folder /srv/vaults/notes\n")
+			} else {
+				_, _ = io.WriteString(w, "OK\n")
+			}
 			return
 		}
 		// Like Syncthing: an unknown ID changes nothing and answers 200, the

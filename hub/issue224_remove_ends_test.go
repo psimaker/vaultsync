@@ -281,6 +281,82 @@ func TestIssue224_ARemovalWithoutAnAnswerAsksForARestartFirst(t *testing.T) {
 	}
 }
 
+// A database migration's temporary server answers every request with 200 and
+// a line of text (decision 100). `device remove` asks once, as status does,
+// and says so; a migration that begins between its reads and the removal
+// answers the removal itself, which then changed nothing: the record stays,
+// no restart is asked for, and no line of the migration's log is shown.
+func TestIssue224_ADatabaseMigrationRemovesNothingAndSaysSo(t *testing.T) {
+	t.Run("at the first look", func(t *testing.T) {
+		issue448Fast(t, time.Hour, time.Hour)
+		url := issue448Syncthing(t, issue448Phase{"converting", 0})
+		start := time.Now()
+		err := cmdDevice(issue448Ctx(t), config{apiURL: url}, []string{"remove", "BBBBBBB", "--confirm", idOldHermes})
+		if !errors.Is(err, errSyncthingMigrating) || !strings.HasPrefix(err.Error(), "syncthing is migrating its database after an update and does not answer yet") || !strings.HasSuffix(err.Error(), "try again once it answers. Nothing was removed") {
+			t.Fatalf("device remove during a migration: %v", err)
+		}
+		if took := time.Since(start); took > 3*time.Second {
+			t.Fatalf("device remove waited %v through the migration", took)
+		}
+	})
+	t.Run("at the removal", func(t *testing.T) {
+		fx := newRemoveFixture(t)
+		fx.fake.mu.Lock()
+		fx.fake.delMigrating = true
+		fx.fake.mu.Unlock()
+		err := removeDevice(context.Background(), fx.client, "BBBBBBB", fx.options(idOldHermes, nil))
+		want := "the Hub's Syncthing answered the removal of BBBBBBB (hermes) from its database migration, which takes no change, so nothing was removed. Its record in the Hub's state file is kept. Run this command again once Syncthing answers"
+		if err == nil || err.Error() != want {
+			t.Fatalf("got  %v\nwant %s", err, want)
+		}
+		if strings.Contains(fx.out.String(), "✓") || strings.Contains(fx.out.String()+err.Error(), "/srv/") {
+			t.Fatalf("a migration's answer was called done, or its log shown:\n%s", fx.out)
+		}
+		if got := fx.recordIDs(t); !reflect.DeepEqual(got, sortedIDs(idOldHermes, idNewHermes, idLaptop)) {
+			t.Fatalf("records after a migration's answer: %v", got)
+		}
+		fx.fake.mu.Lock()
+		fx.fake.delMigrating = false
+		fx.fake.mu.Unlock()
+		fx.out.Reset()
+		if err := removeDevice(context.Background(), fx.client, "BBBBBBB", fx.options(idOldHermes, nil)); err != nil {
+			t.Fatalf("the run once Syncthing answers: %v\n%s", err, fx.out)
+		}
+		if got := fx.recordIDs(t); !reflect.DeepEqual(got, sortedIDs(idNewHermes, idLaptop)) {
+			t.Fatalf("records after the run once Syncthing answers: %v", got)
+		}
+	})
+}
+
+// A removal answered with a line of text, not with what a change Syncthing
+// made answers, is not known to be done (decision 100): the record stays and
+// the restart comes first.
+func TestIssue224_ARemovalAnsweredWithTextIsNotKnownToBeDone(t *testing.T) {
+	fx := newRemoveFixture(t)
+	fx.fake.mu.Lock()
+	fx.fake.delTextAnswer = true
+	fx.fake.mu.Unlock()
+	err := removeDevice(context.Background(), fx.client, "BBBBBBB", fx.options(idOldHermes, nil))
+	if err == nil {
+		t.Fatalf("a removal answered with text passed:\n%s", fx.out)
+	}
+	for _, want := range []string{
+		"the Hub's Syncthing answered the removal of BBBBBBB (hermes) with something other than the answer of a change (",
+		"so whether it is removed is not known",
+		"Restart the Hub's Syncthing (with the compose setup, `docker compose restart syncthing`), then run this command again with its full ID, " + idOldHermes,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the text lacks %q:\n%v", want, err)
+		}
+	}
+	if strings.Contains(fx.out.String(), "✓") {
+		t.Fatalf("a removal answered with text was called done:\n%s", fx.out)
+	}
+	if got := fx.recordIDs(t); !reflect.DeepEqual(got, sortedIDs(idOldHermes, idNewHermes, idLaptop)) {
+		t.Fatalf("records after a removal answered with text: %v", got)
+	}
+}
+
 // On Windows the question is asked on standard input, which a script can
 // fill. Only a console counts as the terminal there: piped input or a file
 // never stands in for --confirm with the full ID (decision 094 (5)).
@@ -448,6 +524,16 @@ func TestIssue224_ADevicesNameIsCleanedInEveryLineDeviceRemovePrints(t *testing.
 	fx.fake.delInterrupt = cancel
 	fx.fake.mu.Unlock()
 	runCtx(ctx, "an interrupt during the removal", fx, "BBBBBBB", fx.options(idOldHermes, nil), "interrupted while the Hub's Syncthing removed "+label(idOldHermes))
+	fx = dirtyFixture(t)
+	fx.fake.mu.Lock()
+	fx.fake.delMigrating = true
+	fx.fake.mu.Unlock()
+	run("a migration's answer to the removal", fx, "BBBBBBB", fx.options(idOldHermes, nil), "the removal of "+label(idOldHermes)+" from its database migration")
+	fx = dirtyFixture(t)
+	fx.fake.mu.Lock()
+	fx.fake.delTextAnswer = true
+	fx.fake.mu.Unlock()
+	run("a removal answered with text", fx, "BBBBBBB", fx.options(idOldHermes, nil), "the removal of "+label(idOldHermes)+" with something other than")
 	fx = dirtyFixture(t)
 	fx.fake.mu.Lock()
 	fx.fake.connFail = true
