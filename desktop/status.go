@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -206,7 +207,7 @@ func (a *app) status(ctx context.Context) error {
 		// decision 086): said as the agent knows it, with nothing asked of
 		// that engine and no report on the vaults.
 		fmt.Fprintln(w, earlierEngineLine)
-		fmt.Fprintf(w, earlierEngineRemedy+"\n", tildePath(a.home, a.lay.Home))
+		fmt.Fprintf(w, earlierEngineRemedy+"\n", engineHomeArg(a.lay))
 		return nil
 	case aerr == nil && cs.Engine != "running":
 		fmt.Fprintln(w, startingLine)
@@ -429,8 +430,18 @@ const earlierEngineLine = "Sync engine: starting — an engine an earlier vaults
 
 // earlierEngineRemedy is what a person can do about that wait: that engine
 // may run on for long, and ends at a quit like any Syncthing; the run looks
-// again every second. %s is the engine's folder.
-const earlierEngineRemedy = "  To end the wait now, quit that engine: the syncthing process that runs with --home=%s. VaultSync starts its own a moment later."
+// again every second. %s is engineHomeArg, for the person's own terminal
+// only, never a log.
+const earlierEngineRemedy = "  To end the wait now, quit that engine: the syncthing process that runs with %s. VaultSync starts its own a moment later."
+
+// engineHomeArg is the --home argument an engine of VaultSync's runs with
+// (runOnce), quoted: the folder absolute, as the process has it, and on a
+// Mac with a space in it, so that the text between the quotes is what a
+// search of the running processes finds (for a folder with no quote or
+// backslash in its name, which the quoting escapes).
+func engineHomeArg(lay layout) string {
+	return strconv.Quote("--home=" + lay.Home)
+}
 
 // startingLine is what status says while the run has not started its
 // engine yet: its agent says so, or no agent answers yet while a run holds

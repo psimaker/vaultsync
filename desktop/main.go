@@ -979,11 +979,13 @@ func (a *app) runEngineGate(port int) func(context.Context) error {
 
 // pairEngineGate is vaultsync pair's gate for the engine at port: as the
 // service's, and a run that waits for an engine an earlier run left behind
-// ends the wait at once.
+// ends the wait at once, as does no run left (errNoRun). setup's gate
+// waits past errNoRun: the run of the service it started may not hold the
+// engine lock yet.
 func (a *app) pairEngineGate(port int) func(context.Context) error {
 	return func(ctx context.Context) error {
 		err := a.agentEngineGate(ctx, port, true)
-		if errors.Is(err, errEarlierEngine) {
+		if errors.Is(err, errEarlierEngine) || errors.Is(err, errNoRun) {
 			return fmt.Errorf("%w: %w", errStopWaiting, err)
 		}
 		return err
@@ -1398,10 +1400,8 @@ func (a *app) pair(ctx context.Context, args []string) error {
 		return refuse("VaultSync could not tell whether its sync engine runs: %s. Once that is fixed, try again.", a.lockLookNote(err))
 	case err != nil:
 		return err
-	case !may && a.backgroundEngine():
-		return refuse("The background service runs, but its sync engine does not. vaultsync status says why.")
 	case !may:
-		return refuse("The sync engine is not running. Start it with vaultsync start (or vaultsync setup), then try again.")
+		return a.engineNotRunningRefusal()
 	}
 	client, err := eng.client(st)
 	if err != nil {
@@ -1409,8 +1409,8 @@ func (a *app) pair(ctx context.Context, args []string) error {
 	}
 	// A run that has not started its own engine yet asks no port, and nor
 	// does pair: it waits while that run is on its way up, and stops at once
-	// where the run waits for an engine an earlier run left behind (#419,
-	// decision 086).
+	// where the run waits for an engine an earlier run left behind, or where
+	// no run is left (#419, decision 086).
 	if err := waitReadyGated(ctx, client, max(time.Until(deadline), 3*time.Second), a.pairEngineGate(st.GUIPort)); err != nil {
 		switch {
 		case ctx.Err() != nil:
@@ -1419,7 +1419,11 @@ func (a *app) pair(ctx context.Context, args []string) error {
 			return refuse("The sync engine moved to another local port while vaultsync pair waited for it, and nothing was paired. Try again.")
 		case errors.Is(err, errEarlierEngine):
 			return refuse("The sync engine is not ready yet: an engine an earlier vaultsync run left behind still holds the engine's folder, and VaultSync starts its own once that one has ended. Try again shortly; vaultsync status says more.")
-		case errors.Is(err, errEngineNotStarted), errors.Is(err, errNoRun), nobodyListens(err):
+		case errors.Is(err, errNoRun):
+			// Neither lock is held any more: the run pair waited for has
+			// ended, and nothing runs the engine.
+			return a.engineNotRunningRefusal()
+		case errors.Is(err, errEngineNotStarted), nobodyListens(err):
 			// A lock is held, and nothing listens yet: a run still starting.
 			return refuse("VaultSync is still starting its sync engine. Try again in a moment; vaultsync status says more.")
 		}
@@ -1437,6 +1441,16 @@ func (a *app) pair(ctx context.Context, args []string) error {
 		return nil
 	}
 	return err
+}
+
+// engineNotRunningRefusal is pair's refusal where no lock says an engine
+// of VaultSync's may run: before its wait, and where the run it waited for
+// has ended meanwhile (#419).
+func (a *app) engineNotRunningRefusal() error {
+	if a.backgroundEngine() {
+		return refuse("The background service runs, but its sync engine does not. vaultsync status says why.")
+	}
+	return refuse("The sync engine is not running. Start it with vaultsync start (or vaultsync setup), then try again.")
 }
 
 // lockLookNote says which of VaultSync's locks could not be looked at, and

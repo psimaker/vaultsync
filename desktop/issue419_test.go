@@ -163,8 +163,9 @@ func TestIssue419_ARunWaitsForAnEngineAnEarlierRunLeft(t *testing.T) {
 		if !strings.Contains(said, earlierEngineLine) || strings.Contains(said, "Vaults") || strings.Contains(said, "the installed one is") {
 			t.Fatalf("status while the run waits reports what it did not ask:\n%s", said)
 		}
-		// What ends the wait: a quit of that engine, named by its folder.
-		if !strings.Contains(said, fmt.Sprintf(earlierEngineRemedy, tildePath(a.home, a.lay.Home))) {
+		// What ends the wait: a quit of that engine, named by its --home as
+		// the engine's process has it — the folder absolute — in quotes.
+		if !filepath.IsAbs(a.lay.Home) || !strings.Contains(said, `the syncthing process that runs with "--home=`+a.lay.Home+`".`) {
 			t.Fatalf("status while the run waits names no way to end the wait:\n%s", said)
 		}
 		// The menu's poll, as the menu-bar app asks it.
@@ -310,7 +311,9 @@ func TestIssue419_TheSocketAsksNoPortBeforeTheRunsEngineStarts(t *testing.T) {
 	rs := &runState{}
 	c := &controlServer{a: a, eng: a.engine(), logf: t.Logf, rs: rs, ctx: context.Background()}
 	cs, err := c.currentStatus(context.Background())
-	if err != nil || cs.Engine != "starting" || cs.EarlierRun {
+	// The vaults are not known whether they sync, never stopped: an engine
+	// an earlier run left may still sync them.
+	if err != nil || cs.Engine != "starting" || cs.EarlierRun || len(cs.Vaults) != 1 || cs.Vaults[0].State != "not known whether it syncs" {
 		t.Fatalf("before the run started its engine: %+v, %v", cs, err)
 	}
 	rs.earlier.Store(true)
@@ -1324,16 +1327,62 @@ func TestIssue419_TheGatesBesideAnEngineWithoutItsRun(t *testing.T) {
 	if err := a.pairEngineGate(st.GUIPort + 1)(context.Background()); !errors.Is(err, errEnginePortMoved) || !errors.Is(err, errStopWaiting) {
 		t.Fatalf("pair's gate for a port agent.json does not record: %v", err)
 	}
-	// No engine at all: neither asks.
+	// No engine at all: neither asks. pair's ends its wait at once; setup's
+	// waits on for the run of the service it has just started.
 	b, _ := runFixture(t)
 	bst, err := loadState(b.lay.State)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, gate := range map[string]func(context.Context) error{"setup's": b.runEngineGate(bst.GUIPort), "pair's": b.pairEngineGate(bst.GUIPort)} {
-		if err := gate(context.Background()); !errors.Is(err, errNoRun) {
+	for name, c := range map[string]struct {
+		gate func(context.Context) error
+		stop bool
+	}{"setup's": {b.runEngineGate(bst.GUIPort), false}, "pair's": {b.pairEngineGate(bst.GUIPort), true}} {
+		if err := c.gate(context.Background()); !errors.Is(err, errNoRun) || errors.Is(err, errStopWaiting) != c.stop {
 			t.Fatalf("%s gate with no engine at all: %v", name, err)
 		}
+	}
+}
+
+// vaultsync pair whose run ends while pair waits for its engine says at
+// once that the engine is not running, as where no run was there at all,
+// not that it is still starting at the end of its wait (#419).
+func TestIssue419_PairSaysAtOnceWhenTheRunItWaitsForEnds(t *testing.T) {
+	saved := pairEngineWait
+	pairEngineWait = 8 * time.Second
+	t.Cleanup(func() { pairEngineWait = saved })
+	a, _ := runFixture(t)
+	// A stand-in run: the engine lock held and an agent that says its
+	// engine is starting. It ends at its agent's first answer, which comes
+	// from pair's wait: the lock goes, and the socket with it.
+	unlock, err := lockFile(a.lay.Lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	let := sync.OnceFunc(unlock)
+	t.Cleanup(let)
+	path := filepath.Join(shortDir(t), "agent.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark := a.mark()
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		let()
+		_ = os.Remove(path)
+		w.Header().Set("Connection", "close")
+		w.Header().Set(control.BuildHeader, mark)
+		writeJSON(w, http.StatusOK, controlStatus{Engine: "starting"})
+	})}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	recordSocket(t, a, path)
+	start := time.Now()
+	said := withCopy(a, func(b *app) error {
+		return b.pair(context.Background(), []string{"--code", "TULIP-ANCHOR-42", "--hub", "127.0.0.1:1"})
+	})
+	if took := time.Since(start); took > 4*time.Second || !strings.Contains(said, "The sync engine is not running. Start it with vaultsync start") || strings.Contains(said, "still starting") {
+		t.Fatalf("pair whose run ended while it waited, after %s:\n%s", took.Round(time.Millisecond), said)
 	}
 }
 
@@ -1372,5 +1421,44 @@ func TestIssue419_SetupWithoutTheServiceAsksOnlyThePortRecordedAsItAsks(t *testi
 	err = waitEngine(context.Background(), syncthingClientAt(st.GUIPort), 10*time.Second, sup, a.ownEngineGate(sup, st.GUIPort))
 	if n := reached.Load(); n > 0 || !errors.Is(err, errEnginePortMoved) {
 		t.Fatalf("setup asked the port it chose %d times after its engine moved off it: %v", n, err)
+	}
+}
+
+// The words for a run that found state.lock held: the service's log adds
+// that the service starts again by itself, and a run in a terminal's
+// output does not. setup, whose wait for the run of the service it started
+// ends before that run took the engine lock, says no run has started the
+// engine (#419).
+func TestIssue419_TheWordsForARunThatDidNotStartItsEngine(t *testing.T) {
+	saved := serviceMode
+	t.Cleanup(func() { serviceMode = saved })
+	for _, mode := range []bool{false, true} {
+		serviceMode = mode
+		if got := serviceSummary(errRunStateLockHeld); strings.Contains(got, "starts again by itself") != mode || !strings.Contains(got, "state.lock") {
+			t.Fatalf("a run that found state.lock held, serviceMode %v: %s", mode, got)
+		}
+	}
+	serviceMode = saved
+	// In macSetupFixture the fake engine holds the lock on the engine's
+	// home and the fake service manager starts no run: setup's gate waits
+	// past that engine for a run that never comes.
+	quickEngineWaitBeside(t)
+	a, _, _ := macSetupFixture(t)
+	out, err := setupFrom(t, a)
+	if !strings.Contains(fmt.Sprint(err), "no vaultsync run has started it yet") {
+		t.Fatalf("setup whose service's run never took the engine lock: %v\n%s", err, out)
+	}
+}
+
+// A record of a control socket that an earlier run left, and that cannot
+// be removed, stays, and the run's log says so without a path (#419).
+func TestIssue419_ARecordAnEarlierRunLeftThatCannotBeRemovedIsSaid(t *testing.T) {
+	a, _ := runFixture(t)
+	// A folder with a file in it fails a removal, also for root.
+	writeFile(t, filepath.Join(a.lay.SocketErrorFile(), "kept"), "x")
+	var logged []string
+	removeEarlierSocketRecord(a.lay, func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) })
+	if len(logged) != 1 || !strings.Contains(logged[0], "control-socket-error.txt, left by an earlier run, could not be removed — a file operation failed") || strings.Contains(logged[0], a.lay.Base) {
+		t.Fatalf("a record that cannot be removed: %q", logged)
 	}
 }

@@ -831,10 +831,17 @@ func logSocketError(logf func(string, ...any), lay layout, err error) {
 
 // sayNoSocket is logSocketError's lines in the service's log.
 func sayNoSocket(logf func(string, ...any), err error) {
+	sayNoSocketThen(logf, err, "vaultsync status reads the engine directly")
+}
+
+// sayNoSocketThen is sayNoSocket with then, what vaultsync status does
+// without the socket: a run that has not started its engine yet is said to
+// be starting, and nothing is read (runState.socketFailed, #419).
+func sayNoSocketThen(logf func(string, ...any), err error, then string) {
 	// Every cause on its own line: a summary of several at once names only
 	// the first, and the file with the full words may be unwritable.
 	causes := eachCause(err)
-	logf("no control socket — %s; vaultsync status reads the engine directly", serviceSummary(causes[0]))
+	logf("no control socket — %s; %s", serviceSummary(causes[0]), then)
 	for _, c := range causes[1:] {
 		logf("no control socket — also: %s", serviceSummary(c))
 	}

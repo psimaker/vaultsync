@@ -335,7 +335,7 @@ func (rs *runState) socketFailed(logf func(string, ...any), lay layout, err erro
 		if !rs.started.Load() {
 			rs.socketErr = err
 			rs.mu.Unlock()
-			sayNoSocket(logf, err)
+			sayNoSocketThen(logf, err, "vaultsync status says the engine is starting, and reads it directly once this run has started it")
 			return
 		}
 		rs.mu.Unlock()
@@ -470,9 +470,12 @@ func engineStartedLockOf(lay layout) string { return filepath.Join(lay.Base, eng
 // says it has started its engine (engineStartedLockName), and tells rs,
 // which writes the record of a control socket the run could not make or
 // keep. release lets go of that lock when the run stops supervising its
-// engine. A lock that cannot be taken is said in the log, and the engine
-// starts all the same: a command whose agent does not answer then asks it
-// nothing.
+// engine. A lock that cannot be taken is said in a run's log (setup's own
+// engine logs nothing), and the engine starts all the same. A command whose
+// agent does not answer then says whether it runs is not known where the
+// lock cannot be looked at, and takes the run for one still starting
+// otherwise, unless the run recorded that it has no control socket
+// (runStartedItsEngine); in both cases it asks nothing.
 func (e engine) startTheFirstEngine(ctx context.Context, st *agentState, logf func(string, ...any), rs *runState) (release func(), err error) {
 	h, err := takeRunsStateLock(ctx, stateLockOf(e.lay.State))
 	if err != nil {
@@ -484,7 +487,7 @@ func (e engine) startTheFirstEngine(ctx context.Context, st *agentState, logf fu
 	}
 	release = func() {}
 	if started, err := lock.Take(engineStartedLockOf(e.lay)); err != nil {
-		logf("%s could not be taken — %s; a command that finds no agent answering takes this run for one still starting", engineStartedLockName, serviceSummary(err))
+		logf("%s could not be taken — %s; where no agent of this run answers, a command says it is not known whether the engine runs if that file cannot be looked at (a link, a directory, a permission), and asks nothing; otherwise it takes this run for one still starting and asks nothing, unless this run has recorded that it has no control socket", engineStartedLockName, serviceSummary(err))
 	} else {
 		release = started.Release
 	}
@@ -838,7 +841,8 @@ func runStartedItsEngine(lay layout, st agentState) (bool, error) {
 // left: it is no longer true once the engine lock is taken again, and a
 // command reads it as a run that has started its engine
 // (runStartedItsEngine). Called under state.lock, right after the engine
-// lock; a record that cannot be removed stays, and the log says so.
+// lock; a record that cannot be removed stays, and a run's log says so
+// (setup's own engine logs nothing).
 func removeEarlierSocketRecord(lay layout, logf func(string, ...any)) {
 	if err := os.Remove(lay.SocketErrorFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		logf("control socket: control-socket-error.txt, left by an earlier run, could not be removed — %s", serviceSummary(err))
