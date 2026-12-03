@@ -38,6 +38,7 @@ A config write that Syncthing made answers 200 with an empty body and no content
 4. **Who asks once: `status`, `vault` and `vaultsync-hub pair`.** They end at the first migration answer, without waiting out their budget.
    - They say that Syncthing is migrating its database after an update and does not answer yet, that from 1.x this can take long, and to try again once it answers.
    - `pair` says this of the Syncthing on its own computer, instead of saying that none runs there.
+   - `vaultsync-hub device remove` (decision 094) asks once too, and removes nothing.
    - A paired device is told the same, in the line of the step that met the migration. The steps are decision 097's: the folder list is read first, the pairing is recorded next, then the device is registered, and the vault is created and shared. The line says what exists by then, then the migration.
    - The code stays valid, and pairing again once Syncthing answers ends cleanly.
 

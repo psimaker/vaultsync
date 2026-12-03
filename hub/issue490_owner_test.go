@@ -305,6 +305,40 @@ func TestIssue490_AStepAfterTheRecordSaysWhatExists(t *testing.T) {
 	}
 }
 
+// A new vault's name is checked by the Hub's rule for it (checkVaultName)
+// before the pairing is recorded: a name the Hub refuses leaves no record,
+// no registered device and no vault, and the reply says why.
+func TestIssue490_ANewVaultsNameIsCheckedBeforeThePairingIsRecorded(t *testing.T) {
+	for _, name := range []string{"📚", "!!! ???", "\u200b", strings.Repeat("a", maxVaultNameLength+1)} {
+		fx := newPairingFixture(t)
+		ctx := context.Background()
+		client := fx.client()
+		if _, err := client.Handshake(ctx, fx.code); err != nil {
+			t.Fatal(err)
+		}
+		want := checkVaultName(name)
+		if want == nil {
+			t.Fatalf("%q: the Hub's rule takes it", name)
+		}
+		reply, err := client.Provision(ctx, 1, fakeDeviceID, "Laptop", name, true)
+		if err != nil || reply.Provisioned != nil || reply.Error != "could not create the vault: "+want.Error() {
+			t.Fatalf("%q: %+v %v", name, reply, err)
+		}
+		if st, err := fx.store.load(); err != nil || len(st.Devices) != 0 {
+			t.Fatalf("%q: the pairing was recorded: %+v %v", name, st.Devices, err)
+		}
+		if fx.fake.hasDevice(fakeDeviceID) {
+			t.Fatalf("%q: the device was registered", name)
+		}
+		fx.fake.mu.Lock()
+		folders := len(fx.fake.folders)
+		fx.fake.mu.Unlock()
+		if folders != 0 {
+			t.Fatalf("%q: %d vaults were made", name, folders)
+		}
+	}
+}
+
 // --- the count of wrong attempts -------------------------------------------
 
 // openSession starts a pairing session for code and returns it with the

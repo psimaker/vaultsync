@@ -9,6 +9,7 @@
 //	vaultsync-hub code                 issue a new pairing code (24 h) + QR
 //	vaultsync-hub status               device ID, vaults, paired devices
 //	vaultsync-hub vault list|create NAME|adopt NAME
+//	vaultsync-hub device remove ID     remove a device the Hub no longer needs
 //
 // Device side (a computer with its own Syncthing):
 //
@@ -138,6 +139,8 @@ func run(args []string) error {
 		return cmdStatus(ctx, cfg)
 	case "vault":
 		return cmdVault(ctx, cfg, rest)
+	case "device":
+		return cmdDevice(ctx, cfg, rest)
 	case "pair":
 		return cmdPair(ctx, cfg, rest)
 	default:
@@ -159,6 +162,9 @@ Hub commands:
   vault list                 list vaults
   vault create NAME          create an empty vault
   vault adopt NAME           turn an existing directory under the vaults root into a vault
+  device remove ID [--confirm FULL-ID]
+                             remove a device the Hub no longer needs, by its
+                             short or full ID; asks first, touches no file
 
 Device commands (this computer runs its own Syncthing):
   pair --code WORD-WORD-NN   pair with a Hub on the same network

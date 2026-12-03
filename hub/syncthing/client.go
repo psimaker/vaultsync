@@ -200,6 +200,14 @@ func (c *Client) PatchDevice(ctx context.Context, deviceID string, patch map[str
 	return c.do(ctx, http.MethodPatch, "/rest/config/devices/"+url.PathEscape(deviceID), patch, nil)
 }
 
+// RemoveDevice deletes one device entry. In the same configuration change
+// Syncthing takes the device out of every folder's device list (only
+// configured devices stay on a folder), so no folder object is sent. Only
+// the Hub's `device remove` calls it (decision 094).
+func (c *Client) RemoveDevice(ctx context.Context, deviceID string) error {
+	return c.do(ctx, http.MethodDelete, "/rest/config/devices/"+url.PathEscape(deviceID), nil, nil)
+}
+
 // Folders lists configured folders.
 func (c *Client) Folders(ctx context.Context) ([]FolderConfig, error) {
 	var out []FolderConfig

@@ -308,6 +308,51 @@ func (st *hubState) recordDevice(d pairedDevice) {
 	st.Devices = append(st.Devices, d)
 }
 
+// forgetDevice drops the records of deviceID and returns the first one, or
+// nil when there was none.
+func (st *hubState) forgetDevice(deviceID string) *pairedDevice {
+	var dropped *pairedDevice
+	kept := st.Devices[:0]
+	for _, d := range st.Devices {
+		if d.DeviceID == deviceID {
+			if dropped == nil {
+				dropped = &d
+			}
+			continue
+		}
+		kept = append(kept, d)
+	}
+	st.Devices = kept
+	return dropped
+}
+
+// errNothingToForget ends forgetDevice's update before the write: the file
+// holds no record of the device.
+var errNothingToForget = errors.New("no record of the device")
+
+// forgetDevice drops the record of a device the Hub no longer has (decision
+// 094) and returns it, or nil when the file holds none — then the file is
+// not written at all. The format and its version stay as they are. It goes
+// through update, so it holds the lock all writers share from its read to
+// its rename (decision 097).
+func (s *stateStore) forgetDevice(deviceID string) (*pairedDevice, error) {
+	var dropped *pairedDevice
+	_, err := s.update(func(st *hubState) error {
+		dropped = st.forgetDevice(deviceID)
+		if dropped == nil {
+			return errNothingToForget
+		}
+		return nil
+	})
+	if errors.Is(err, errNothingToForget) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return dropped, nil
+}
+
 func mergeStrings(a, b []string) []string {
 	seen := map[string]bool{}
 	var out []string
