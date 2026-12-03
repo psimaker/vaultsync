@@ -45,6 +45,9 @@ type issue341Events struct {
 	logger events.Logger
 	mu     sync.Mutex
 	seen   []events.Event
+	// gap is set when an event's subscription ID skips one: the logger
+	// dropped an event it could not hand over in time.
+	gap bool
 }
 
 // issue341EventMask holds the types the tests read, and Starting, which the
@@ -77,6 +80,9 @@ func watchIssue341Events(t *testing.T) *issue341Events {
 					return
 				}
 				w.mu.Lock()
+				if n := len(w.seen); n > 0 && e.SubscriptionID != w.seen[n-1].SubscriptionID+1 {
+					w.gap = true
+				}
 				w.seen = append(w.seen, e)
 				w.mu.Unlock()
 			case <-stop:
@@ -100,7 +106,10 @@ func (w *issue341Events) count() int {
 
 // barrier returns once the collector has taken every event the engine
 // logged before the call: it logs a marker and waits for it. The logger
-// hands a subscription its events in the order they were logged.
+// hands a subscription its events in the order they were logged, and drops
+// one it cannot hand over in time; a gap in the subscription IDs up to the
+// marker fails the test, since a check that nothing was logged would then
+// prove nothing.
 func (w *issue341Events) barrier(t *testing.T) {
 	t.Helper()
 	marker := fmt.Sprintf("issue341-barrier-%d", time.Now().UnixNano())
@@ -115,6 +124,12 @@ func (w *issue341Events) barrier(t *testing.T) {
 		}
 		return false
 	})
+	w.mu.Lock()
+	gap := w.gap
+	w.mu.Unlock()
+	if gap {
+		t.Fatal("the engine dropped events for this test's subscription before the marker")
+	}
 }
 
 // about returns the events since mark of the given type whose data names
