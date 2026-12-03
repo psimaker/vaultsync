@@ -57,7 +57,25 @@ final class VaultManager {
         var hasBookmark: @MainActor () -> Bool
         var scanVaults: @MainActor (URL) -> [String]?
         var cleanupLegacyBookmarks: @MainActor () -> Void
+        /// Which other vaults sync in the selected folder (#310, decision
+        /// 060), asked by the grant before it takes a folder other than the
+        /// selected one. The argument is the selected folder's path, nil
+        /// when none is selected or it cannot be read.
+        var selectedFolderVaults: @MainActor (String?) -> SyncthingManager.SelectedFolderVaults
 
+        /// The environment the app runs with: the rule asked of the manager
+        /// that runs the engine. `VaultSyncApp` builds its `VaultManager`
+        /// with this one.
+        @MainActor
+        static func live(syncthingManager: SyncthingManager) -> Self {
+            var environment = live
+            environment.selectedFolderVaults = { syncthingManager.vaultsSyncingInSelectedFolder(selectedRoot: $0) }
+            return environment
+        }
+
+        /// Without a manager that runs the engine the rule answers as for an
+        /// engine that is not running: nothing selected, nothing is cut off;
+        /// a selected folder, and nothing can be told.
         @MainActor
         static var live: Self {
             Self(
@@ -100,6 +118,15 @@ final class VaultManager {
                         BookmarkService.deleteBookmark(identifier: id)
                         logger.info("Cleaned up legacy bookmark")
                     }
+                },
+                selectedFolderVaults: { root in
+                    SyncthingManager.vaultsSyncing(
+                        inSelectedFolder: root,
+                        engineRunning: false,
+                        pathsSettled: false,
+                        folderListPending: false,
+                        folders: []
+                    )
                 }
             )
         }
@@ -123,6 +150,9 @@ final class VaultManager {
     /// the folder they live in can be granted again after its permission was
     /// lost or the device was restored.
     func grantAccess(url: URL, engineHasFolders: Bool = false) -> String? {
+        if let refusal = anotherFolderRefusal(for: url) {
+            return refusal
+        }
         let priorLease = foregroundLease
         let reusesPriorLease = priorLease.map {
             $0.isActive && environment.sameResource($0.url, url)
@@ -181,6 +211,46 @@ final class VaultManager {
 
         logger.info("Obsidian directory access granted (selectedFolderIsVault=\(advisory.pickedFolderIsVault))")
         return nil
+    }
+
+    /// Every folder picker ends in `grantAccess`, and the grant asks here
+    /// before it touches anything: a folder other than the selected one is
+    /// taken only while no other vault syncs in the selected one (#310,
+    /// decision 060). A new selection replaces the one grant those vaults
+    /// are read through and cuts them off from the folder they live in. The
+    /// selected folder itself is always taken again — that renews the
+    /// grant and cuts nothing off — and so is any folder while none is
+    /// selected or the selected one cannot be read.
+    private func anotherFolderRefusal(for url: URL) -> String? {
+        let selected = isAccessible ? obsidianDirectoryURL : nil
+        if let selected, Self.isSameFolder(selected, url, sameResource: environment.sameResource) {
+            return nil
+        }
+        switch environment.selectedFolderVaults(selected?.path) {
+        case .known(let vaults) where vaults.isEmpty:
+            return nil
+        case .known:
+            logger.info("Refused another folder while vaults are set up in the selected one")
+            return L10n.tr("Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first.")
+        case .unknown:
+            // Not only while VaultSync starts: also while a path reconcile
+            // runs, as on a return to the app.
+            logger.info("Refused another folder while it cannot be told which vaults are set up in the selected one")
+            return L10n.tr("VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment.")
+        }
+    }
+
+    /// The folder picker hands out a path the stored selection may spell
+    /// otherwise (`/var` and `/private/var`); the data volume is
+    /// case-folding.
+    static func isSameFolder(
+        _ selected: URL,
+        _ picked: URL,
+        sameResource: @MainActor (URL, URL) -> Bool
+    ) -> Bool {
+        sameResource(selected, picked)
+            || FolderPathReconciler.canonical(selected.path).lowercased()
+                == FolderPathReconciler.canonical(picked.path).lowercased()
     }
 
     // MARK: - Restore on Launch
