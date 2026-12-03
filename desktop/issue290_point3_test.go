@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/psimaker/vaultsync/desktop/internal/lock"
 )
 
 // #290, point 3: start, stop and the service's removal at once. Two of them
@@ -258,31 +260,63 @@ func TestIssue290_StartsAndAStopEndAsTheLastAsked(t *testing.T) {
 }
 
 // uninstall --remove-data does not take VaultSync's folder apart while a
-// start, stop or removal of the service holds start.lock: its probe names
-// that and changes nothing (#290, point 3).
+// start, stop or removal of the service holds start.lock: its probe, before
+// anything is asked or changed, names that at once — not the service
+// removal's wait for the lock, which would refuse later and in other words
+// with the menu-bar icon's start at login already gone (#290, point 3).
 func TestIssue290_RemoveDataRefusesBesideAHeldStartLock(t *testing.T) {
-	a, _ := uninstallable(t)
-	unlock, err := lockFile(filepath.Join(a.lay.Base, "start.lock"))
+	saved := startLockWait
+	startLockWait = map[string]time.Duration{"darwin": 2 * time.Second, "linux": 2 * time.Second}
+	t.Cleanup(func() { startLockWait = saved })
+	a, link := uninstallable(t)
+	run := a.svc.run.(*fakeRunner)
+	unlock, err := lockFile(startLockPath(a.lay))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer unlock()
+	began := time.Now()
 	err = a.uninstall(context.Background(), []string{"--remove-data", "--yes"})
-	if err == nil || !strings.Contains(refusalText(err), "start or stop") {
-		t.Fatalf("a removal beside a held start.lock: %v", err)
+	took := time.Since(began)
+	if err == nil || refusalText(err) != startBusyRefusal {
+		t.Fatalf("a removal beside a held start.lock, refused by the probe: %v", err)
+	}
+	if took > time.Second {
+		t.Fatalf("the refusal came after %v: the removal waited for the lock rather than probing it", took)
+	}
+	for _, call := range run.callsSoFar() {
+		if strings.Contains(call, "disable") || strings.Contains(call, "bootout") || strings.Contains(call, " stop") {
+			t.Fatalf("the probe's refusal came after the service manager was asked to remove something: %v", run.callsSoFar())
+		}
 	}
 	if _, err := os.Stat(a.lay.State); err != nil {
 		t.Fatalf("the record went: %v", err)
 	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Fatalf("the command link went: %v", err)
+	}
 }
 
-// start.lock is VaultSync's own file: uninstall --remove-data removes it with
-// the folder (#290, point 3).
+// start.lock is VaultSync's own file: uninstall --remove-data holds it while
+// it takes the folder apart, so a start, stop or removal of the service meets
+// a held lock meanwhile, and removes it with the folder (#290, point 3).
 func TestIssue290_RemoveDataTakesTheStartLockFile(t *testing.T) {
 	a, _ := uninstallable(t)
-	writeFile(t, filepath.Join(a.lay.Base, "start.lock"), "")
+	writeFile(t, startLockPath(a.lay), "")
+	saved := ownEntriesRemovedHook
+	t.Cleanup(func() { ownEntriesRemovedHook = saved })
+	looked := false
+	ownEntriesRemovedHook = func(lay layout) {
+		looked = true
+		if held, err := lock.Probe(startLockPath(lay)); err != nil || !held {
+			t.Errorf("start.lock while the removal takes the folder apart: held=%v %v", held, err)
+		}
+	}
 	if err := a.uninstall(context.Background(), []string{"--remove-data", "--yes"}); err != nil {
 		t.Fatalf("the removal: %v", err)
+	}
+	if !looked {
+		t.Fatal("the removal never took the folder apart, so this test tests nothing")
 	}
 	if _, err := os.Lstat(a.lay.Base); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("VaultSync's folder stayed (%v): start.lock is not its own to the removal", err)
