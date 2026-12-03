@@ -267,6 +267,20 @@ func TestIssue371_ANewVaultGetsItsDefaultsRightAfterTheAccept(t *testing.T) {
 	if errMsg := StartSyncthing(configDir); errMsg != "" {
 		t.Fatalf("StartSyncthing() failed: %s", errMsg)
 	}
+	// The engine's model takes configuration changes only once it runs, a
+	// moment after StartSyncthing has returned, and an accept before that
+	// returns before the model has made the marker (#526). A folder added,
+	// waited for and removed first shows that the model runs. The wait comes
+	// before the accept, never after it, so the claim stays the one above:
+	// an accept returns with the marker made.
+	const probeID = "model-probe-371"
+	if errMsg := AddFolder(probeID, "Probe", filepath.Join(configDir, probeID)); errMsg != "" {
+		t.Fatalf("AddFolder(probe) = %q", errMsg)
+	}
+	waitForFolderMarkerFile(t, probeID)
+	if errMsg := RemoveFolder(probeID); errMsg != "" {
+		t.Fatalf("RemoveFolder(probe) = %q", errMsg)
+	}
 	folderPath := filepath.Join(configDir, "new-vault-371")
 	if errMsg := acceptAsDirectChild("vault-371-new", "Vault", folderPath, false); errMsg != "" {
 		t.Fatalf("acceptAsDirectChild() = %q, want success", errMsg)

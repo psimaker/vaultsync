@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unicode"
 
 	"github.com/psimaker/vaultsync/hub/join"
@@ -21,12 +23,16 @@ import (
 //   - two folders never overlap on disk (equal or nested paths);
 //   - a folder is never created over a directory that already holds content
 //     unless the operator explicitly adopts it (`vault adopt`);
-//   - an existing folder's path is never changed, and nothing is ever deleted.
+//   - an existing folder's path is never changed, and nothing is ever deleted
+//     but the empty directory a vault's creation made itself, when Syncthing
+//     refused that vault in the same call (decision 099).
 //
-// New vaults always land under one fixed root (vaultsRoot/<slug>), which makes
-// overlap with anything outside that root impossible by construction. Folder
-// IDs are random and never derived from user input; the label carries the
-// human name, and the iOS app maps a shared folder to <root>/<label>.
+// New vaults always land under one fixed root (vaultsRoot/<dir>), which makes
+// overlap with anything outside that root impossible by construction. The
+// directory's name is made of ASCII letters, digits and hyphens only
+// (vaultDir). Folder IDs are random and never derived from user input; the
+// label carries the human name, and the iOS app maps a shared folder to
+// <root>/<label>.
 
 const (
 	folderIDPrefix     = "vs-"
@@ -43,7 +49,8 @@ const (
 var (
 	errVaultNameEmpty   = errors.New("vault name is empty")
 	errVaultNameTooLong = fmt.Errorf("vault name is longer than %d characters", maxVaultNameLength)
-	errVaultNameInvalid = errors.New("vault name has no letters or digits")
+	errVaultNameInvalid = errors.New("vault name needs at least one letter or digit")
+	errAdoptNoDirectory = errors.New("vault adopt takes the directory named after the vault in letters a to z and digits, and this name gives none")
 	errVaultExists      = errors.New("a vault with this name already exists")
 	errPathOverlap      = errors.New("path overlaps an existing vault")
 	errPathNotEmpty     = errors.New("directory already holds files — adopt it explicitly with `vaultsync-hub vault adopt`")
@@ -61,7 +68,12 @@ type provisioner struct {
 	// dirState reports whether a directory exists and whether it is empty; a
 	// package var so tests run without a filesystem.
 	dirState func(path string) (exists, empty bool, err error)
-	mkdir    func(path string) error
+	// mkdir makes a vault's directory and says whether this call made it
+	// (mkdirVault); a package var so tests run without a filesystem.
+	mkdir func(path string) (made bool, err error)
+	// rmdir removes an empty directory and nothing else (syscall.Rmdir); a
+	// package var so tests run without a filesystem.
+	rmdir func(path string) error
 	// isLink reports whether path itself is a symbolic link (os.Lstat); a
 	// package var so tests run without a filesystem.
 	isLink func(path string) (bool, error)
@@ -73,7 +85,8 @@ func newProvisioner(client *SyncthingClient, vaultsRoot, localRoot string) *prov
 		vaultsRoot: filepath.Clean(vaultsRoot),
 		localRoot:  filepath.Clean(localRoot),
 		dirState:   dirStateFS,
-		mkdir:      func(p string) error { return os.MkdirAll(p, 0o755) },
+		mkdir:      mkdirVault,
+		rmdir:      syscall.Rmdir,
 		isLink:     isLinkFS,
 	}
 }
@@ -86,6 +99,26 @@ func isLinkFS(path string) (bool, error) {
 	return fi.Mode()&os.ModeSymlink != 0, nil
 }
 
+// mkdirVault makes a vault's directory: its parents as needed, then the
+// directory itself with os.Mkdir, so that made says whether this call made
+// it. A directory that is there already, made by someone else since the
+// call looked, is no error and not made by this call; anything else at
+// that place is an error.
+func mkdirVault(path string) (made bool, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return false, err
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			if fi, serr := os.Stat(path); serr == nil && fi.IsDir() {
+				return false, nil
+			}
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // dirStateFS is the shared emptiness rule (join.DirState): Syncthing's own
 // marker and version store do not count as content.
 func dirStateFS(path string) (bool, bool, error) { return join.DirState(path) }
@@ -93,18 +126,45 @@ func dirStateFS(path string) (bool, bool, error) { return join.DirState(path) }
 // vaultInfo is what pairing and `status` report about one folder.
 type vaultInfo = pairing.VaultInfo
 
+// checkVaultName is the Hub's rule for a new vault's name, which
+// `vaultsync-hub pair` checks too before it sends one: not empty, at most
+// maxVaultNameLength characters, and at least one letter or digit, in any
+// script (#438). A letter that shows nothing does not count: the four Hangul
+// fillers (invisibleLetter), a short list, not a rule for every invisible
+// character. Which directory the vault gets is vaultDir's.
+func checkVaultName(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errVaultNameEmpty
+	}
+	if len([]rune(name)) > maxVaultNameLength {
+		return errVaultNameTooLong
+	}
+	for _, r := range name {
+		if (unicode.IsLetter(r) && !invisibleLetter(r)) || unicode.IsDigit(r) {
+			return nil
+		}
+	}
+	return errVaultNameInvalid
+}
+
+// invisibleLetter reports the Hangul fillers, which Unicode counts as
+// letters (Lo) but which draw nothing: a name of them alone was refused
+// before #438 for having no slug, and a label of them would show blank.
+func invisibleLetter(r rune) bool {
+	switch r {
+	case 0x115F, 0x1160, 0x3164, 0xFFA0:
+		return true
+	}
+	return false
+}
+
 // slugify maps a human vault name onto a safe directory name: ASCII letters
 // and digits, lower case, dashes between words. Everything else — including
 // path separators, dots and unicode punctuation — is dropped, so a name can
-// never escape vaultsRoot.
-func slugify(name string) (string, error) {
+// never escape vaultsRoot. A name with nothing left has no slug: "".
+func slugify(name string) string {
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return "", errVaultNameEmpty
-	}
-	if len([]rune(name)) > maxVaultNameLength {
-		return "", errVaultNameTooLong
-	}
 	var b strings.Builder
 	lastDash := true
 	for _, r := range strings.ToLower(name) {
@@ -134,11 +194,29 @@ func slugify(name string) (string, error) {
 			lastDash = false
 		}
 	}
-	slug := strings.Trim(b.String(), "-")
-	if slug == "" {
-		return "", errVaultNameInvalid
+	return strings.Trim(b.String(), "-")
+}
+
+// vaultDir names a new vault's directory under the vaults root (decision
+// 099): the slug where the name has one and no configured folder's path
+// overlaps it; a taken slug followed by a hyphen and the first six
+// characters of the folder ID's random part (work-2024-3fa91c beside
+// work-2024); and the folder ID where that is taken too or the name has no
+// slug (笔记). The name's own letters never go into it: a directory named in
+// them could hide, normalise or fold differently on each file system.
+// Whatever comes out still passes the overlap check in createVault.
+func vaultDir(slug, folderID string, taken func(dir string) bool) string {
+	if slug != "" {
+		if !taken(slug) {
+			return slug
+		}
+		if random := strings.TrimPrefix(folderID, folderIDPrefix); len(random) >= 6 {
+			if dir := slug + "-" + random[:6]; !taken(dir) {
+				return dir
+			}
+		}
 	}
-	return slug, nil
+	return folderID
 }
 
 // pathsOverlap reports whether two cleaned paths are equal or nested — the same
@@ -276,14 +354,17 @@ func findVaultByLabel(folders []folderConfig, name string) *folderConfig {
 	return nil
 }
 
-// createVault adds a new folder under vaultsRoot. adopt allows an existing
-// non-empty directory at the computed path to become the vault (operator
-// consent, CLI only — never reachable from the pairing endpoint).
+// createVault adds a new folder under vaultsRoot, in the directory vaultDir
+// names. adopt allows an existing non-empty directory at the computed path
+// to become the vault (operator consent, CLI only — never reachable from the
+// pairing endpoint); it takes only the directory named by the slug, never
+// another one, so an adopted vault is always the directory its operator put
+// there.
 func (p *provisioner) createVault(ctx context.Context, name string, adopt bool) (folderConfig, error) {
-	slug, err := slugify(name)
-	if err != nil {
+	if err := checkVaultName(name); err != nil {
 		return folderConfig{}, err
 	}
+	slug := slugify(name)
 	folders, err := p.client.Folders(ctx)
 	if err != nil {
 		return folderConfig{}, err
@@ -291,8 +372,34 @@ func (p *provisioner) createVault(ctx context.Context, name string, adopt bool) 
 	if findVaultByLabel(folders, name) != nil {
 		return folderConfig{}, errVaultExists
 	}
-	syncthingPath := filepath.Join(p.vaultsRoot, slug)
-	localPath := filepath.Join(p.localRoot, slug)
+	if adopt && slug == "" {
+		return folderConfig{}, errAdoptNoDirectory
+	}
+	myID, err := p.client.MyID(ctx)
+	if err != nil {
+		return folderConfig{}, err
+	}
+	id, err := newFolderID()
+	if err != nil {
+		return folderConfig{}, err
+	}
+	dir := slug
+	if !adopt {
+		// Taken is a configured folder's path only. A directory that holds
+		// files but is no vault is not taken: it stays refused below, with
+		// the way to adopt it, because only its operator knows whose it is.
+		dir = vaultDir(slug, id, func(d string) bool {
+			at := filepath.Join(p.vaultsRoot, d)
+			for _, f := range folders {
+				if pathsOverlap(f.Path, at) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	syncthingPath := filepath.Join(p.vaultsRoot, dir)
+	localPath := filepath.Join(p.localRoot, dir)
 	for _, f := range folders {
 		if pathsOverlap(f.Path, syncthingPath) {
 			return folderConfig{}, fmt.Errorf("%w (%s)", errPathOverlap, f.Label)
@@ -305,18 +412,11 @@ func (p *provisioner) createVault(ctx context.Context, name string, adopt bool) 
 	if exists && !empty && !adopt {
 		return folderConfig{}, errPathNotEmpty
 	}
+	made := false
 	if !exists {
-		if err := p.mkdir(localPath); err != nil {
+		if made, err = p.mkdir(localPath); err != nil {
 			return folderConfig{}, fmt.Errorf("create vault directory: %w", err)
 		}
-	}
-	myID, err := p.client.MyID(ctx)
-	if err != nil {
-		return folderConfig{}, err
-	}
-	id, err := newFolderID()
-	if err != nil {
-		return folderConfig{}, err
 	}
 	f := folderConfig{
 		ID:               id,
@@ -333,9 +433,31 @@ func (p *provisioner) createVault(ctx context.Context, name string, adopt bool) 
 		Versioning:       hubVersioning(),
 	}
 	if err := p.client.AddFolder(ctx, f); err != nil {
+		// A directory named after the folder ID is new on every attempt, so
+		// one left behind by each failure would pile up. It goes only when
+		// this call made it, Syncthing's folder list read again holds no
+		// folder with the new ID, and it is empty (rmdir refuses anything
+		// else). The failure alone proves nothing: Syncthing answers 500
+		// when saving its configuration fails after it took the folder, and
+		// a lost answer says nothing at all. A failed read keeps it.
+		if made {
+			if after, rerr := p.client.Folders(ctx); rerr == nil && !hasFolderID(after, id) {
+				_ = p.rmdir(localPath)
+			}
+		}
 		return folderConfig{}, err
 	}
 	return f, nil
+}
+
+// hasFolderID reports whether folders holds a folder with this ID.
+func hasFolderID(folders []folderConfig, id string) bool {
+	for _, f := range folders {
+		if f.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func hubVersioning() versioningConfig {

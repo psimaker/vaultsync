@@ -488,6 +488,8 @@ func newIssue315Engine(t *testing.T, folderID string) (*issue315Engine, string) 
 	if errMsg := AddFolder(folderID, "Vault", own); errMsg != "" {
 		t.Fatalf("AddFolder failed: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, folderID)
+	NoteFolderStorage()
 	if err := os.WriteFile(filepath.Join(own, "note.md"), []byte("# Note\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -982,6 +984,8 @@ func TestIssue315_AfterARestoreTheMarkerDecides(t *testing.T) {
 	if errMsg := AddFolder(folderID, "Vault", own); errMsg != "" {
 		t.Fatalf("AddFolder failed: %s", errMsg)
 	}
+	waitForFolderMarkerFile(t, folderID)
+	NoteFolderStorage()
 	indexed := func(files int, bytes int64) {
 		t.Helper()
 		waitFor(t, "the folder's index", 60*time.Second, func() bool {

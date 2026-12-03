@@ -197,7 +197,10 @@ struct SecurityScopedLeaseTakeoverTests {
                 cleanupLegacyBookmarks: { [self] in
                     legacyCleanupCount += 1
                     events.append(.cleanupLegacyBookmarks)
-                }
+                },
+                // These tests hand the grant from one folder to another; no
+                // vault syncs in either (#310 asks this before any of it).
+                selectedFolderVaults: { _ in .known([]) }
             )
         }
     }
