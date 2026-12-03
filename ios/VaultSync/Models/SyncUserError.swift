@@ -12,6 +12,7 @@ enum SyncUserErrorCategory: String, Sendable {
     case fileAccess = "file_access"
     case folderMarkerMissing = "folder_marker_missing"
     case folderIsACopy = "folder_is_a_copy"
+    case folderNotItsDirectory = "folder_not_its_directory"
     case folderUnchecked = "folder_unchecked"
     case folderOverlapsAnotherFolder = "folder_overlaps_another_folder"
     case unknown
@@ -78,13 +79,27 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
     private static let engineFolderNotItsDirectory = "folder directory is not the directory this folder synced in"
     private static let engineFolderDirectoryUnchecked = "folder directory could not be checked"
 
+    /// The troubleshooting section for a vault whose place holds another
+    /// folder than the one it synced in (#329). Its card and its page both
+    /// link there.
+    static let folderNotItsDirectoryAnchor = "a-different-folder-is-in-the-vaults-place"
+
     /// A vault whose own place holds another folder than the one it synced
-    /// in — most likely a copy put there by hand (#329). The engine syncs
-    /// nothing there and goes on by itself once the vault's own folder is
-    /// back. Nobody selected anything, so the words of #315's card do not
-    /// fit. Never to combine the share with the copy (#331).
-    static var copyInItsOwnPlaceExplanation: String {
-        L10n.tr("The folder in this vault's place is not the folder this vault synced in — most likely a copy put there. VaultSync does not sync it: nothing in it reached your other devices, and your notes there are unchanged. If the vault's own folder still exists, move the folder now in its place somewhere else, then put the vault's own folder back under its name; syncing then goes on by itself. Otherwise remove this vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
+    /// in (#329, decision 084). The check establishes only that the folder
+    /// there is not the one recorded: most often a copy put there by hand,
+    /// but also the vault's own folder back from another storage location
+    /// with its hidden folder made anew. So the card never calls it a copy
+    /// as a fact, and says to keep it until the notes only it holds are
+    /// copied over. Nobody selected anything, so the words of #315's card
+    /// do not fit. Never to combine the share with that folder (#331).
+    static func folderNotItsDirectory() -> SyncUserError {
+        SyncUserError(
+            category: .folderNotItsDirectory,
+            title: L10n.tr("A Different Folder Is in the Vault's Place"),
+            message: L10n.tr("The folder now in this vault's place is not the folder this vault synced in. It may be a copy put there. While this stands, VaultSync syncs nothing into it or out of it, and your notes there stay as they are. If the vault's own folder still exists, move the folder now in its place somewhere else, then put the vault's own folder back under its name. Otherwise, or if this message is still shown afterwards, remove this vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name. Keep the folder that was in the vault's place until you have copied over the notes only it holds."),
+            remediation: "",
+            technicalDetails: nil
+        )
     }
 
     /// The troubleshooting section for a vault whose folder could not be
@@ -130,7 +145,7 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
         // the unchecked refusal ends in whatever the failed read said —
         // "permission denied", "timeout" — which no other matcher may take.
         if normalized.contains(engineFolderNotItsDirectory) {
-            return .folderIsACopy(explanation: copyInItsOwnPlaceExplanation)
+            return folderNotItsDirectory()
         }
         if normalized.contains(engineFolderDirectoryUnchecked) {
             return folderUnchecked(detail: rawMessage)
@@ -300,7 +315,7 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
         // failed read can carry any words.
         switch normalizedReason {
         case "folder_not_its_directory":
-            return .folderIsACopy(explanation: copyInItsOwnPlaceExplanation)
+            return folderNotItsDirectory()
         case "folder_directory_unchecked":
             return folderUnchecked(detail: detail)
         default:
@@ -441,6 +456,8 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
             anchor = "vault-folder-was-moved-or-deleted"
         case .folderIsACopy:
             anchor = folderIsACopyAnchor
+        case .folderNotItsDirectory:
+            anchor = folderNotItsDirectoryAnchor
         case .folderUnchecked:
             anchor = folderUncheckedAnchor
         case .folderOverlapsAnotherFolder:

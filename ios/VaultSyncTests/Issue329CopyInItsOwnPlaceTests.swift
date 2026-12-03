@@ -3,7 +3,7 @@ import Testing
 @testable import VaultSync
 
 /// A vault whose own place holds another folder than the one it synced in —
-/// most likely a copy put there by hand — is refused by the engine before
+/// which may be a copy put there by hand — is refused by the engine before
 /// every scan, pull and write of its filters (#329, decision 084). The
 /// bridge gives such a folder the reason `folder_not_its_directory`, and a
 /// folder whose check could not be made, because a read failed, the reason
@@ -13,7 +13,8 @@ import Testing
 @Suite("A vault with a copy in its own place says so, and a check that could not be made says that (#329)")
 struct Issue329CopyInItsOwnPlaceTests {
 
-    static let copyKey = "The folder in this vault's place is not the folder this vault synced in — most likely a copy put there. VaultSync does not sync it: nothing in it reached your other devices, and your notes there are unchanged. If the vault's own folder still exists, move the folder now in its place somewhere else, then put the vault's own folder back under its name; syncing then goes on by itself. Otherwise remove this vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name."
+    static let titleKey = "A Different Folder Is in the Vault's Place"
+    static let copyKey = "The folder now in this vault's place is not the folder this vault synced in. It may be a copy put there. While this stands, VaultSync syncs nothing into it or out of it, and your notes there stay as they are. If the vault's own folder still exists, move the folder now in its place somewhere else, then put the vault's own folder back under its name. Otherwise, or if this message is still shown afterwards, remove this vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name. Keep the folder that was in the vault's place until you have copied over the notes only it holds."
     static let uncheckedTitleKey = "Folder Could Not Be Checked"
     static let uncheckedKey = "VaultSync could not check that this vault's folder is the folder it synced in, so it does not sync the vault for now. Until the check works, nothing in the folder is changed or sent to your other devices."
     static let uncheckedRemediationKey = "VaultSync tries again by itself. If this message stays, close VaultSync in the app switcher and open it again."
@@ -57,21 +58,30 @@ struct Issue329CopyInItsOwnPlaceTests {
 
     // MARK: - The vault's card and page
 
-    @Test("Another folder in the vault's place gets the copy card, with the text for a copy in its own place")
-    func notItsDirectoryIsTheCopyCard() {
+    @Test("Another folder in the vault's place gets a card of its own, which says no more than the check found; #315's card keeps its title")
+    func notItsDirectoryIsACardOfItsOwn() {
         let card = SyncUserError.fromFolderStatus(reason: "folder_not_its_directory", message: Self.notItsDirectory)
-        #expect(card.category == .folderIsACopy)
-        #expect(card.title == L10n.tr("The Folder Found Is a Copy"))
+        #expect(card.category == .folderNotItsDirectory)
+        #expect(card.title == L10n.tr(Self.titleKey))
         #expect(card.message == L10n.tr(Self.copyKey))
+        // The check finds that the folder is not the one recorded, not
+        // that it is a copy: the vault's own folder back from another
+        // storage location gets this card too.
+        #expect(!card.message.contains("is a copy"))
+        #expect(!card.message.contains("most likely"))
         // The way on is in the text: no generic "retry" beside it.
         #expect(card.remediation.isEmpty)
-        #expect(SyncUserError.troubleshootingURL(for: card)?.fragment == "the-folder-found-is-a-copy")
+        #expect(SyncUserError.troubleshootingURL(for: card)?.fragment == "a-different-folder-is-in-the-vaults-place")
+        // A copy found where a vault's folder is gone, and selected (#315).
+        let found = SyncUserError.folderIsACopy(explanation: "")
+        #expect(found.title == L10n.tr("The Folder Found Is a Copy"))
+        #expect(SyncUserError.troubleshootingURL(for: found)?.fragment == "the-folder-found-is-a-copy")
     }
 
     @Test("A check that could not be made gets a card of its own, never the copy's, whatever the read said", arguments: uncheckedVariants)
     func uncheckedIsACardOfItsOwn(message: String) {
         let card = SyncUserError.fromFolderStatus(reason: "folder_directory_unchecked", message: message)
-        #expect(card.category != .folderIsACopy)
+        #expect(card.category == .folderUnchecked)
         #expect(card.title == L10n.tr(Self.uncheckedTitleKey))
         #expect(card.message == L10n.tr(Self.uncheckedKey))
         #expect(card.remediation == L10n.tr(Self.uncheckedRemediationKey))
@@ -87,8 +97,8 @@ struct Issue329CopyInItsOwnPlaceTests {
     ])
     func refusedActOnACopyInPlace(raw: String) {
         let error = SyncUserError.from(rawMessage: raw, fallbackTitle: L10n.tr("Rescan Failed"))
-        #expect(error.category == .folderIsACopy)
-        #expect(error.title == L10n.tr("The Folder Found Is a Copy"))
+        #expect(error.category == .folderNotItsDirectory)
+        #expect(error.title == L10n.tr(Self.titleKey))
         #expect(error.message == L10n.tr(Self.copyKey))
         #expect(error.userVisibleDescription == L10n.tr(Self.copyKey))
     }
@@ -98,7 +108,7 @@ struct Issue329CopyInItsOwnPlaceTests {
     })
     func refusedActOnAnUncheckedFolder(raw: String) {
         let error = SyncUserError.from(rawMessage: raw, fallbackTitle: L10n.tr("Rescan Failed"))
-        #expect(error.category != .folderIsACopy)
+        #expect(error.category == .folderUnchecked)
         #expect(error.title == L10n.tr(Self.uncheckedTitleKey))
         #expect(error.message == L10n.tr(Self.uncheckedKey))
         #expect(error.remediation == L10n.tr(Self.uncheckedRemediationKey))
@@ -117,7 +127,7 @@ struct Issue329CopyInItsOwnPlaceTests {
         // A rescan asks the same check and is refused the same way.
         #expect(manager.hasRescanableFolderErrors == false)
         let page = try #require(manager.folderUserError(folderID: "copy"))
-        #expect(page.category == .folderIsACopy)
+        #expect(page.category == .folderNotItsDirectory)
         #expect(page.message == L10n.tr(Self.copyKey))
         // Not a vault whose directory cannot be reached: no Reconnect card.
         #expect(manager.unreachableFolders.isEmpty)
@@ -130,6 +140,138 @@ struct Issue329CopyInItsOwnPlaceTests {
         #expect(manager.hasRescanableFolderErrors)
         #expect(try #require(manager.folderUserError(folderID: "unchecked")).title == L10n.tr(Self.uncheckedTitleKey))
         #expect(manager.unreachableFolders.isEmpty)
+    }
+
+    @MainActor
+    @Test("The errors card's rescan offer and its link count the vaults it lists; a folder that could not be checked never links to the reconnect section")
+    func errorsCardCountsTheVaultsItLists() throws {
+        let manager = SyncthingManager()
+        manager._testSetFolders(["gone", "other-folder", "unchecked", "generic"].map { id in
+            SyncthingManager.FolderInfo(id: id, label: id, path: "/Obsidian/\(id)", type: "sendreceive", paused: false, deviceIDs: [])
+        })
+        let statuses: [String: SyncthingManager.FolderStatusInfo] = [
+            "gone": Self.status("folder_path_missing", "folder path missing"),
+            "other-folder": Self.status("folder_not_its_directory", Self.notItsDirectory),
+            "unchecked": Self.status("folder_directory_unchecked", Self.unchecked),
+            "generic": Self.status("unknown_error", "something went wrong"),
+        ]
+        func card(_ ids: [String]) -> (listed: [String], rescan: Bool, link: String?) {
+            manager._testSetFolderStatuses(statuses.filter { ids.contains($0.key) })
+            return (manager.folderIDsOnTheErrorsCard, manager.hasRescanableFolderErrors, manager.folderErrorsTroubleshootingURL?.fragment)
+        }
+
+        // A vault whose folder is gone has its own card with Reconnect; it
+        // brings neither the rescan nor the reconnect link back to a card
+        // that lists only a vault with another folder in its place.
+        let goneAndOther = card(["gone", "other-folder"])
+        #expect(goneAndOther.listed == ["other-folder"])
+        #expect(goneAndOther.rescan == false)
+        #expect(goneAndOther.link == nil)
+        #expect(manager.unresolvedIssues.first { $0.kind == .folderErrors }?.count == 1)
+
+        let uncheckedOnly = card(["unchecked"])
+        #expect(uncheckedOnly.rescan)
+        #expect(uncheckedOnly.link == "folder-could-not-be-checked")
+
+        let uncheckedAndGeneric = card(["unchecked", "generic"])
+        #expect(uncheckedAndGeneric.rescan)
+        #expect(uncheckedAndGeneric.link == nil)
+
+        let otherAndGeneric = card(["other-folder", "generic"])
+        #expect(otherAndGeneric.rescan)
+        #expect(otherAndGeneric.link == nil)
+
+        // As before: a vault a rescan may help, and nothing else.
+        let genericOnly = card(["generic"])
+        #expect(genericOnly.rescan)
+        #expect(genericOnly.link == "bookmark-access-expired")
+    }
+
+    // MARK: - Removing such a vault
+
+    /// A vault accepted through "Choose Vault…" remembers its folder name,
+    /// and the name stands for consent to sync into the directory of that
+    /// name (#52, decision 007). Removed while another folder lies in its
+    /// place, the vault's share accepted again went into that folder
+    /// without the question — the card's second way combined the share with
+    /// what may be a copy (#331). Nothing here runs the engine.
+    @MainActor
+    private final class RemovalRig {
+        let folderID = "issue329-removal-\(UUID().uuidString)"
+        let suiteName = "issue329-removal-\(UUID().uuidString)"
+        let defaults: UserDefaults
+        let sandbox: URL
+        let manager = SyncthingManager()
+        let vaultManager = VaultManager()
+        var root: URL { sandbox.appendingPathComponent("Obsidian", isDirectory: true) }
+        var workPath: String { (root.path as NSString).appendingPathComponent("Work") }
+
+        init() throws {
+            defaults = UserDefaults(suiteName: suiteName)!
+            sandbox = FileManager.default.temporaryDirectory
+                .appendingPathComponent("issue329-removal-\(UUID().uuidString)", isDirectory: true)
+            // The folder in the vault's place: notes, and a `.stfolder` of
+            // its own.
+            let work = root.appendingPathComponent("Work", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: work.appendingPathComponent(".stfolder", isDirectory: true),
+                withIntermediateDirectories: true
+            )
+            try Data("an older note\n".utf8).write(to: work.appendingPathComponent("note.md"))
+            manager._testUseRemoval(bridge: { _ in nil }, defaults: defaults)
+            let token = manager._testBeginReconcile()
+            manager._testFinishReconcile(token, finding: FolderPathReconciler.Outcome())
+            vaultManager._testSetAccess(accessible: true, detectedVaults: [], obsidianDirectoryURL: root)
+            ManualShareTargetStore.setTarget("Work", forFolder: folderID, underRoot: ManualShareTargetStore.rootKey(root.path))
+        }
+
+        /// The accept's own decision for the vault's share, offered again.
+        func destination() -> ShareTargetDecision? {
+            vaultManager.previewShareDestination(folderID: folderID, label: "Work", syncthingManager: manager)
+        }
+
+        func tearDown() {
+            ManualShareTargetStore.forgetConsent(forFolder: folderID)
+            defaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: sandbox)
+        }
+    }
+
+    @MainActor
+    @Test("Removing a vault whose folder was refused, could not be checked, or whose state is not known makes its share ask before it goes into the folder in its place", arguments: [
+        "folder_not_its_directory",
+        "folder_directory_unchecked",
+        "no status known",
+    ])
+    func removalAsksBeforeTheFolderInItsPlace(state: String) throws {
+        let rig = try RemovalRig()
+        defer { rig.tearDown() }
+        #expect(rig.manager.pathSettlement.settled)
+        if state != "no status known" {
+            rig.manager._testSetFolderStatuses([rig.folderID: Self.status(state, state == "folder_not_its_directory" ? Self.notItsDirectory : Self.unchecked)])
+        }
+        // Until the removal, the remembered name stands for consent.
+        #expect(rig.destination() == .path(rig.workPath))
+
+        #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
+        #expect(rig.destination() == .requiresMergeConfirmation(path: rig.workPath, targetName: "Work"))
+        // The name stays: the share still arrives under it, once asked.
+        #expect(ManualShareTargetStore.target(forFolder: rig.folderID) == "Work")
+    }
+
+    @MainActor
+    @Test("Removing a vault whose state is known and is no such refusal leaves its remembered folder name the consent (#52)")
+    func removalOfAKnownVaultKeepsTheConsent() throws {
+        let rig = try RemovalRig()
+        defer { rig.tearDown() }
+        rig.manager._testSetFolderStatuses([rig.folderID: SyncthingManager.FolderStatusInfo(payload: .init(
+            state: "idle", stateChanged: "2026-12-03T10:00:00Z", completionPct: 100,
+            globalBytes: 0, globalFiles: 1, localBytes: 0, localFiles: 1, needBytes: 0, needFiles: 0,
+            inProgressBytes: 0, errorReason: nil, errorMessage: nil, errorPath: nil, errorChanged: nil
+        ))])
+
+        #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
+        #expect(rig.destination() == .path(rig.workPath))
     }
 
     // MARK: - The texts, in all four languages
@@ -152,7 +294,7 @@ struct Issue329CopyInItsOwnPlaceTests {
 
     @Test("Every language has the texts; none names a path or the marker; the check's never says copy; the copy's names Choose Vault… and no selection")
     func textsInEveryLanguage() throws {
-        let keys = [Self.copyKey, Self.uncheckedTitleKey, Self.uncheckedKey, Self.uncheckedRemediationKey]
+        let keys = [Self.titleKey, Self.copyKey, Self.uncheckedTitleKey, Self.uncheckedKey, Self.uncheckedRemediationKey]
         for language in Self.languages {
             let strings = try TestSupport.localizedStrings(language.code)
             for key in keys {
@@ -161,7 +303,9 @@ struct Issue329CopyInItsOwnPlaceTests {
                 #expect(!text.localizedCaseInsensitiveContains("marker"), "\(language.code): \(text)")
                 #expect(!text.contains("stfolder"), "\(language.code): \(text)")
             }
-            for key in [Self.uncheckedTitleKey, Self.uncheckedKey, Self.uncheckedRemediationKey] {
+            // Neither the check's card nor the other folder's title says
+            // copy: the title is read as what was found.
+            for key in [Self.titleKey, Self.uncheckedTitleKey, Self.uncheckedKey, Self.uncheckedRemediationKey] {
                 let text = try #require(strings[key])
                 #expect(!text.localizedCaseInsensitiveContains(language.copy), "\(language.code): \(text)")
             }
@@ -176,8 +320,8 @@ struct Issue329CopyInItsOwnPlaceTests {
 
     @MainActor
     @Test("The design preview shows each card, on the Sync tab and on the vault's page", arguments: [
-        ("copy-in-place", "The Folder Found Is a Copy"),
-        ("copy-in-place-page", "The Folder Found Is a Copy"),
+        ("copy-in-place", titleKey),
+        ("copy-in-place-page", titleKey),
         ("folder-unchecked", uncheckedTitleKey),
         ("folder-unchecked-page", uncheckedTitleKey),
     ])
@@ -297,11 +441,11 @@ extension EngineBridgeSuites {
 
             let refused = try #require(await rig.status(reason: "folder_not_its_directory"))
             let card = SyncUserError.fromFolderStatus(reason: refused.errorReason, message: refused.errorMessage)
-            #expect(card.category == .folderIsACopy)
+            #expect(card.category == .folderNotItsDirectory)
             #expect(card.message == L10n.tr(Issue329CopyInItsOwnPlaceTests.copyKey))
 
             let rescan = try #require(SyncBridgeService.rescanFolder(folderID: rig.folderID))
-            #expect(SyncUserError.from(rawMessage: rescan).category == .folderIsACopy, "\(rescan)")
+            #expect(SyncUserError.from(rawMessage: rescan).category == .folderNotItsDirectory, "\(rescan)")
             // What the vault page's Rescan Vault row shows for that refusal:
             // the card's words, not a missing folder.
             #expect(
@@ -310,10 +454,10 @@ extension EngineBridgeSuites {
                 "\(rescan)"
             )
             let filters = try #require(rig.writeFilters(["*.tmp"]))
-            #expect(SyncUserError.from(rawMessage: filters).category == .folderIsACopy, "\(filters)")
+            #expect(SyncUserError.from(rawMessage: filters).category == .folderNotItsDirectory, "\(filters)")
 
             let manager = rig.manager(with: refused)
-            #expect(manager.folderUserError(folderID: rig.folderID)?.category == .folderIsACopy)
+            #expect(manager.folderUserError(folderID: rig.folderID)?.category == .folderNotItsDirectory)
             #expect(manager.hasRescanableFolderErrors == false)
 
             // The vault's own `.stfolder` back in its place: the engine goes
@@ -357,6 +501,18 @@ extension EngineBridgeSuites {
             #expect(rig.manager(with: back).folderUserError(folderID: rig.folderID) == nil)
         }
 
+        static let earlierErrorText = "dial tcp 192.0.2.1:22000: i/o timeout"
+
+        /// What an earlier request left raised: a network error, which the
+        /// refused rescans of this one must not leave in place.
+        @MainActor
+        static func plantAnEarlierError(on manager: SyncthingManager) -> SyncUserError {
+            let earlier = SyncUserError.from(rawMessage: earlierErrorText, fallbackTitle: L10n.tr("Could Not Start Sync"))
+            manager._testRaise(error: earlierErrorText, userError: earlier)
+            #expect(manager.userError == earlier)
+            return earlier
+        }
+
         /// A return to the app asks the engine to rescan every vault, and
         /// when every rescan is refused the last refusal was raised above
         /// the vault cards as "Could Not Start Sync — VaultSync reported an
@@ -364,8 +520,12 @@ extension EngineBridgeSuites {
         /// card: what is raised, if anything, says the card's own words —
         /// nothing at all once the fix for #374 leaves such refusals to the
         /// card — and nothing stays once the vault's own folder is back.
+        /// An error an earlier request raised is planted first: a request
+        /// that reached the engine and had every rescan refused replaces it
+        /// with the card's words or clears it, with the fix for #374 or
+        /// without, and only a request that never asked the engine leaves it.
         @MainActor
-        @Test("A return to the app over a vault with a copy in its place raises nothing but the card's words, and nothing stays once its own folder is back")
+        @Test("A return to the app over another folder in a vault's place raises nothing but the card's words, and nothing stays once its own folder is back")
         func foregroundSyncOverACopyInPlace() async throws {
             let rig = try await Rig()
             let manager = rig.adoptingManager()
@@ -377,10 +537,13 @@ extension EngineBridgeSuites {
             try FileManager.default.moveItem(at: copied, to: rig.stfolder)
             _ = try #require(await rig.status(reason: "folder_not_its_directory"))
 
+            let earlier = Self.plantAnEarlierError(on: manager)
             await manager.performForegroundSync()
+            #expect(manager.userError != earlier, "the request never asked the engine")
+            #expect(manager.error != Self.earlierErrorText)
             if let raised = manager.userError {
-                #expect(raised.category == .folderIsACopy, "\(manager.error ?? "")")
-                #expect(raised.title == L10n.tr("The Folder Found Is a Copy"))
+                #expect(raised.category == .folderNotItsDirectory, "\(manager.error ?? "")")
+                #expect(raised.title == L10n.tr(Issue329CopyInItsOwnPlaceTests.titleKey))
                 #expect(raised.message == L10n.tr(Issue329CopyInItsOwnPlaceTests.copyKey))
             }
 
@@ -402,7 +565,10 @@ extension EngineBridgeSuites {
             try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: rig.stfolder.path)
             _ = try #require(await rig.status(reason: "folder_directory_unchecked"))
 
+            let earlier = Self.plantAnEarlierError(on: manager)
             await manager.performForegroundSync()
+            #expect(manager.userError != earlier, "the request never asked the engine")
+            #expect(manager.error != Self.earlierErrorText)
             if let raised = manager.userError {
                 #expect(raised.category == .folderUnchecked, "\(manager.error ?? "")")
                 #expect(raised.title == L10n.tr(Issue329CopyInItsOwnPlaceTests.uncheckedTitleKey))

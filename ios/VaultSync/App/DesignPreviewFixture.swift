@@ -33,7 +33,7 @@ enum DesignPreviewFixture {
         /// Path Missing" card, with the engine's path of the folder in the
         /// status as on a device, and the Location row under it.
         case vaultFolderMissing = "vault-folder-missing"
-        /// A vault with another folder in its own place, most likely a copy
+        /// A vault with another folder in its own place, which may be a copy
         /// put there (#329): its card under Sync Issues, with no rescan
         /// offered. The `-page` screen opens the vault's page, where the
         /// card carries its title.

@@ -214,12 +214,12 @@ struct SyncIssuesView: View {
         case .vaultInSelectedFolderItself, .selectedFolderNotObsidiansOwn:
             anchor = "vault-syncs-but-never-appears-in-obsidian"
         case .folderErrors:
-            // Where no errored vault can be helped by a rescan — its folder
-            // moved or deleted, a copy in its place (#65, #329) — the section
-            // on reconnecting and rescanning would misdirect. Each vault's
-            // own card links to its section.
-            guard syncthingManager.hasRescanableFolderErrors else { return nil }
-            anchor = "bookmark-access-expired"
+            // Decided over the vaults the card lists: the section on
+            // reconnecting and rescanning only where it can help, never for
+            // another folder in a vault's place or a folder that could not
+            // be checked (#65, #329). Each vault's own card links to its
+            // section.
+            return syncthingManager.folderErrorsTroubleshootingURL
         case .disconnectedPeers:
             anchor = "required-device-disconnected"
         case .pendingShares:
