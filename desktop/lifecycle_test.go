@@ -17,17 +17,15 @@ import (
 // Setup stops waiting for an engine whose
 // supervisor already gave up, instead of waiting out the whole minute.
 func TestIssue175_SetupNoticesAFailedTemporaryEngine(t *testing.T) {
-	// A supervisor that gives up at once: another one holds the engine.
+	// A supervisor that gives up: its engine ends at once, with an error.
+	// (Beside another run of VaultSync's that holds the engine, setup
+	// waits for that run's engine instead, #419.)
 	eng, st := engineFixture(t)
-	unlock, err := lockFile(eng.lay.Lock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unlock()
+	fakeEngineBinary(t, eng.lay, "1")
 	start := time.Now()
 	sup := superviseInBackground(context.Background(), eng, st)
-	err = waitEngine(context.Background(), syncthing.NewClient("http://127.0.0.1:1", "k"), time.Minute, sup)
-	if !errors.Is(err, ErrEngineRunning) {
+	err := waitEngine(context.Background(), syncthing.NewClient("http://127.0.0.1:1", "k"), time.Minute, sup, sup.notReadyYet)
+	if err == nil || !strings.Contains(err.Error(), "the sync engine stopped") {
 		t.Fatalf("got %v", err)
 	}
 	// Stopping an engine that already ended does not wait out the grace.
