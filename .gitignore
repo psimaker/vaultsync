@@ -32,18 +32,6 @@ go/vendor/
 *.key
 *.p8
 
-# AI agent files (not tracked)
-.omc/
-.claude/
-state/
-CLAUDE.md
-AGENTS.md
-DEVLOG.md
-PHASES.md
-
-# Local review configuration (not tracked)
-.coderabbit*
-
 # App Store metadata (internal)
 appstore/
 appstoremetadata/
@@ -52,7 +40,6 @@ appstoremetadata/
 docs/release-checklist.md
 docs/relay-activation-release-checklist.md
 docs/app-store-connect-relay.md
-docs/superpowers/
 
 # Go build artifact (binary named after the dir)
 /notify/notify
