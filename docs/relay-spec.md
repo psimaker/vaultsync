@@ -289,7 +289,7 @@ The container reads its own Syncthing Device ID automatically from `/rest/system
 ### Authentication
 
 - No API keys or user accounts. The Syncthing Device ID is a routing identifier; trigger v1 does not cryptographically authenticate the sender
-- Provisioning sends the StoreKit signed transaction (JWS), verified offline against Apple's certificate chain; the verified expiry gates the subscription server-side (an expired or revoked subscription stops receiving pushes). Compatibility requests from older apps can only refresh an exact pre-existing legacy mapping until the published cutoff
+- Provisioning sends the StoreKit signed transaction (JWS), verified offline against Apple's certificate chain; the verified expiry gates the subscription server-side (an expired or revoked subscription stops receiving pushes). Compatibility requests from older apps can only refresh an exact pre-existing legacy mapping until the cutoff on October 31, 2026
 - App Store Server Notifications are authenticated by Apple's signature alone; the route has no other caller and accepts nothing unsigned. A verified renewal extends the stored expiry, and a verified refund or revocation ends it
 - Trigger requests are matched by Device ID — only Device IDs with an active, non-expired subscription receive push notifications
 - Rate limiting per Device ID: 60 requests/minute for provisioning, 10 triggers/minute
