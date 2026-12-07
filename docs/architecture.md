@@ -21,16 +21,16 @@ VaultSync embeds Syncthing's Go reference implementation as an iOS library via g
 
 - **Foreground** — Syncthing runs unrestricted: immediate, continuous sync.
 - **Background** — `BGAppRefreshTask` (requested ~15 min out; iOS decides the actual timing) + `BGProcessingTask` (overnight catch-up: multi-minute budget while charging with network) + `BGContinuedProcessingTask` (iOS 26+, longer runtime for user-initiated tasks). A ~30s grace window after backgrounding lets in-flight work finish. Who owns the engine between the scene and a background run is one claimed state (`SyncLifecycleState`): a background stop is claimed before it runs, adoption is refused meanwhile, and a manager without the claim never restarts a stopped engine (decision 040).
-- **Push (Cloud Relay)** — optional. Near-realtime `server → iPhone` wake-ups via APNs silent push. See [relay-spec.md](relay-spec.md).
+- **Background Sync (VaultSync Plus)** — optional. After a change on the server, the notification helper asks the relay to send an APNs silent push; VaultSync syncs in the background once iOS delivers it, usually within moments. iOS decides when. See [relay-spec.md](relay-spec.md).
 
 VaultSync is intentionally **asymmetric**:
 
 | Direction | Path |
 |---|---|
-| **Server → iPhone** | `vaultsync-notify` spots outgoing changes → Cloud Relay silent push → VaultSync wakes and pulls. |
+| **Server → iPhone** | `vaultsync-notify` spots outgoing changes → the relay sends a silent push → VaultSync wakes once iOS delivers it and pulls. |
 | **iPhone → Server** | iOS doesn't guarantee timely background execution for local edits. The reliable path is to open VaultSync and let embedded Syncthing run in the foreground — a [Shortcuts automation](instant-upload.md) can do that automatically whenever you leave Obsidian. |
 
-Cloud Relay is a `server → iPhone` *acceleration* path, not a guarantee of symmetric real-time background sync.
+Background Sync speeds up `server → iPhone` only. It does not make background sync symmetric, and iOS decides when a wake-up arrives.
 
 ### Relay and sync proof hierarchy
 
@@ -236,9 +236,7 @@ direct peer, block provenance, future delivery, or global sync health. The
 fresh post-authorization cursor/wall-clock/generation/`ItemFinished` download
 gate is part of the released flow and is covered by injected event streams plus
 byte-exact artifacts from isolated local Syncthing instances. Cleanup remains
-evidence-orthogonal. The publication, rollout, rollback, and release-gate
-evidence is retained in the linked readiness documents.
-See [helper runtime and packaging readiness](helper-runtime-packaging-readiness.md).
+evidence-orthogonal.
 The app-side scope, compatibility, persistence, consent, and rollback boundaries
 are documented in
 [app capability, pairing, and namespace readiness](app-capability-pairing-namespace-readiness.md)
@@ -302,11 +300,11 @@ Minimal API exported via gomobile. Only primitives + `string` + `[]byte` cross t
 | `App/` | `VaultSyncApp` entry point, `AppDelegate` (push + background tasks) |
 | `Models/` | data types (`SyncEventItem`, `IgnorePreset`, `RelayProvisionStatus`, …) |
 | `ViewModels/` | `SetupChecklistViewModel` |
-| `Views/` | SwiftUI views (Content, Onboarding, Cloud Relay, Relay Diagnostics, Sync Issues, Conflicts, QR scanner, …) |
+| `Views/` | SwiftUI views (Content, Onboarding, VaultSync Plus, Relay Diagnostics, Sync Issues, Conflicts, QR scanner, …) |
 | `Services/` | `SyncBridgeService`, `SyncthingManager`, `BackgroundSyncService`, `RelayService`, `KeychainService`, `SubscriptionManager`, `TipJarManager`, `BookmarkService`, `VaultManager`, `SyncHistoryStore` |
 | `Resources/` · `*.lproj/` | assets, theme, localization helpers (en, de, es, zh-Hans) |
 
-The optional `notify/` sidecar watches Syncthing on the homeserver and sends APNs wake-ups; see [relay-spec.md](relay-spec.md) for the protocol and [troubleshooting.md](troubleshooting.md) for end-user issues.
+The optional notification helper (`notify/`, `vaultsync-notify`) watches Syncthing on the homeserver and asks the relay to send APNs wake-ups; see [relay-spec.md](relay-spec.md) for the protocol and [troubleshooting.md](troubleshooting.md) for end-user issues.
 
 ## 🏠 VaultSync Hub (`hub/`)
 

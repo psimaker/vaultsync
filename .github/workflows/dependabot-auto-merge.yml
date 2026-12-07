@@ -7,7 +7,7 @@ name: Dependabot auto-merge
 # Notify Tests, Hub Tests and the govulncheck gates all compile and run the
 # changed module on pull_request), so a green PR is meaningful for them.
 # A merged /go bump still needs an xcframework rebuild before the next archive
-# (AGENTS.md handoff rule) — the bump itself is safe to land.
+# (the app links the bridge as a prebuilt framework) — the bump itself is safe to land.
 #
 # Deliberately NOT auto-merged — left for manual review — because their
 # changed code never runs on a pull_request, so a green PR proves nothing:

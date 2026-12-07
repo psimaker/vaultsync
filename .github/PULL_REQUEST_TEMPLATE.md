@@ -1,22 +1,24 @@
-<!-- PR titles follow Conventional Commits (feat:, fix:, docs:, chore:, ci: …);
-     PRs are squash-merged, so the title becomes the commit subject on main. -->
+<!-- The title is a Conventional Commit (feat:, fix:, docs:, …). Pull requests are squash-merged, so the title becomes the commit subject on main. -->
 
-## What & why
-<!-- One or two sentences: what changes and why. Link the issue if there is one. -->
+## Summary
 
-## Component(s)
-- [ ] go (bridge / Syncthing)
-- [ ] ios (app / widget)
-- [ ] hub (Hub / setup script)
-- [ ] desktop (agent / menu-bar app)
-- [ ] notify (relay)
-- [ ] docs / CI
+<!-- One to three sentences: what changes and why. Add "Fixes #123" if it closes an issue. -->
+
+## Changes
+
+-
 
 ## Testing
-- [ ] `cd go && make patch && go test -tags noassets ./bridge -timeout 20m`
-- [ ] `cd notify && go test ./...`
-- [ ] `cd hub && go test ./... -race && go vet ./...`
-- [ ] `cd desktop && go test ./... -race && go vet ./...`
-- [ ] iOS build / `xcodebuild test`
-- [ ] `ios/scripts/sync-proof-privacy-lint.sh` (a log line changed)
-- [ ] Not applicable
+
+<!-- The commands you ran, or the cases you checked by hand. -->
+
+## Notes
+
+<!-- Optional: risk, follow-up work, anything a reviewer should know. -->
+
+## Checklist
+
+- [ ] Tests added or updated
+- [ ] CHANGELOG entry for a user-visible change
+- [ ] New strings added to all four `Localizable.strings`
+- [ ] Documentation updated
