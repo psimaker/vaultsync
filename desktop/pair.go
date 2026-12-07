@@ -24,7 +24,7 @@ import (
 )
 
 // Pairing this computer with a Hub and setting up one vault. The doctrine is
-// the app's (AGENTS.md rules 1, 2, 3, 7, 8): the code goes to the one Hub the
+// the app's (decisions 001, 002, 003, 007, 008): the code goes to the one Hub the
 // person chose (decision 045); a folder that holds files syncs only with
 // their explicit consent and only with a vault this pairing created; nothing
 // is ever merged, moved, re-pointed or deleted; every check runs again right
