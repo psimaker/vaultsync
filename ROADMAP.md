@@ -11,7 +11,7 @@ VaultSync is self-hosted sync for Obsidian: an app for iPhone and iPad, a Hub th
 In no fixed order:
 
 - **Version history on iPhone.** Browse and restore earlier versions of a note, and notes deleted in the last 30 days, from the versions the Hub keeps ([#272](https://github.com/psimaker/vaultsync/issues/272)).
-- **VaultSync for Mac and Linux out of preview.** Update notices, start at login, and installation through Homebrew ([#303](https://github.com/psimaker/vaultsync/issues/303), [#265](https://github.com/psimaker/vaultsync/issues/265), [#176](https://github.com/psimaker/vaultsync/issues/176)).
+- **VaultSync for Mac and Linux out of preview.** Update notices, a setting for opening at login, and installation through Homebrew ([#303](https://github.com/psimaker/vaultsync/issues/303), [#265](https://github.com/psimaker/vaultsync/issues/265), [#176](https://github.com/psimaker/vaultsync/issues/176)).
 - **A notes window on the computer.** Read and edit Markdown notes in the desktop apps ([#347](https://github.com/psimaker/vaultsync/issues/347)).
 - **The Hub in app catalogs.** Listings for common self-hosting platforms ([#177](https://github.com/psimaker/vaultsync/issues/177)).
 
