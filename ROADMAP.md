@@ -1,0 +1,31 @@
+# Roadmap
+
+VaultSync is self-hosted sync for Obsidian: an app for iPhone and iPad, a Hub that runs on your own server, and apps for Mac and Linux. This page shows what is being worked on and what is planned. It gives directions, not dates. Shipped changes are in the [changelog](CHANGELOG.md).
+
+## Now
+
+**Version 3.1, a reliability release.** Fixes across the iPhone app, the Hub, and VaultSync for Mac and Linux. The focus is on recovery when a vault folder was moved, copied or removed, on conflict handling, and on an updated notification helper. Open items are in the [3.1 milestone](https://github.com/psimaker/vaultsync/milestone/5).
+
+## Next
+
+In no fixed order:
+
+- **Version history on iPhone.** Browse and restore earlier versions of a note, and notes deleted in the last 30 days, from the versions the Hub keeps ([#272](https://github.com/psimaker/vaultsync/issues/272)).
+- **VaultSync for Mac and Linux out of preview.** Update notices, start at login, and installation through Homebrew ([#303](https://github.com/psimaker/vaultsync/issues/303), [#265](https://github.com/psimaker/vaultsync/issues/265), [#176](https://github.com/psimaker/vaultsync/issues/176)).
+- **A notes window on the computer.** Read and edit Markdown notes in the desktop apps ([#347](https://github.com/psimaker/vaultsync/issues/347)).
+- **The Hub in app catalogs.** Listings for common self-hosting platforms ([#177](https://github.com/psimaker/vaultsync/issues/177)).
+
+## Later
+
+- **Sync without a server.** A Mac or Linux computer takes the Hub's role ([#325](https://github.com/psimaker/vaultsync/issues/325)).
+- **VaultSync for Windows** ([#217](https://github.com/psimaker/vaultsync/issues/217)).
+- **VaultSync for Android** ([#326](https://github.com/psimaker/vaultsync/issues/326)).
+- **New vaults from the iPhone.** Create a vault on the Hub without a terminal ([#206](https://github.com/psimaker/vaultsync/issues/206)).
+
+## Not planned
+
+- A hosted service that stores your notes. VaultSync syncs between devices you own.
+
+## Feedback
+
+To ask for a feature, open an issue. To support an existing request, add a thumbs-up to it. Bug reports are welcome in the [issue tracker](https://github.com/psimaker/vaultsync/issues).

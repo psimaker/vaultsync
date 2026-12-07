@@ -200,6 +200,7 @@ Full build, signing, and test steps: [docs/setup.md](docs/setup.md).
 
 | Doc | What it covers |
 |---|---|
+| [ROADMAP.md](ROADMAP.md) | What is in progress and what is planned |
 | [docs/hub.md](docs/hub.md) | VaultSync Hub: one-link server stack, pairing codes, guarantees |
 | [hub/README.md](hub/README.md) | The Hub's coordinator: its parts, tests, environment and releases |
 | [desktop/README.md](desktop/README.md) | VaultSync for Mac and Linux: the desktop agent and its menu-bar app — parts, tests and releases |
