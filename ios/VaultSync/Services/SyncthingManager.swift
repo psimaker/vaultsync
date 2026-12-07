@@ -3647,7 +3647,7 @@ final class SyncthingManager {
     /// read — an `{"error": …}` object instead of a list (#182) — or when its
     /// output cannot be decoded. Used internally by every read-modify-write
     /// flow so a failed read can never silently cause `.stignore` to be
-    /// overwritten with an empty list (CodeRabbit data-loss guard).
+    /// overwritten with an empty list (data-loss guard).
     private func readIgnorePatternsOrNil(folderID: String) -> [String]? {
         Self.readIgnorePatternsFromBridge(folderID: folderID)
     }
