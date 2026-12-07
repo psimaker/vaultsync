@@ -1,8 +1,8 @@
 # vaultsync-notify
 
-Small sidecar that watches your Syncthing instance and sends a **wake-up signal** to the VaultSync Cloud Relay when your server changes. The relay forwards a silent APNs push, so VaultSync syncs promptly instead of waiting for the next background refresh. No file content or metadata leaves your server — only a Device ID.
+The notification helper for VaultSync Plus. It watches your Syncthing instance and, when your server changes, asks the relay to send a **wake-up** to your iPhone or iPad as a silent APNs push. VaultSync syncs in the background once iOS delivers it, usually within moments; iOS decides when. No file content or metadata leaves your server, only a Device ID.
 
-> Cloud Relay accelerates **server → iPhone** only. For **iPhone → server**, open VaultSync (see **Product scope** below).
+> Background Sync covers **server → iPhone** only. For **iPhone → server**, open VaultSync (see **Product scope** below).
 
 ---
 
@@ -210,9 +210,7 @@ This is helper readiness, not app evidence. The released app does not call these
 paths. No app-authored runtime request has established product upload evidence,
 no response has passed a fresh post-authorization iPhone `ItemFinished`, and no
 same-chain roundtrip exists. Upload, download, and roundtrip therefore remain
-unset; cleanup remains separate from evidence. See
-[`../docs/helper-runtime-packaging-readiness.md`](../docs/helper-runtime-packaging-readiness.md)
-for the exact support, privacy, compatibility, and rollback boundary.
+unset; cleanup remains separate from evidence.
 
 **Doctor mode** — preflight checks with actionable failures (Compose reads `.env` for you):
 
@@ -248,12 +246,12 @@ rows omit it.
 
 ## 📡 Product scope
 
-Cloud Relay accelerates `server → iPhone` by waking VaultSync when the homeserver has outgoing changes. The container watches two Syncthing event types and ignores everything else:
+Background Sync speeds up `server → iPhone`: the helper asks the relay to wake VaultSync when the homeserver has outgoing changes. The container watches two Syncthing event types and ignores everything else:
 
 - **`LocalIndexUpdated`** — a direct change on the homeserver itself.
 - **`FolderCompletion`** with `needItems > 0` or `needBytes > 0` — a remote peer is behind and should be woken.
 
-`iPhone → server` stays foreground-first on iOS: open VaultSync to push local edits back. Background refresh may help opportunistically. The released product has no controlled helper upload path: the optional, unpublished diagnostics endpoints above have no released app caller and set no upload evidence. See the [Cloud Relay spec](../docs/relay-spec.md) for the protocol.
+`iPhone → server` stays foreground-first on iOS: open VaultSync to push local edits back. Background refresh may help opportunistically. The released product has no controlled helper upload path: the optional, unpublished diagnostics endpoints above have no released app caller and set no upload evidence. See the [relay specification](../docs/relay-spec.md) for the protocol.
 
 ---
 
@@ -271,6 +269,6 @@ docker build -t vaultsync-notify .  # Docker image
 
 Only the Syncthing Device ID is sent to the relay, as a routing identifier. No file names, folder names, file sizes, or other metadata leave your server.
 
-Operational logs contain fixed states, error categories, status codes, bounded counts, and durations. They do not contain Device IDs, folder IDs, event markers, local or Relay endpoint URLs, config paths, Syncthing API keys, pairing/namespace values, or raw request/response bodies. The default Trigger-v1 helper keeps the API key and watched-folder selection in process memory. Only the explicitly configured diagnostics runtime creates its separate protected credential and namespace-mapping state described above; that state is never synchronized or sent to Cloud Relay.
+Operational logs contain fixed states, error categories, status codes, bounded counts, and durations. They do not contain Device IDs, folder IDs, event markers, local or Relay endpoint URLs, config paths, Syncthing API keys, pairing/namespace values, or raw request/response bodies. The default Trigger-v1 helper keeps the API key and watched-folder selection in process memory. Only the explicitly configured diagnostics runtime creates its separate protected credential and namespace-mapping state described above; that state is never synchronized or sent to the relay.
 
 Licensed [MPL-2.0](../LICENSE).

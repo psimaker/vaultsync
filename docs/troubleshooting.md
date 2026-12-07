@@ -310,7 +310,7 @@ VaultSync re-derives every vault's location from your Obsidian folder on launch,
 
 ## Background Sync Not Working
 
-iOS controls background time and may delay or skip it. Cloud Relay makes `server → iPhone` feel near-realtime; `iPhone → server` is reliable only when VaultSync is open.
+iOS controls background time and may delay or skip it. With VaultSync Plus, Background Sync wakes VaultSync after a change on the server, usually within moments, but iOS still decides when. `iPhone → server` is reliable only when VaultSync is open.
 
 **Looks like:** last sync goes stale; sync works in the foreground but not when the app is closed.
 
