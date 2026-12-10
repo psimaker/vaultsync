@@ -40,6 +40,10 @@ This file covers VaultSync for Mac and Linux: the `vaultsync` command, VaultSync
 - `vaultsync setup` and `pair` say when Syncthing is migrating its database, instead of showing a decode error ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 - A settings change that Syncthing answers with its database-migration notice, or with any text where an empty answer is expected, no longer counts as made ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 
+### Security
+
+- VaultSync for Mac and Linux is built with Go 1.26.12, which includes the standard-library security fixes listed in the [main changelog](../CHANGELOG.md).
+
 ## [0.3.0] — 2026-11-19
 
 ### Added
