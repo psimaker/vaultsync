@@ -96,7 +96,7 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
         SyncUserError(
             category: .folderNotItsDirectory,
             title: L10n.tr("A Different Folder Is in the Vault's Place"),
-            message: L10n.tr("The folder now in this vault's place is not the folder this vault synced in. It may be a copy put there. While this stands, VaultSync syncs nothing into it or out of it, and your notes there stay as they are. If the vault's own folder still exists, move the folder now in its place somewhere else, then put the vault's own folder back under its name. Otherwise, or if this message is still shown afterwards, remove this vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name. Keep the folder that was in the vault's place until you have copied over the notes only it holds."),
+            message: L10n.tr("The folder now in this vault's place is not the folder this vault synced in. It may be a copy put there. While this stands, VaultSync syncs nothing into it or out of it, and your notes there stay as they are. If the vault's own folder still exists, move the folder now in its place somewhere else, then put the vault's own folder back under its name. Otherwise, or if this message is still shown afterwards, remove this vault on this iPhone and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name. Keep the folder that was in the vault's place until you have copied over the notes only it holds."),
             remediation: "",
             technicalDetails: nil
         )
@@ -392,7 +392,7 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
     /// names no path (#378), and the Sync tab shows no Location row, so the
     /// text says where the original place is shown.
     static var vaultFolderGoneRemediation: String {
-        L10n.tr("If you moved or renamed the folder, move it back to its original place. That place is shown under Location on the vault's page. If it is gone, remove this vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. VaultSync never moves, recreates, or deletes folders on its own.")
+        L10n.tr("If you moved or renamed the folder, move it back to its original place. That place is shown under Location on the vault's page. If it is gone, remove this vault on this iPhone and accept the vault again under Pending Shares once it shows there. VaultSync never moves, recreates, or deletes folders on its own.")
     }
 
     /// A vault whose folder's directory is gone: one text for its card and
