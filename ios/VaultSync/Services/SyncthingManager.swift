@@ -1753,10 +1753,10 @@ final class SyncthingManager {
 
     /// Accept a pending folder offer. Creates the folder locally and shares with offering devices.
     /// `consentedPath` is the one path the user agreed to combine with the
-    /// share (#54, #552); the Go hard floor refuses a target that holds files
-    /// without it, and any other path with it.
-    /// `root` is the selected Obsidian folder: the Go hard floor accepts only
-    /// into a direct subfolder of it (#270).
+    /// share (#54, #552); the check in the bridge refuses a target that holds
+    /// files without it, and any other path with it.
+    /// `root` is the selected Obsidian folder: the check in the bridge accepts
+    /// only into a direct subfolder of it (#270).
     func acceptPendingFolder(folderID: String, label: String, path: String, root: String, consentedPath: String?) -> String? {
         let result = bridgeAcceptPendingFolder(folderID, label, path, root, consentedPath)
         if result == SyncBridgeService.folderAcceptNotConfirmedError {

@@ -156,10 +156,9 @@ func sortPendingFolders(infos []PendingFolderInfo) {
 // to a remote device sharing a folder — the user picks a local directory and
 // the folder is configured to sync with the offering peers.
 //
-// consentedPath is the path whose content the user agreed to combine with the
-// share: the folder a merge question named, or a recorded target (#54, #552).
-// Empty, a target holding more than `.obsidian` is refused, as Swift's
-// `VaultManager.isEmptyVaultListing` decides; a consent for another path refuses.
+// consentedPath is the path the user agreed to combine with the share (#552);
+// an accept into any other path is refused. Without a consent, a target holding
+// more than `.obsidian` is refused, as `VaultManager.isEmptyVaultListing` decides.
 //
 // root is the folder the user selected for their vaults. The share is only
 // accepted into a direct subfolder of it (#270, see notDirectChildError).

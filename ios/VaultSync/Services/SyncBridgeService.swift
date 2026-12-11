@@ -410,9 +410,9 @@ struct SyncBridgeService {
     }
 
     /// Accept a pending folder offer by creating it locally and sharing with offering devices.
-    /// `consentedPath` is the path the user agreed to combine with the share;
-    /// without it the Go hard floor refuses a target that holds content (#54),
-    /// and with it any other path (#552). Nil unless the user confirmed.
+    /// `consentedPath`: after a yes to the merge question, that question's path; else a
+    /// recorded target's own path; else nil. Without it the check in the bridge refuses
+    /// a target that holds content (#54), and with it any other path (#552).
     /// `root` is the selected Obsidian folder; the floor accepts only into a
     /// direct subfolder of it (#270).
     /// - Returns: nil on success, error message on failure.
