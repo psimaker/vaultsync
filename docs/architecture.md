@@ -95,7 +95,7 @@ unchanged.
 #### Opt-in correlated-roundtrip helper runtime — upload and controlled download
 
 [Decisions 021–024](decisions/021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md)
-define the proof and rollout boundaries. Helper 2.0.2 is published and its
+define the proof and rollout boundaries. Helper 2.0.3 is published and its
 immutable digest plus upgrade, downgrade, and forward-recovery path are
 verified. VaultSync 2.0.0 shipped the app-side explicit
 capability, pairing, credential-lifecycle, and namespace-authorization control
