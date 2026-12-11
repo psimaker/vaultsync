@@ -2,13 +2,9 @@ import Foundation
 import Testing
 @testable import VaultSync
 
-/// The steps on three cards end in deleting a folder, or restoring an older
-/// copy over one, that can hold the only copy of a note or another text of
-/// it (#598). Each card says to copy those notes over, keeping both
-/// versions, before anything is deleted or restored, and only once the
-/// vault's notes have arrived in its folder, in every language.
-/// The English text is taken from where the app builds the card, then
-/// looked up in each language's table.
+/// Three cards end in a delete or a restore that can take the only copy of a
+/// note (#598): in every language their steps copy such notes over first, and
+/// the two released cards say they show only while the folders overlap.
 @Suite("Card steps keep every note before anything is deleted or restored (#598)")
 struct Issue598CardStepsTests {
 
@@ -25,14 +21,20 @@ struct Issue598CardStepsTests {
         let arrived: String
         /// Copying the notes set aside back into the vaults.
         let copyBack: String
+        /// What a card calls itself, as the #329 text does.
+        let thisMessage: String
+        /// The folder the different-folder card says to delete last.
+        let otherFolder: String
+        /// Every word the order of the steps is read from.
+        var markers: [String] { [textDiffers, writtenSince, bothVersions, restore, arrived, copyBack] + delete }
         var testDescription: String { code }
     }
 
     static let languages = [
-        Language(code: "en", textDiffers: "every note whose text differs", writtenSince: "written or changed since", bothVersions: "both versions", delete: ["delete"], restore: "restore", arrived: "have arrived", copyBack: "back into"),
-        Language(code: "de", textDiffers: "jede Notiz, deren Text abweicht", writtenSince: "geschrieben oder geändert", bothVersions: "beide Fassungen", delete: ["lösch"], restore: "wieder her", arrived: "angekommen", copyBack: "zurück in"),
-        Language(code: "es", textDiffers: "cada nota cuyo texto sea distinto", writtenSince: "escrita o modificada", bothVersions: "ambas versiones", delete: ["borra", "bórra"], restore: "restaura", arrived: "hayan llegado", copyBack: "de vuelta"),
-        Language(code: "zh-Hans", textDiffers: "文本不同的每条笔记", writtenSince: "写下或更改", bothVersions: "两个版本", delete: ["删除"], restore: "恢复", arrived: "到达", copyBack: "复制回"),
+        Language(code: "en", textDiffers: "every note whose text differs", writtenSince: "written or changed since", bothVersions: "both versions", delete: ["delete"], restore: "restore", arrived: "have arrived", copyBack: "back into", thisMessage: "this message", otherFolder: "the folder that was in the vault's place"),
+        Language(code: "de", textDiffers: "jede Notiz, deren Text abweicht", writtenSince: "geschrieben oder geändert", bothVersions: "beide Fassungen", delete: ["lösch"], restore: "wieder her", arrived: "angekommen", copyBack: "zurück in", thisMessage: "diese Meldung", otherFolder: "den Ordner, der am Platz des Vaults lag"),
+        Language(code: "es", textDiffers: "cada nota cuyo texto sea distinto", writtenSince: "escrita o modificada", bothVersions: "ambas versiones", delete: ["borra", "bórra"], restore: "restaura", arrived: "hayan llegado", copyBack: "de vuelta", thisMessage: "este mensaje", otherFolder: "la carpeta que estaba en el lugar del Vault"),
+        Language(code: "zh-Hans", textDiffers: "文本不同的每条笔记", writtenSince: "写下或更改", bothVersions: "两个版本", delete: ["删除"], restore: "恢复", arrived: "到达", copyBack: "复制回", thisMessage: "此消息", otherFolder: "那个文件夹"),
     ]
 
     /// Where the first of `markers` stands in `text`.
@@ -40,18 +42,23 @@ struct Issue598CardStepsTests {
         markers.compactMap { text.range(of: $0, options: .caseInsensitive)?.lowerBound }.min()
     }
 
-    /// The card the app builds for these folders, paused as the startup
+    /// The cards the app builds for these folders, paused as the startup
     /// check leaves them.
+    @MainActor
+    private static func issues(for folders: [(id: String, path: String)]) -> [SyncthingManager.SyncIssueItem] {
+        let manager = SyncthingManager()
+        manager._testSetFolders(folders.map { folder in
+            SyncthingManager.FolderInfo(id: folder.id, label: folder.id, path: folder.path, type: "sendreceive", paused: true, deviceIDs: [])
+        })
+        return manager.unresolvedIssues
+    }
+
     @MainActor
     private static func card(
         _ kind: SyncthingManager.SyncIssueItem.Kind,
         folders: [(id: String, path: String)]
     ) throws -> SyncthingManager.SyncIssueItem {
-        let manager = SyncthingManager()
-        manager._testSetFolders(folders.map { folder in
-            SyncthingManager.FolderInfo(id: folder.id, label: folder.id, path: folder.path, type: "sendreceive", paused: true, deviceIDs: [])
-        })
-        return try #require(manager.unresolvedIssues.first { $0.kind == kind })
+        try #require(issues(for: folders).first { $0.kind == kind })
     }
 
     private static func text(_ englishKey: String, in language: Language) throws -> String {
@@ -104,6 +111,67 @@ struct Issue598CardStepsTests {
         #expect(arrived < keep, "\(language.code): \(text)")
         #expect(keep < delete, "\(language.code): \(text)")
         #expect(text.contains(language.bothVersions), "\(language.code): \(text)")
+        // The sentence before the delete names the vault's folder twice, so
+        // the delete names the folder it means.
+        #expect(text[delete...].contains(language.otherFolder), "\(language.code): \(text)")
+    }
+
+    @MainActor
+    @Test("Both released cards say first, on a line of their own, that they show only while the folders overlap", arguments: languages)
+    func releasedCardsSayFirstWhileTheyShow(language: Language) throws {
+        let cards = [
+            try Self.card(.nestedFolders, folders: [
+                (id: "outer", path: "/Obsidian/Outer"),
+                (id: "inner", path: "/Obsidian/Outer/Inner"),
+            ]),
+            try Self.card(.pathCollision, folders: [
+                (id: "first", path: "/Obsidian/Notes"),
+                (id: "second", path: "/Obsidian/Notes"),
+            ]),
+        ]
+        for card in cards {
+            let text = try Self.text(card.remediation, in: language)
+            let lines = text.components(separatedBy: "\n")
+            let first = try #require(lines.first)
+            #expect(lines.dropFirst().first?.hasPrefix("1. ") == true, "\(language.code): \(text)")
+            #expect(first.range(of: language.thisMessage, options: .caseInsensitive) != nil, "\(language.code): \(text)")
+            // The order of the steps is read from these words, so the line
+            // before the steps holds none of them.
+            #expect(Self.position(of: language.markers, in: first) == nil, "\(language.code): \(text)")
+        }
+    }
+
+    @MainActor
+    @Test("The cards go once the folders no longer overlap, and stay while a third vault still overlaps")
+    func cardsShowOnlyWhileTheFoldersOverlap() {
+        func shows(_ kind: SyncthingManager.SyncIssueItem.Kind, _ folders: [(id: String, path: String)]) -> Bool {
+            Self.issues(for: folders).contains { $0.kind == kind }
+        }
+        // The inner vault accepted again beside the outer one; with three,
+        // the middle one is still inside the outer one.
+        #expect(!shows(.nestedFolders, [
+            (id: "outer", path: "/Obsidian/Outer"),
+            (id: "inner", path: "/Obsidian/Inner"),
+        ]))
+        #expect(shows(.nestedFolders, [
+            (id: "outer", path: "/Obsidian/Outer"),
+            (id: "middle", path: "/Obsidian/Outer/Middle"),
+            (id: "inner", path: "/Obsidian/Inner"),
+        ]))
+        // One of two vaults removed from the shared folder, then accepted
+        // again in a folder of its own; with three, two still share it.
+        #expect(!shows(.pathCollision, [
+            (id: "first", path: "/Obsidian/Notes"),
+        ]))
+        #expect(!shows(.pathCollision, [
+            (id: "first", path: "/Obsidian/Notes"),
+            (id: "second", path: "/Obsidian/Second"),
+        ]))
+        #expect(shows(.pathCollision, [
+            (id: "first", path: "/Obsidian/Notes"),
+            (id: "second", path: "/Obsidian/Notes"),
+            (id: "third", path: "/Obsidian/Third"),
+        ]))
     }
 
     @MainActor
