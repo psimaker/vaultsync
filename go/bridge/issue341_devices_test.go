@@ -180,27 +180,37 @@ func watchIssue341Connections(t *testing.T) *issue341Connections {
 	return c
 }
 
-// onlyOne requires that the bridge set up exactly one connection to device
-// and never lost it, and returns that connection's type.
-func (c *issue341Connections) onlyOne(t *testing.T, device, when string) string {
+// count returns how many events have been seen so far: a mark to read from.
+func (c *issue341Connections) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.seen)
+}
+
+// unchangedSince requires that the bridge neither set up nor lost a
+// connection to device after mark.
+func (c *issue341Connections) unchangedSince(t *testing.T, mark int, device, when string) {
 	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.seen[mark:] {
+		if data, _ := e.Data.(map[string]string); data["id"] == device {
+			t.Fatalf("%s: the bridge's connection to %s changed: %s %v", when, device, e.Type, data)
+		}
+	}
+}
+
+// types returns the type of every connection the bridge set up to device.
+func (c *issue341Connections) types(device string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var types []string
 	for _, e := range c.seen {
-		data, _ := e.Data.(map[string]string)
-		if data["id"] != device {
-			continue
+		if data, _ := e.Data.(map[string]string); e.Type == events.DeviceConnected && data["id"] == device {
+			types = append(types, data["type"])
 		}
-		if e.Type == events.DeviceDisconnected {
-			t.Fatalf("%s: the bridge lost its connection to %s: %v", when, device, data)
-		}
-		types = append(types, data["type"])
 	}
-	if len(types) != 1 {
-		t.Fatalf("%s: the bridge set up %d connections to %s (%v), want 1", when, len(types), device, types)
-	}
-	return types[0]
+	return types
 }
 
 // peerConnType is the type of the peer's connection to the bridge, as the
@@ -293,6 +303,8 @@ func newIssue341Peers(t *testing.T, peers int, relay *issue341Relay, vaults ...s
 			r.setPeerSharing(t, vault, true)
 		}
 	}
+	// One peer at a time: in its first minute Syncthing dials, on every pass,
+	// each device it is not connected to, also one still in its handshake.
 	for i, r := range rigs {
 		if errMsg := AddDevice(r.peer.id, fmt.Sprintf("Peer %d", i+1)); errMsg != "" {
 			t.Fatalf("AddDevice(peer %d) = %q", i+1, errMsg)
@@ -313,8 +325,6 @@ func newIssue341Peers(t *testing.T, peers int, relay *issue341Relay, vaults ...s
 		if err != nil {
 			t.Fatalf("set the address of peer %d: %v", i+1, err)
 		}
-	}
-	for i, r := range rigs {
 		waitFor(t, fmt.Sprintf("the bridge connected to peer %d", i+1), 60*time.Second, func() bool {
 			return bridgeConnected(r.peer.id)
 		})
@@ -367,6 +377,7 @@ func TestIssue341_AVaultSharedWithTwoDevicesIsOfferedByBoth(t *testing.T) {
 	for i, r := range rigs {
 		connected[i] = r.connStartedAt(t)
 	}
+	mark := conns.count()
 
 	start := time.Now()
 	if errMsg := RemoveFolder(issue341ID("shared")); errMsg != "" {
@@ -419,7 +430,7 @@ func TestIssue341_AVaultSharedWithTwoDevicesIsOfferedByBoth(t *testing.T) {
 	})
 	for i, r := range rigs {
 		r.sameConnection(t, connected[i], fmt.Sprintf("peer %d after the accept", i+1))
-		conns.onlyOne(t, r.peer.id, fmt.Sprintf("peer %d after the accept", i+1))
+		conns.unchangedSince(t, mark, r.peer.id, fmt.Sprintf("peer %d after the accept", i+1))
 	}
 }
 
@@ -433,17 +444,18 @@ func TestIssue341_OverARelay(t *testing.T) {
 	relay := startIssue341Relay(t)
 	rigs, conns := newIssue341Peers(t, 1, relay, "removed", "kept")
 	r := rigs[0]
+	connected := r.connStartedAt(t)
+	mark := conns.count()
 	overTheRelay := func(when string) {
 		t.Helper()
-		bridgeType := conns.onlyOne(t, r.peer.id, when)
-		peerType := r.peerConnType(t)
-		if !strings.HasPrefix(bridgeType, "relay-") || !strings.HasPrefix(peerType, "relay-") {
-			t.Fatalf("%s: the connection is %q on the bridge and %q on the peer, want a relay connection on both ends", when, bridgeType, peerType)
+		bridgeTypes, peerType := conns.types(r.peer.id), r.peerConnType(t)
+		if len(bridgeTypes) == 0 || slices.ContainsFunc(bridgeTypes, func(typ string) bool { return !strings.HasPrefix(typ, "relay-") }) || !strings.HasPrefix(peerType, "relay-") {
+			t.Fatalf("%s: the bridge set up %v and the peer holds %q, want relay connections only", when, bridgeTypes, peerType)
 		}
-		t.Logf("%s: %s on the bridge, %s on the peer", when, bridgeType, peerType)
+		conns.unchangedSince(t, mark, r.peer.id, when)
+		t.Logf("%s: %v on the bridge, %s on the peer", when, bridgeTypes, peerType)
 	}
 	overTheRelay("after the setup")
-	connected := r.connStartedAt(t)
 
 	r.removeAndExpectTheOffer(t, "removed")
 	if got := issue341PendingSnapshot(t); !strings.Contains(got, issue341ID("removed")+` "removed" by `) {
