@@ -33,9 +33,11 @@ struct VaultSyncApp: App {
         syncthing.onAcceptConfirmed = { [weak vault] in vault?.scanForVaults() }
         _syncthingManager = State(initialValue: syncthing)
         _vaultManager = State(initialValue: vault)
-        var acceptEnvironment = ShareAcceptCoordinator.Environment.live(syncthingManager: syncthing, vaultManager: vault)
+        let liveAcceptEnvironment = ShareAcceptCoordinator.Environment.live(syncthingManager: syncthing, vaultManager: vault)
         #if DEBUG
-        acceptEnvironment = UIAuditFixture.shareAcceptEnvironment(acceptEnvironment)
+        let acceptEnvironment = UIAuditFixture.shareAcceptEnvironment(liveAcceptEnvironment)
+        #else
+        let acceptEnvironment = liveAcceptEnvironment
         #endif
         _shareAccept = State(initialValue: ShareAcceptCoordinator(environment: acceptEnvironment))
         // Conflict banners default ON. Registered defaults are per-process and
