@@ -12,15 +12,16 @@ struct Issue341NoRestartBeforeAcceptTests {
         let remove: String
         /// How it names Pending Shares, where the share is accepted again.
         let pendingShares: String
-        /// How it names the app switcher and the wait before closing the app.
+        /// How it names the restart: the app switcher, the wait before it,
+        /// and opening VaultSync again.
         let restart: [String]
     }
 
     private static let languages = [
-        Language(code: "en", remove: "remov", pendingShares: "Pending Shares", restart: ["app switcher", "ten seconds"]),
-        Language(code: "de", remove: "entfern", pendingShares: "„Ausstehende Freigaben“", restart: ["App-Umschalter", "zehn Sekunden"]),
-        Language(code: "es", remove: "elimina", pendingShares: "\"Comparticiones pendientes\"", restart: ["selector de aplicaciones", "selector de apps", "diez segundos"]),
-        Language(code: "zh-Hans", remove: "移除", pendingShares: "“待处理共享”", restart: ["应用切换器", "十秒"]),
+        Language(code: "en", remove: "remov", pendingShares: "Pending Shares", restart: ["app switcher", "ten seconds", "open it again", "reopen"]),
+        Language(code: "de", remove: "entfern", pendingShares: "„Ausstehende Freigaben“", restart: ["App-Umschalter", "zehn Sekunden", "öffne es erneut"]),
+        Language(code: "es", remove: "elimina", pendingShares: "\"Comparticiones pendientes\"", restart: ["selector de aplicaciones", "selector de apps", "diez segundos", "vuelve a abrirla"]),
+        Language(code: "zh-Hans", remove: "移除", pendingShares: "“待处理共享”", restart: ["应用切换器", "十秒", "重新打开"]),
     ]
 
     /// The question every removal passes, and the notice left once the vaults

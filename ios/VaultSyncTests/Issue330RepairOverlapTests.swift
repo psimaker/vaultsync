@@ -317,7 +317,7 @@ struct Issue330RepairOverlapTests {
 
     @Test("The card's text carries the whole removal step, in every language")
     func cardTextCarriesTheRemovalStep() throws {
-        // The #316 check finds the first word for "remove"; in this text that
+        // The #341 check finds the first word for "remove"; in this text that
         // is the clause that says what removing one of the two does. This
         // holds the step itself.
         let steps = [
