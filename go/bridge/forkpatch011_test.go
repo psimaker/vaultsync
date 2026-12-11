@@ -60,25 +60,20 @@ func TestForkPatch011_APooledBufferIsClearedBeforeReuse(t *testing.T) {
 
 // A request is answered with the bytes the file holds from its offset and no
 // more, also when it asks for more, with or without the hash of those bytes,
-// and also when it asks for a temporary file that is shorter than the
-// request. Each case first requests a full block of another file.
+// and also when it asks for a temporary file shorter than the request.
 func TestForkPatch011_ARequestPastAFilesEndReturnsOnlyItsBytes(t *testing.T) {
 	if testing.Short() {
-		t.Skip("starts the engine")
+		t.Skip("starts Syncthing")
 	}
 	r := startForkPatch011Requester(t)
 
-	block := bytes.Repeat([]byte("0123456789abcdef"), protocol.MinBlockSize/16)
 	note := []byte("# A short note\n\nIt holds fewer bytes than a block.\n")
-	r.write(t, "block.md", block)
 	r.write(t, "note.md", note)
 	// A download of note.md in progress, longer than note.md is.
 	r.write(t, fs.TempName("note.md"), bytes.Repeat([]byte("t"), 3*len(note)))
-	blockHash := sha256.Sum256(block)
-	blockRequest := protocol.Request{Name: "block.md", Size: len(block), Hash: blockHash[:]}
-	r.waitServed(t, blockRequest, block)
-
 	noteHash := sha256.Sum256(note)
+	r.waitServed(t, protocol.Request{Name: "note.md", Size: len(note), Hash: noteHash[:]}, note)
+
 	for _, c := range []struct {
 		name string
 		req  protocol.Request
@@ -89,9 +84,6 @@ func TestForkPatch011_ARequestPastAFilesEndReturnsOnlyItsBytes(t *testing.T) {
 		{"a block from the temporary file", protocol.Request{Name: "note.md", Size: protocol.MinBlockSize, FromTemporary: true}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := r.request(t, blockRequest); !bytes.Equal(got, block) {
-				t.Fatalf("a request for block.md returned %d bytes, want the file's %d", len(got), len(block))
-			}
 			if got := r.request(t, c.req); !bytes.Equal(got, note) {
 				t.Fatalf("a request for %d bytes of note.md returned %d bytes, want the file's %d", c.req.Size, len(got), len(note))
 			}
@@ -101,7 +93,7 @@ func TestForkPatch011_ARequestPastAFilesEndReturnsOnlyItsBytes(t *testing.T) {
 
 // Syncthing is built with patch 011 until its base holds upstream commit
 // 604b5e16 (v2.2.0 and later), which has both statements itself.
-func TestForkPatch011_TheEngineCarriesThePatch(t *testing.T) {
+func TestForkPatch011_SyncthingCarriesThePatch(t *testing.T) {
 	root := filepath.Join("..", "_syncthing_patched")
 	for _, c := range []struct{ file, recv, method, statement string }{
 		{"lib/protocol/bufferpool.go", "bufferPool", "Get", "clear(bs[:cap(bs)])"},
@@ -111,8 +103,9 @@ func TestForkPatch011_TheEngineCarriesThePatch(t *testing.T) {
 		if !forkPatch011MethodHas(t, file, c.recv, c.method, c.statement) {
 			t.Errorf("(*%s).%s in %s lacks %q: Syncthing was built without "+
 				"go/patches/syncthing/011-clear-pooled-buffers-and-return-only-the-bytes-read.patch. "+
-				"Carry the patch forward; it is dropped on purpose only once the pinned Syncthing "+
-				"holds upstream commit 604b5e16 (v2.2.0 and later), which has this statement itself",
+				"Carry the patch forward until the bump to Syncthing 2.2.0 or later (upstream commit "+
+				"604b5e16), at which the patch and this test file, go/bridge/forkpatch011_test.go, "+
+				"are dropped together on purpose",
 				c.recv, c.method, c.file, c.statement)
 		}
 	}
@@ -125,7 +118,7 @@ func forkPatch011MethodHas(t *testing.T, file, recv, name, statement string) boo
 	fset := token.NewFileSet()
 	parsed, err := parser.ParseFile(fset, file, nil, 0)
 	if err != nil {
-		t.Fatalf("parse the generated engine (run make patch first): %v", err)
+		t.Fatalf("parse the patched Syncthing tree (run make patch first): %v", err)
 	}
 	for _, decl := range parsed.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -220,10 +213,10 @@ func startForkPatch011Requester(t *testing.T) *forkPatch011Requester {
 		tc = c
 		return true
 	})
-	engineID := protocol.NewDeviceID(tc.ConnectionState().PeerCertificates[0].Raw)
-	if engineID.String() != DeviceID() {
+	syncthingID := protocol.NewDeviceID(tc.ConnectionState().PeerCertificates[0].Raw)
+	if syncthingID.String() != DeviceID() {
 		tc.Close()
-		t.Fatalf("connected to %s, want the bridge's %s", engineID, DeviceID())
+		t.Fatalf("connected to %s, want the bridge's %s", syncthingID, DeviceID())
 	}
 	_ = tc.SetDeadline(time.Now().Add(20 * time.Second))
 	if _, err := protocol.ExchangeHello(tc, protocol.Hello{
@@ -238,7 +231,7 @@ func startForkPatch011Requester(t *testing.T) *forkPatch011Requester {
 	}
 	_ = tc.SetDeadline(time.Time{})
 
-	conn := protocol.NewConnection(engineID, tc, tc, tc, forkPatch011Model{}, forkPatch011ConnInfo{tc}, protocol.CompressionNever, protocol.NewKeyGenerator())
+	conn := protocol.NewConnection(syncthingID, tc, tc, tc, forkPatch011Model{}, forkPatch011ConnInfo{tc}, protocol.CompressionNever, protocol.NewKeyGenerator())
 	conn.Start()
 	t.Cleanup(func() { conn.Close(errors.New("test done")) })
 	// Syncthing handles no request before the device's cluster config.
