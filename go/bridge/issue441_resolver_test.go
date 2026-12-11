@@ -153,8 +153,8 @@ func TestIssue441_TheFileNumberHoldsWhereNoPathResolves(t *testing.T) {
 				path := tc.path(t, root)
 				refuseBoth(t)
 
-				for i, allowNonEmpty := range []bool{false, true} {
-					issue441WantAcceptRefused(t, fmt.Sprintf("issue441-%d", i), path, root, allowNonEmpty, issue441NotDirect)
+				for i, consent := range []bool{false, true} {
+					issue441WantAcceptRefused(t, fmt.Sprintf("issue441-%d", i), path, root, consent, issue441NotDirect)
 				}
 			})
 		}

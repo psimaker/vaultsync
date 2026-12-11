@@ -175,10 +175,10 @@ func TestIssue441_AcceptRefusesAnotherFoldersDirectoryThroughALink(t *testing.T)
 	alias := filepath.Join(root, "Alias")
 	issue441Link(t, own, alias)
 
-	t.Run("allowNonEmpty false", func(t *testing.T) {
+	t.Run("without consent", func(t *testing.T) {
 		issue441WantAcceptRefused(t, "issue441-b", alias, root, false, issue441Same)
 	})
-	t.Run("allowNonEmpty true", func(t *testing.T) {
+	t.Run("with consent for its own path", func(t *testing.T) {
 		issue441WantAcceptRefused(t, "issue441-c", alias, root, true, issue441Same)
 	})
 }
@@ -409,8 +409,8 @@ func TestIssue441_ADirectSubfolderIsJudgedByWhereItLeads(t *testing.T) {
 			path := tc.path(t, root)
 			pathBefore, parentBefore := issue441Exists(path), issue441Exists(filepath.Dir(path))
 
-			for i, allowNonEmpty := range []bool{false, true} {
-				issue441WantAcceptRefused(t, fmt.Sprintf("issue441-%d", i), path, root, allowNonEmpty, issue441NotDirect)
+			for i, consent := range []bool{false, true} {
+				issue441WantAcceptRefused(t, fmt.Sprintf("issue441-%d", i), path, root, consent, issue441NotDirect)
 			}
 			if issue441Exists(path) != pathBefore || issue441Exists(filepath.Dir(path)) != parentBefore {
 				t.Errorf("a refused share made a directory")
