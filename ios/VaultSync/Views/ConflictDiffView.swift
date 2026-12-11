@@ -17,7 +17,7 @@ struct ConflictDiffView: View {
     @State private var showLineDiff = false
     
     // Action confirmation flow
-    @State private var actionToConfirm: ResolveAction?
+    @State private var actionToConfirm: ConflictLabels.Choice?
     @State private var showConfirmAlert = false
     
     // Result summary flow
@@ -37,11 +37,9 @@ struct ConflictDiffView: View {
     /// half the screen and leave the two versions a sliver to scroll in —
     /// the actions move to the end of the page instead.
     private var actionsInline: Bool { dynamicTypeSize.isAccessibilitySize }
-    
-    enum ResolveAction {
-        case keepThis
-        case keepOther
-        case keepBoth
+
+    private var labels: ConflictLabels {
+        ConflictLabels(conflict: conflict, devices: syncthingManager.devices)
     }
 
     var body: some View {
@@ -93,7 +91,7 @@ struct ConflictDiffView: View {
             // LAB: present the resolve consent immediately for the UI-audit
             // fixture run (#64); reachable only via launch argument.
             if UIAuditFixture.active == UIAuditFixture.conflictResolveConsent {
-                actionToConfirm = .keepThis
+                actionToConfirm = .keepNote
                 showConfirmAlert = true
             }
         }
@@ -132,12 +130,12 @@ struct ConflictDiffView: View {
             isPresented: $showConfirmAlert,
             presenting: actionToConfirm
         ) { action in
-            Button(confirmButtonTitle(for: action), role: action == .keepBoth ? nil : .destructive) {
+            Button(ConflictLabels.buttonTitle(action), role: action == .keepBoth ? nil : .destructive) {
                 executeAction(action)
             }
             Button("Cancel", role: .cancel) { }
         } message: { action in
-            Text(confirmMessage(for: action))
+            Text(ConflictLabels.confirmation(action))
         }
         .alert("Conflict Resolved", isPresented: $showResultSummary) {
             Button("Done") {
@@ -197,32 +195,32 @@ struct ConflictDiffView: View {
             Button {
                 confirmAction(.keepBoth)
             } label: {
-                Text(L10n.tr("Keep Both"))
+                Text(ConflictLabels.buttonTitle(.keepBoth))
             }
             .buttonStyle(.vault(.primary, compact: true))
-            .accessibilityHint(L10n.tr("Keeps your local file and renames the other device's file."))
+            .accessibilityHint(ConflictLabels.hint(.keepBoth))
 
             VaultButtonRow {
                 Button {
-                    confirmAction(.keepThis)
+                    confirmAction(.keepNote)
                 } label: {
-                    Label(L10n.tr("Keep This Device's Version"), systemImage: "iphone")
+                    Label(ConflictLabels.buttonTitle(.keepNote), systemImage: ConflictLabels.systemImage(.note))
                 }
                 .buttonStyle(.vault(.neutral, compact: true))
-                .accessibilityHint(L10n.tr("Discards the version from the other device."))
+                .accessibilityHint(ConflictLabels.hint(.keepNote))
 
                 Button {
-                    confirmAction(.keepOther)
+                    confirmAction(.keepCopy)
                 } label: {
-                    Label(L10n.tr("Keep Other Device's Version"), systemImage: "laptopcomputer")
+                    Label(ConflictLabels.buttonTitle(.keepCopy), systemImage: ConflictLabels.systemImage(.copy))
                 }
                 .buttonStyle(.vault(.neutral, compact: true))
-                .accessibilityHint(L10n.tr("Overwrites your local file with the version from the other device."))
+                .accessibilityHint(ConflictLabels.hint(.keepCopy))
             }
         }
     }
 
-    /// File name, its folder, the other device and the conflict time. At the
+    /// File name, its folder, the conflict time and whose change won. At the
     /// accessibility sizes the glyph moves above the text, so the file name
     /// gets the card's full width instead of breaking mid-word (#187 review).
     private var conflictHeader: some View {
@@ -243,13 +241,13 @@ struct ConflictDiffView: View {
                     .foregroundStyle(Color.vaultLabel)
                     .fixedSize(horizontal: false, vertical: true)
                 // Wraps label by label at large text sizes instead of
-                // breaking the folder, the device ID or the date mid-word.
+                // breaking the folder or the date mid-word.
                 VaultFlowLayout(spacing: VaultSpacing.s) {
                     if !folder.isEmpty {
                         Label(folder, systemImage: "folder")
                     }
-                    Label(conflict.deviceShortID, systemImage: "laptopcomputer")
                     Label(conflict.formattedConflictDate, systemImage: "clock")
+                    Label(labels.attribution, systemImage: "arrow.triangle.branch")
                 }
                 .font(.footnote)
                 .foregroundStyle(Color.vaultSecondaryLabel)
@@ -279,17 +277,8 @@ struct ConflictDiffView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .vaultCard()
         } else {
-            fileSection(
-                title: L10n.tr("This Device"),
-                icon: "iphone",
-                content: originalContent
-            )
-
-            fileSection(
-                title: L10n.fmt("Other Device (%@)", conflict.deviceShortID),
-                icon: "laptopcomputer",
-                content: conflictContent
-            )
+            fileSection(.note, content: originalContent)
+            fileSection(.copy, content: conflictContent)
         }
     }
 
@@ -298,14 +287,14 @@ struct ConflictDiffView: View {
     /// VoiceOver users).
     private var diffLegend: some View {
         HStack(spacing: 12) {
-            Label(L10n.tr("Other Device"), systemImage: "plus")
+            Label(ConflictLabels.title(.copy), systemImage: "plus")
                 .foregroundStyle(Color.statusSuccessText)
-            Label(L10n.tr("This Device"), systemImage: "minus")
+            Label(ConflictLabels.title(.note), systemImage: "minus")
                 .foregroundStyle(Color.statusErrorText)
         }
         .font(.caption2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.tr("Added lines come from the other device; removed lines are your version on this device."))
+        .accessibilityLabel(ConflictLabels.legendAccessibilityLabel)
     }
 
     private func skipThisFile() {
@@ -331,12 +320,12 @@ struct ConflictDiffView: View {
     /// as the one to keep (#187 review). Long lines scroll sideways with a
     /// visible indicator; at the accessibility sizes they wrap instead, where
     /// a sideways scroller would show only a sliver of each line.
-    private func fileSection(title: String, icon: String, content: String) -> some View {
+    private func fileSection(_ side: ConflictLabels.Side, content: String) -> some View {
         let text = Text(content.isEmpty ? L10n.tr("(empty or unreadable)") : content)
             .font(.vaultMono(.caption))
             .foregroundStyle(Color.vaultLabel)
         return VStack(alignment: .leading, spacing: VaultSpacing.s) {
-            Label(title, systemImage: icon)
+            Label(ConflictLabels.title(side), systemImage: ConflictLabels.systemImage(side))
                 .font(.subheadline.bold())
                 .foregroundStyle(Color.vaultLabel)
 
@@ -406,8 +395,8 @@ struct ConflictDiffView: View {
 
         let loaded: LoadedContent = await Task.detached {
             let limit = SyncBridgeService.maxReadFileBytes()
-            let o = Self.boundedRead(folderID: capturedFolderID, relPath: capturedConflict.originalPath, limit: limit)
-            let c = Self.boundedRead(folderID: capturedFolderID, relPath: capturedConflict.conflictPath, limit: limit)
+            let o = Self.boundedRead(folderID: capturedFolderID, relPath: ConflictLabels.relativePath(.note, of: capturedConflict), limit: limit)
+            let c = Self.boundedRead(folderID: capturedFolderID, relPath: ConflictLabels.relativePath(.copy, of: capturedConflict), limit: limit)
             return Self.loadedContent(original: o, conflict: c)
         }.value
 
@@ -466,42 +455,21 @@ struct ConflictDiffView: View {
         return read
     }
 
-    private func confirmAction(_ action: ResolveAction) {
+    private func confirmAction(_ action: ConflictLabels.Choice) {
         actionToConfirm = action
         showConfirmAlert = true
     }
-    
-    private func confirmMessage(for action: ResolveAction) -> String {
-        switch action {
-        case .keepThis:
-            return L10n.tr("This will permanently discard the version from the other device.")
-        case .keepOther:
-            return L10n.tr("This will permanently discard your local version.")
-        case .keepBoth:
-            return L10n.tr("Your local version is kept, and the other device’s version is added under a new name. Nothing is discarded.")
-        }
-    }
-    
-    private func confirmButtonTitle(for action: ResolveAction) -> String {
-        switch action {
-        case .keepThis: return L10n.tr("Keep This Device's Version")
-        case .keepOther: return L10n.tr("Keep Other Device's Version")
-        case .keepBoth: return L10n.tr("Keep Both")
-        }
-    }
 
-    private func executeAction(_ action: ResolveAction) {
-        switch action {
-        case .keepThis:
-            resolve(keepConflict: false)
-        case .keepOther:
-            resolve(keepConflict: true)
+    private func executeAction(_ action: ConflictLabels.Choice) {
+        switch ConflictLabels.bridgeCall(action) {
+        case .resolve(let keepConflict):
+            resolve(action, keepConflict: keepConflict)
         case .keepBoth:
             keepBoth()
         }
     }
 
-    private func resolve(keepConflict: Bool) {
+    private func resolve(_ action: ConflictLabels.Choice, keepConflict: Bool) {
         if let err = syncthingManager.resolveConflict(
             folderID: folderID,
             conflictFileName: conflict.conflictPath,
@@ -514,11 +482,7 @@ struct ConflictDiffView: View {
             showAlert = true
         } else {
             let filename = (conflict.originalPath as NSString).lastPathComponent
-            if keepConflict {
-                resultSummaryMessage = L10n.fmt("The file '%@' was overwritten with the version from the other device.", filename)
-            } else {
-                resultSummaryMessage = L10n.fmt("The file '%@' was kept as your local version. The other device's version was discarded.", filename)
-            }
+            resultSummaryMessage = ConflictLabels.result(action, noteName: filename)
             showResultSummary = true
         }
     }
@@ -537,11 +501,7 @@ struct ConflictDiffView: View {
         } else {
             let filename = (conflict.originalPath as NSString).lastPathComponent
             let renamedFilename = newPath != nil ? (newPath! as NSString).lastPathComponent : L10n.tr("a new name")
-            resultSummaryMessage = L10n.fmt(
-                "Both versions were kept.\n\nYour local version remains as '%@'.\nThe other device's version was renamed to '%@'.",
-                filename,
-                renamedFilename
-            )
+            resultSummaryMessage = ConflictLabels.result(.keepBoth, noteName: filename, renamedTo: renamedFilename)
             showResultSummary = true
         }
     }

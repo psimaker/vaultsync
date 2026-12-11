@@ -1,0 +1,318 @@
+import Foundation
+import Testing
+@testable import VaultSync
+
+/// Syncthing names a conflict copy after the device whose change won, on
+/// whichever device made the copy, so the copy can hold this iPhone's text or
+/// another device's. The comparison called the note "This Device" and the copy
+/// "Other Device", which was reversed when this iPhone made the copy (#544).
+@Suite("The conflict list and comparison name each side by its role and attribute only the winning change (#544)")
+struct Issue544ConflictLabelsTests {
+
+    // MARK: - The bridge's flag reaches the app
+
+    @Test("A copy named after this iPhone's index keeps the bridge's thisDevice flag")
+    func thisDeviceSurvivesTheModel() throws {
+        let json = #"[{"originalPath":"only-here-newer.md","conflictPath":"only-here-newer.sync-conflict-20261211-000617-JLTAVOC.md","conflictDate":"20261211-000617","deviceShortID":"JLTAVOC","thisDevice":true}]"#
+        let decoded = try JSONDecoder().decode([SyncthingManager.ConflictInfo].self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(decoded)
+        let object = try #require(try JSONSerialization.jsonObject(with: encoded) as? [[String: Any]])
+        #expect(
+            object.first?["thisDevice"] as? Bool == true,
+            "the app's ConflictInfo drops the bridge's thisDevice: \(String(decoding: encoded, as: UTF8.self))"
+        )
+    }
+
+    @Test("A list without thisDevice still decodes, and no copy in it is this iPhone's")
+    func aListWithoutTheFlagDecodes() throws {
+        let json = #"[{"originalPath":"a.md","conflictPath":"a.sync-conflict-20261211-000617-ABCDEFG.md","conflictDate":"20261211-000617","deviceShortID":"ABCDEFG"}]"#
+        let decoded = try JSONDecoder().decode([SyncthingManager.ConflictInfo].self, from: Data(json.utf8))
+        #expect(decoded.count == 1)
+        #expect(decoded.first?.thisDevice == false)
+    }
+
+    // MARK: - Rows A to F
+
+    struct Paired: Sendable {
+        let deviceID: String
+        let name: String
+    }
+
+    /// Run 2 of `TestIssue331_CombiningAShareWithAnEarlierCopy`: this iPhone
+    /// SPRBB6E, its folder's index before the removal JKMDXMU and after the
+    /// accept JLTAVOC, the peer 4RUUIMK.
+    static let peer = Paired(deviceID: "4RUUIMK-2LZC4VN-YB5TQ3M-W6KR2JD-HS4NFXA-9UEQ7CL-MVZ3TBW-K2RX8QA", name: "Home Server")
+    static let macBook = Paired(deviceID: "J4QW2ZT-8NDKX3R-LC7VYHP-5MQB2TS-W9FRK4D-ZX6GTN2-QH3LPV8-B7YMC5E", name: "MacBook")
+
+    struct Row: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let deviceShortID: String
+        let thisDevice: Bool
+        let paired: [Paired]
+        let source: ConflictLabels.Source
+        let attribution: String
+    }
+
+    static let rows: [Row] = [
+        Row(testDescription: "A: this iPhone takes a paired device's change",
+            deviceShortID: "4RUUIMK", thisDevice: false, paired: [peer, macBook],
+            source: .device(name: "Home Server"), attribution: "In conflict with a change from “Home Server”"),
+        Row(testDescription: "A: this iPhone takes the change of a device it is not paired with",
+            deviceShortID: "4RUUIMK", thisDevice: false, paired: [macBook],
+            source: .id("4RUUIMK"), attribution: "In conflict with a change made under the ID 4RUUIMK"),
+        Row(testDescription: "B: another device takes this iPhone's change, named after the folder's index",
+            deviceShortID: "JLTAVOC", thisDevice: true, paired: [peer, macBook],
+            source: .thisIPhone, attribution: "In conflict with a change from this iPhone"),
+        Row(testDescription: "C: this iPhone takes its own change from before a removal",
+            deviceShortID: "JKMDXMU", thisDevice: false, paired: [peer, macBook],
+            source: .id("JKMDXMU"), attribution: "In conflict with a change made under the ID JKMDXMU"),
+        Row(testDescription: "D: a deletion from before a removal wins",
+            deviceShortID: "JKMDXMU", thisDevice: false, paired: [peer, macBook],
+            source: .id("JKMDXMU"), attribution: "In conflict with a change made under the ID JKMDXMU"),
+        Row(testDescription: "E: a paired device took another paired device's change",
+            deviceShortID: "J4QW2ZT", thisDevice: false, paired: [peer, macBook],
+            source: .device(name: "MacBook"), attribution: "In conflict with a change from “MacBook”"),
+        Row(testDescription: "E: a paired device took the change of a device this iPhone is not paired with",
+            deviceShortID: "J4QW2ZT", thisDevice: false, paired: [peer],
+            source: .id("J4QW2ZT"), attribution: "In conflict with a change made under the ID J4QW2ZT"),
+        Row(testDescription: "F: the note edited again after the conflict, labelled as its row",
+            deviceShortID: "4RUUIMK", thisDevice: false, paired: [peer, macBook],
+            source: .device(name: "Home Server"), attribution: "In conflict with a change from “Home Server”"),
+    ]
+
+    @Test("Each row names the winning change truly; the sides are the note and the copy", arguments: rows)
+    func row(_ row: Row) {
+        let labels = ConflictLabels(
+            deviceShortID: row.deviceShortID,
+            thisDevice: row.thisDevice,
+            pairedDevices: row.paired.map { (deviceID: $0.deviceID, name: $0.name) }
+        )
+        #expect(labels.source == row.source)
+        #expect(labels.attribution == row.attribution)
+        #expect(labels.listSubtitle(date: "Oct 5, 2026") == "Oct 5, 2026 · " + row.attribution)
+        #expect(ConflictLabels.title(.note) == "Current Note")
+        #expect(ConflictLabels.title(.copy) == "Conflict Copy")
+    }
+
+    // MARK: - A paired device's name
+
+    @Test("A copy named after another VaultSync's folder index matches no paired device and shows the ID")
+    func anIndexNameShowsTheID() {
+        // SPRBB6E's changes are named after its folder's index, JLTAVOC (decision 087).
+        let otherVaultSync = (deviceID: "SPRBB6E-W6KR2JD-YB5TQ3M-2LZC4VN-HS4NFXA-9UEQ7CL-MVZ3TBW-K2RX8QA", name: "Second iPhone")
+        let labels = ConflictLabels(deviceShortID: "JLTAVOC", thisDevice: false, pairedDevices: [otherVaultSync])
+        #expect(labels.source == .id("JLTAVOC"))
+        // A version it wrote before decision 087 carries its short ID.
+        let earlier = ConflictLabels(deviceShortID: "SPRBB6E", thisDevice: false, pairedDevices: [otherVaultSync])
+        #expect(earlier.source == .device(name: "Second iPhone"))
+    }
+
+    @Test("Only the whole first group of a device ID matches, in any spelling of the ID")
+    func onlyTheFirstGroupMatches() {
+        let id = Self.macBook.deviceID
+        #expect(ConflictLabels.shortID(ofDeviceID: id) == "J4QW2ZT")
+        #expect(ConflictLabels.shortID(ofDeviceID: id.lowercased()) == "J4QW2ZT")
+        #expect(ConflictLabels.shortID(ofDeviceID: id.replacingOccurrences(of: "-", with: "")) == "J4QW2ZT")
+        let paired = [(deviceID: id, name: "MacBook")]
+        #expect(ConflictLabels(deviceShortID: "8NDKX3R", thisDevice: false, pairedDevices: paired).source == .id("8NDKX3R"))
+        #expect(ConflictLabels(deviceShortID: "J4QW2Z", thisDevice: false, pairedDevices: paired).source == .id("J4QW2Z"))
+    }
+
+    @Test("A device without a name, or two devices with one short ID, show the ID")
+    func noNameOrTwoMatchesShowTheID() {
+        let unnamed = [(deviceID: Self.macBook.deviceID, name: "")]
+        #expect(ConflictLabels(deviceShortID: "J4QW2ZT", thisDevice: false, pairedDevices: unnamed).source == .id("J4QW2ZT"))
+        let twice = [
+            (deviceID: Self.macBook.deviceID, name: "MacBook"),
+            (deviceID: "J4QW2ZT-2LZC4VN-YB5TQ3M-W6KR2JD-HS4NFXA-9UEQ7CL-MVZ3TBW-K2RX8QA", name: "Other"),
+        ]
+        #expect(ConflictLabels(deviceShortID: "J4QW2ZT", thisDevice: false, pairedDevices: twice).source == .id("J4QW2ZT"))
+    }
+
+    @Test("The bridge's word that a copy is this iPhone's wins over a paired device's name")
+    func thisIPhoneWins() {
+        let paired = [(deviceID: Self.macBook.deviceID, name: "MacBook")]
+        #expect(ConflictLabels(deviceShortID: "J4QW2ZT", thisDevice: true, pairedDevices: paired).source == .thisIPhone)
+    }
+
+    // MARK: - What each side and choice is
+
+    @Test("The note pane reads the note's path and the copy pane the copy's")
+    func sidesReadTheirFiles() {
+        let conflict = SyncthingManager.ConflictInfo(
+            originalPath: "Daily/note.md",
+            conflictPath: "Daily/note.sync-conflict-20261211-120000-ABCDEFG.md",
+            conflictDate: "20261211-120000",
+            deviceShortID: "ABCDEFG"
+        )
+        #expect(ConflictLabels.relativePath(.note, of: conflict) == "Daily/note.md")
+        #expect(ConflictLabels.relativePath(.copy, of: conflict) == "Daily/note.sync-conflict-20261211-120000-ABCDEFG.md")
+        #expect(ConflictLabels.title(.note) == "Current Note")
+        #expect(ConflictLabels.title(.copy) == "Conflict Copy")
+    }
+
+    @Test("Each choice says what the bridge does with the two files")
+    func choicesSayWhatTheyDo() {
+        #expect(ConflictLabels.bridgeCall(.keepNote) == .resolve(keepConflict: false))
+        #expect(ConflictLabels.buttonTitle(.keepNote) == "Keep Current Note")
+        #expect(ConflictLabels.hint(.keepNote) == "Deletes the conflict copy.")
+        #expect(ConflictLabels.confirmation(.keepNote) == "This permanently deletes the conflict copy.")
+        #expect(ConflictLabels.result(.keepNote, noteName: "note.md") == "The note 'note.md' was kept, and this conflict copy was deleted.")
+
+        #expect(ConflictLabels.bridgeCall(.keepCopy) == .resolve(keepConflict: true))
+        #expect(ConflictLabels.buttonTitle(.keepCopy) == "Keep Conflict Copy")
+        #expect(ConflictLabels.hint(.keepCopy) == "Replaces the note's text with the conflict copy's and deletes the copy.")
+        #expect(ConflictLabels.confirmation(.keepCopy) == "This replaces the note's text with the conflict copy's. The note's current text is discarded.")
+        #expect(ConflictLabels.result(.keepCopy, noteName: "note.md") == "The note 'note.md' now holds the conflict copy's text.")
+
+        #expect(ConflictLabels.bridgeCall(.keepBoth) == .keepBoth)
+        #expect(ConflictLabels.buttonTitle(.keepBoth) == "Keep Both")
+        #expect(ConflictLabels.hint(.keepBoth) == "Keeps the note and gives the conflict copy a new name.")
+        #expect(ConflictLabels.confirmation(.keepBoth) == "The note stays as it is, and the conflict copy is kept under a new name. Nothing is discarded.")
+        #expect(ConflictLabels.result(.keepBoth, noteName: "note.md", renamedTo: "note.conflict-ABCDEFG.md")
+            == "Both versions were kept.\n\nThe note is still 'note.md'.\nThe conflict copy was renamed to 'note.conflict-ABCDEFG.md'.")
+    }
+
+    // MARK: - All four languages
+
+    static let idKey = "In conflict with a change made under the ID %@"
+    static let nameKey = "In conflict with a change from “%@”"
+    static let thisIPhoneKey = "In conflict with a change from this iPhone"
+    /// Every text that names a side or a choice; none of them names a device.
+    static let roleKeys = [
+        "Current Note",
+        "Conflict Copy",
+        "Keep Current Note",
+        "Keep Conflict Copy",
+        "Keep Both",
+        "Keeps the note and gives the conflict copy a new name.",
+        "Deletes the conflict copy.",
+        "Replaces the note's text with the conflict copy's and deletes the copy.",
+        "This permanently deletes the conflict copy.",
+        "This replaces the note's text with the conflict copy's. The note's current text is discarded.",
+        "The note stays as it is, and the conflict copy is kept under a new name. Nothing is discarded.",
+        "The note '%@' was kept, and this conflict copy was deleted.",
+        "The note '%@' now holds the conflict copy's text.",
+        "Both versions were kept.\n\nThe note is still '%@'.\nThe conflict copy was renamed to '%@'.",
+        "Added lines are only in the conflict copy; removed lines are only in the current note.",
+        "Each of these notes was changed in two places that were out of sync. Nothing is deleted until you choose, and “Keep Both” never overwrites a copy.",
+    ]
+    static let deviceWords = ["en": "device", "de": "gerät", "es": "dispositivo", "zh-Hans": "设备"]
+    static let languages = ["en", "de", "es", "zh-Hans"]
+
+    @Test("Every text is in all four languages with its placeholders, and no side or choice names a device")
+    func everyKeyInEveryLanguage() throws {
+        for language in Self.languages {
+            let strings = try TestSupport.localizedStrings(language)
+            let deviceWord = try #require(Self.deviceWords[language])
+            for key in Self.roleKeys + [Self.idKey, Self.nameKey, Self.thisIPhoneKey] {
+                let text = try #require(strings[key], "\(language) has no text for: \(key)")
+                #expect(text.components(separatedBy: "%@").count == key.components(separatedBy: "%@").count, "\(language): \(text)")
+            }
+            for key in Self.roleKeys {
+                let text = try #require(strings[key])
+                #expect(!text.lowercased().contains(deviceWord), "\(language) names a device: \(text)")
+            }
+        }
+    }
+
+    @Test("An ID reads as an ID: no quotation marks around it and no word for a device")
+    func anIDIsNotADevice() throws {
+        let quotes: Set<Character> = ["\"", "'", "“", "”", "„", "«", "»", "「", "」", "‘", "’"]
+        for language in Self.languages {
+            let strings = try TestSupport.localizedStrings(language)
+            let deviceWord = try #require(Self.deviceWords[language])
+            let idText = try #require(strings[Self.idKey])
+            let range = try #require(idText.range(of: "%@"))
+            let before = idText[..<range.lowerBound].last
+            let after = idText[range.upperBound...].first
+            #expect(before.map { !quotes.contains($0) } ?? true, "\(language): \(idText)")
+            #expect(after.map { !quotes.contains($0) } ?? true, "\(language): \(idText)")
+            #expect(!idText.lowercased().contains(deviceWord), "\(language): \(idText)")
+            // A paired device's name is quoted.
+            let nameText = try #require(strings[Self.nameKey])
+            let nameRange = try #require(nameText.range(of: "%@"))
+            #expect(nameText[..<nameRange.lowerBound].last.map { quotes.contains($0) } == true, "\(language): \(nameText)")
+        }
+    }
+
+    @Test("The texts that named a side after a device are gone from every language")
+    func oldKeysRemoved() throws {
+        let removed = [
+            "Other Device",
+            "Other Device (%@)",
+            "Keep This Device's Version",
+            "Keep Other Device's Version",
+            "Keeps your local file and renames the other device's file.",
+            "Discards the version from the other device.",
+            "Overwrites your local file with the version from the other device.",
+            "This will permanently discard the version from the other device.",
+            "This will permanently discard your local version.",
+            "Your local version is kept, and the other device’s version is added under a new name. Nothing is discarded.",
+            "The file '%@' was overwritten with the version from the other device.",
+            "The file '%@' was kept as your local version. The other device's version was discarded.",
+            "Both versions were kept.\n\nYour local version remains as '%@'.\nThe other device's version was renamed to '%@'.",
+            "Added lines come from the other device; removed lines are your version on this device.",
+            "Two devices changed the same note while apart. Nothing is deleted until you choose, and “Keep Both” never overwrites a copy.",
+        ]
+        for language in Self.languages {
+            let strings = try TestSupport.localizedStrings(language)
+            for key in removed {
+                #expect(strings[key] == nil, "\(language) still has: \(key)")
+            }
+        }
+    }
+}
+
+extension EngineBridgeSuites {
+    /// A paired device's name is shown where a copy's name is that device's
+    /// short ID; this holds it to the name Syncthing itself gives a device (#544).
+    @Suite("The first group of a real device ID is the short ID Syncthing names its changes after (#544)")
+    struct Issue544ShortIDThroughTheBridgeTests {
+
+        @MainActor
+        @Test("A copy named after the first group of this engine's device ID is reported as this device's; one named after the second group is not")
+        func firstGroupIsTheShortID() async throws {
+            TestSupport.resetSyncthingState()
+            #expect(SyncBridgeService.startSyncthing(configDir: TestSupport.syncthingConfigPath()) == nil)
+            defer { TestSupport.resetSyncthingState() }
+
+            let deviceID = SyncBridgeService.deviceID()
+            let groups = deviceID.split(separator: "-").map(String.init)
+            try #require(groups.count == 8 && groups.allSatisfy { $0.count == 7 }, "device ID: \(deviceID)")
+            let short = ConflictLabels.shortID(ofDeviceID: deviceID)
+            #expect(short == groups[0])
+
+            let folderID = "issue544-\(UUID().uuidString)"
+            let folderURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("vaultsync-tests", isDirectory: true)
+                .appendingPathComponent(folderID, isDirectory: true)
+            try? FileManager.default.removeItem(at: folderURL)
+            defer { try? FileManager.default.removeItem(at: folderURL) }
+            #expect(SyncBridgeService.addFolder(id: folderID, label: "Issue 544", path: folderURL.path) == nil)
+            try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: folderURL))
+
+            try "# Note\n".write(to: folderURL.appendingPathComponent("Note.md"), atomically: true, encoding: .utf8)
+            for name in [short, groups[1]] {
+                try "# Note\n\nanother text\n".write(
+                    to: folderURL.appendingPathComponent("Note.sync-conflict-20261211-120000-\(name).md"),
+                    atomically: true,
+                    encoding: .utf8
+                )
+            }
+            let conflicts = try JSONDecoder().decode(
+                [SyncthingManager.ConflictInfo].self,
+                from: Data(SyncBridgeService.getConflictFilesJSON(folderID: folderID).utf8)
+            )
+            let byName = Dictionary(conflicts.map { ($0.deviceShortID, $0) }, uniquingKeysWith: { first, _ in first })
+            #expect(byName.count == 2, "\(conflicts)")
+            #expect(byName[short]?.thisDevice == true)
+            #expect(byName[groups[1]]?.thisDevice == false)
+
+            // On a device paired with this one, its copy carries its name.
+            let paired = [(deviceID: deviceID, name: "Phone")]
+            #expect(ConflictLabels(deviceShortID: short, thisDevice: false, pairedDevices: paired).source == .device(name: "Phone"))
+            #expect(ConflictLabels(deviceShortID: groups[1], thisDevice: false, pairedDevices: paired).source == .id(groups[1]))
+        }
+    }
+}
