@@ -244,6 +244,9 @@
 "Something Went Wrong" = "出了点问题";
 "Sync Conflicts" = "同步冲突";
 "Tap \"Review and Accept\" to decide, or \"Choose Vault…\" to pick a different location." = "点按“查看并接受”来决定，或使用“选择 Vault…”另选位置。";
+"Nothing Was Combined" = "未进行任何合并";
+"The folder this vault would sync into changed while the question was open, so VaultSync did not accept the share. Its row under Pending Shares names the folder it would sync into now." = "在问题显示期间，此 Vault 将要同步到的文件夹发生了变化，因此 VaultSync 没有接受此共享。它在“待处理共享”下的那一行会显示它现在将同步到的文件夹。";
+"This vault would now sync into the folder “%@”." = "此 Vault 现在将同步到文件夹“%@”。";
 "The folder \"%@\" already contains files. A share can only be linked to an empty vault — choose an empty vault, or enter a new folder name." = "文件夹“%@”中已包含文件。共享只能与空 Vault 关联——请选择一个空 Vault，或输入新的文件夹名称。";
 "The target folder \"%@\" is already synced by another vault — the same folder, or one above or inside it. Choose a different folder, or remove the vault that syncs there first." = "目标文件夹“%@”已由另一个 Vault 同步——同一文件夹，或其上层或内部的文件夹。请选择其他文件夹，或先移除同步到该位置的 Vault。";
 "This share is set to sync into \"%@\", but that location now overlaps a folder another vault already syncs. Tap \"Choose Vault…\" on the share to pick a new location, or remove the vault that syncs there, then accept the share again." = "此共享设置为同步到“%@”，但该位置现在与另一个 Vault 已同步的文件夹重叠。请在共享上点按“选择 Vault…”选择新位置，或移除同步到该位置的 Vault，然后重新接受此共享。";

@@ -315,8 +315,7 @@ extension EngineBridgeSuites {
 
             let outcome = vaultManager.acceptPendingShare(
                 folder: SyncthingManager.PendingFolderInfo(id: labelled, label: "Documents", offeredBy: []),
-                syncthingManager: syncthingManager,
-                mergeConfirmed: false
+                syncthingManager: syncthingManager
             )
             #expect(outcome == .accepted)
             #expect(syncedPath(of: labelled) == canonicalChild("Documents"))
@@ -357,7 +356,7 @@ struct Issue270RefusalGuidanceTests {
             rootIsVault: true,
             folderName: "Notes",
             occupiedCanonLower: [],
-            mergeConfirmed: false,
+            confirmedPath: nil,
             canonicalize: { $0 },
             listingFor: { _ in nil }
         )

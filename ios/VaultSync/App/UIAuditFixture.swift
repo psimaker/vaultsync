@@ -13,6 +13,9 @@ enum UIAuditFixture {
     static let mergeConsent = "merge-consent"
     /// The merge question for a target in an earlier copy (#308).
     static let mergeConsentEarlierCopy = "merge-consent-earlier-copy"
+    /// The merge question whose yes finds the share placed in another folder
+    /// (#552), so the alert after the yes shows without an engine.
+    static let mergeConsentChanged = "merge-consent-changed"
     static let removalConsent = "removal-consent"
     static let markerError = "marker-error"
     static let deviceRemovalConsent = "device-removal-consent"
@@ -31,5 +34,18 @@ enum UIAuditFixture {
     }
 
     static var isActive: Bool { active != nil }
+
+    /// The accept a fixture answers with in place of the engine's (#552).
+    @MainActor
+    static func shareAcceptEnvironment(
+        _ live: ShareAcceptCoordinator.Environment
+    ) -> ShareAcceptCoordinator.Environment {
+        guard active == mergeConsentChanged else { return live }
+        var environment = live
+        environment.settled = { true }
+        environment.offersUnreadable = { false }
+        environment.accept = { _, _ in .placementChanged(targetName: "Life Notes (2)", holdsFiles: false) }
+        return environment
+    }
 }
 #endif
