@@ -23,6 +23,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - Removing a vault whose place holds another folder makes its share ask before it syncs into a folder that already holds files ([#329](https://github.com/psimaker/vaultsync/issues/329)).
 - A vault moved out of iCloud Drive and back into its place can stop with "A Different Folder Is in the Vault's Place"; remove it and accept it again ([#329](https://github.com/psimaker/vaultsync/issues/329)).
 - Accepting a vault again into a folder with an earlier copy no longer replaces newer notes, but it can still bring back notes deleted since ([#331](https://github.com/psimaker/vaultsync/issues/331)).
+- A yes to the question before a share is combined with a folder counts only for the folder the question named; if the target changed since, nothing is combined ([#552](https://github.com/psimaker/vaultsync/issues/552)).
 - The conflict screens label the two versions "Current Note" and "Conflict Copy" and name whose change won, instead of device labels that could be reversed ([#544](https://github.com/psimaker/vaultsync/issues/544)).
 - Shares you set aside with "Ignore for Now" stay set aside when VaultSync cannot read the list of shares, and are never accepted by themselves ([#464](https://github.com/psimaker/vaultsync/issues/464)).
 - A vault you remove stays removed when VaultSync is closed right after, because each settings change is on disk once VaultSync shows it ([#465](https://github.com/psimaker/vaultsync/issues/465)).
