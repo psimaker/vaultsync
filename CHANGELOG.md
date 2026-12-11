@@ -50,6 +50,12 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - Vaults and devices are listed by name and no longer swap places while you look at them ([#345](https://github.com/psimaker/vaultsync/issues/345)).
 - Four buttons with hard-to-read text in dark mode use the app's button colors and meet 4.5:1 contrast ([#353](https://github.com/psimaker/vaultsync/issues/353)).
 
+### Security
+
+- VaultSync is built with Go 1.26.12, which fixes vulnerabilities in net/http, mime, and mime/multipart.
+- Syncthing in VaultSync uses `golang.org/x/net` 0.64.0, which fixes vulnerabilities in its `http2` and `idna` packages.
+- The notification helper gets the Go 1.26.12 security fixes with its next release ([#266](https://github.com/psimaker/vaultsync/issues/266)).
+
 ## [3.0.1] — 2026-11-24
 
 ### Changed
