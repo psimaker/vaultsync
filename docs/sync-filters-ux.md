@@ -167,8 +167,8 @@ a winner automatically:
   `AutoResolveStateConflicts` entry point remains as a gomobile compatibility
   no-op and makes no filesystem changes. Foreground and background code do not
   call it.
-- **Manual choices remain available.** Keep This, Keep Other, Keep Both, and
-  Skip Family still run only after the user's explicit decision.
+- **Manual choices remain available.** Keep Current Note, Keep Conflict Copy,
+  Keep Both, and Skip Family still run only after the user's explicit decision.
 - **Counts mean files now.** The home banner, vault badges, and notifications
   count distinct conflicted files instead of conflict copies — with
   `MaxConflicts: 10` a single churn-prone file used to read as "10 conflicts".

@@ -124,12 +124,39 @@ enum DesignPreviewFixture {
         screen == .outsideObsidian ? selfMadeRoot : obsidianRoot
     }
 
+    /// Named after the MacBook's short ID, the first group of its device ID.
     static let conflict = SyncthingManager.ConflictInfo(
         originalPath: "Daily/2026-10-05.md",
         conflictPath: "Daily/2026-10-05.sync-conflict-20261005-091012-J4QW2ZT.md",
         conflictDate: "20261005-091012",
         deviceShortID: "J4QW2ZT"
     )
+    /// Named after this iPhone, as the bridge reports it (#544).
+    static let conflictFromThisIPhone = SyncthingManager.ConflictInfo(
+        originalPath: "Projects/Roadmap.md",
+        conflictPath: "Projects/Roadmap.sync-conflict-20261004-184502-K7QM2XD.md",
+        conflictDate: "20261004-184502",
+        deviceShortID: "K7QM2XD",
+        thisDevice: true
+    )
+    /// Named after an ID no paired device has (#544).
+    static let conflictWithUnknownID = SyncthingManager.ConflictInfo(
+        originalPath: "Reading List.md",
+        conflictPath: "Reading List.sync-conflict-20261003-071530-RV6WDLN.md",
+        conflictDate: "20261003-071530",
+        deviceShortID: "RV6WDLN"
+    )
+
+    /// `-design-preview-conflict this-iphone|id` opens the resolve screen on
+    /// the copy named after this iPhone, or after an unknown ID; by default on
+    /// the one named after the MacBook.
+    static var openedConflict: SyncthingManager.ConflictInfo {
+        switch UserDefaults.standard.string(forKey: "design-preview-conflict") {
+        case "this-iphone": conflictFromThisIPhone
+        case "id": conflictWithUnknownID
+        default: conflict
+        }
+    }
 
     /// Note bodies the conflict screen shows instead of a bridge read.
     static let conflictLocalText = """
@@ -249,8 +276,14 @@ enum DesignPreviewFixture {
             global: now.addingTimeInterval(-120),
             byFolder: [notesID: now.addingTimeInterval(-120), workID: now.addingTimeInterval(-3_600)]
         )
-        let withConflict: Set<Screen> = [.attention, .vault, .conflicts, .conflict]
-        syncthingManager._testSetConflictFiles(withConflict.contains(screen) ? [notesID: [conflict]] : [:])
+        switch screen {
+        case .attention, .vault:
+            syncthingManager._testSetConflictFiles([notesID: [conflict]])
+        case .conflicts, .conflict:
+            syncthingManager._testSetConflictFiles([notesID: [conflict, conflictFromThisIPhone, conflictWithUnknownID]])
+        default:
+            syncthingManager._testSetConflictFiles([:])
+        }
         // The real classification over the seeded state, without the disk
         // and without what an earlier run chose to keep.
         syncthingManager._testSetObsidianVisibilityFindings(ObsidianVisibility.findings(

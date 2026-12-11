@@ -26,6 +26,7 @@ extension SyncthingManager.ConflictInfo: Hashable {
             && lhs.conflictPath == rhs.conflictPath
             && lhs.conflictDate == rhs.conflictDate
             && lhs.deviceShortID == rhs.deviceShortID
+            && lhs.thisDevice == rhs.thisDevice
     }
 
     func hash(into hasher: inout Hasher) {
@@ -808,7 +809,7 @@ struct ContentView: View {
             syncPath = [
                 .vault(id: notes),
                 .conflicts(folderID: notes, pathPrefix: nil),
-                .conflict(folderID: notes, conflict: DesignPreviewFixture.conflict),
+                .conflict(folderID: notes, conflict: DesignPreviewFixture.openedConflict),
             ]
         case .relay:
             selectedTab = .relay

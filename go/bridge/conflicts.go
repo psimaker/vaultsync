@@ -60,10 +60,11 @@ type ConflictFile struct {
 	// counts this device's changes in the folder since decision 087. The
 	// engine names a conflict copy after the device whose change won, so
 	// ThisDevice means that a change made on this device made the copy: the
-	// copy holds the other text, and the note this device's. Any other name
-	// is a device the app shows by DeviceShortID, as before. The name of an
-	// index this device no longer holds — a folder removed and accepted
-	// again — is such another name.
+	// copy holds the other text, and the note this device's. For any other
+	// name the app shows a paired device's name only where exactly one paired
+	// device with a name has that short ID, and otherwise the bare ID, without
+	// calling it a device. The name of an index this device no longer holds —
+	// a folder removed and accepted again — is such another name.
 	ThisDevice bool `json:"thisDevice"`
 }
 
@@ -414,8 +415,9 @@ func (s *conflictScan) walk(dir *os.Root, rel string) bool {
 // thisDevicesNames returns the names under which this device's changes in a
 // folder appear in a conflict copy's name: the device's own short ID, which
 // versions written before decision 087 carry, and the folder's local index
-// ID. A read that fails leaves the index's name out, and such a copy is shown
-// as a device the app does not know; nothing is decided by it.
+// ID. A read that fails leaves the index's name out, and the app then shows
+// such a copy's bare ID, which matches no paired device; nothing is decided
+// by it.
 //
 // The index ID is asked for only while the folder is in the engine's
 // configuration: the database's GetIndexID makes a folder database and an ID

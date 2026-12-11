@@ -8,4 +8,6 @@
 
 **Rejected alternatives.** Any `.obsidian/` in the selected folder as the rule: beside vault subfolders it also matches a target that is a vault of its own, and an iCloud folder once opened as a vault on a computer — the plain text covers those. Refusing the merge in an earlier copy: a folder the user knows to be right would have no way in, which 007 rejects. Keeping the example with a warning beside it: the example is what people act on. Detecting a copy of the vault itself in the question from its marker: needs the bridge's record across a removal — #331's decision record decides what the app can do there.
 
+**See also.** Since decision 087 the question says that combining can leave a note as two versions, one of them a conflict copy; decision 103 says how the app labels them.
+
 **Links.** #308; #270, #315, #331, #329; decisions 007, 060, 063; `ios/VaultSync/ViewModels/MergeQuestion.swift`, `Issue308MergeQuestionTests`.

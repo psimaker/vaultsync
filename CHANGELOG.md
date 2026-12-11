@@ -12,6 +12,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 - The notification helper's installer and `vaultsync-notify --doctor` point to the Plus tab, or to the Relay tab in VaultSync 3.0.0 and earlier.
 - The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
+- The question before syncing into a folder that contains files now says combining can leave a note as two versions, one a conflict copy, and bring back deleted notes ([#331](https://github.com/psimaker/vaultsync/issues/331)).
 
 ### Fixed
 
@@ -22,6 +23,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - Removing a vault whose place holds another folder makes its share ask before it syncs into a folder that already holds files ([#329](https://github.com/psimaker/vaultsync/issues/329)).
 - A vault moved out of iCloud Drive and back into its place can stop with "A Different Folder Is in the Vault's Place"; remove it and accept it again ([#329](https://github.com/psimaker/vaultsync/issues/329)).
 - Accepting a vault again into a folder with an earlier copy no longer replaces newer notes, but it can still bring back notes deleted since ([#331](https://github.com/psimaker/vaultsync/issues/331)).
+- The conflict screens label the two versions "Current Note" and "Conflict Copy" and name whose change won, instead of device labels that could be reversed ([#544](https://github.com/psimaker/vaultsync/issues/544)).
 - Shares you set aside with "Ignore for Now" stay set aside when VaultSync cannot read the list of shares, and are never accepted by themselves ([#464](https://github.com/psimaker/vaultsync/issues/464)).
 - A vault you remove stays removed when VaultSync is closed right after, because each settings change is on disk once VaultSync shows it ([#465](https://github.com/psimaker/vaultsync/issues/465)).
 - If VaultSync cannot write a settings change to disk, as on a full disk, it does not tell you yet, and a removed vault can come back ([#465](https://github.com/psimaker/vaultsync/issues/465), [#537](https://github.com/psimaker/vaultsync/issues/537)).
@@ -54,7 +56,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 - VaultSync is built with Go 1.26.12, which fixes vulnerabilities in net/http, mime, and mime/multipart.
 - Syncthing in VaultSync uses `golang.org/x/net` 0.64.0, which fixes vulnerabilities in its `http2` and `idna` packages.
-- The notification helper gets the Go 1.26.12 security fixes with its next release ([#266](https://github.com/psimaker/vaultsync/issues/266)).
+- The notification helper 2.0.3 is built with Go 1.26.12, which fixes the 12 high-severity vulnerabilities reported for 2.0.2, and its installer and `notify/docker-compose.yml` use it by default ([#266](https://github.com/psimaker/vaultsync/issues/266)).
 
 ## [3.0.1] — 2026-11-24
 
