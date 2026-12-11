@@ -212,7 +212,7 @@ The button appears only once no vault syncs in the old folder: selecting another
 
 **Afterwards:**
 - The copy that arrived earlier stays where it was. VaultSync no longer syncs it, but it may hold notes that never reached another device: new ones, or a text that differs from the one your other devices have. Keep it until you have copied those over in the Files app, into the folder the vault syncs into now. If Files asks whether to replace a note or a folder, choose **Keep Both**, never **Replace**.
-  1. Wait until VaultSync shows the vault as **Up to Date**, then copy over every note that folder does not have.
+  1. Wait until the vault's notes have arrived in its folder and VaultSync shows the vault as **Up to Date**. Then copy over every note that folder does not have.
   2. Open each note you wrote or changed on this iPhone in both places, and copy over every one whose text differs. The Files app cannot compare two folders, so this goes note by note.
   3. Delete the earlier copy only once you are sure you have checked every note you changed. If you are not sure, keep it.
 
@@ -251,7 +251,7 @@ VaultSync does not go on in a copy. A copy holds what the vault held when it was
 
 **Afterwards:**
 - The copy stays where it is, untouched. It may hold notes that exist nowhere else, and notes whose text differs from the vault's: written in the copy, or written on this iPhone and never synced before the vault's folder went away. Keep it until you have copied those over in the Files app, into the vault's folder. If Files asks whether to replace a note or a folder, choose **Keep Both**, never **Replace**: the one in the vault's folder is the one your other devices have.
-  1. Wait until VaultSync shows the vault as **Up to Date**, then copy over every note the vault's folder does not have.
+  1. Wait until the vault's notes have arrived in its folder and VaultSync shows the vault as **Up to Date**. Then copy over every note the vault's folder does not have.
   2. Open each note you wrote or changed on this iPhone in both folders, and copy over every one whose text differs from the note of the same name there. The Files app cannot compare two folders, so this goes note by note.
   3. Delete the copy only once you are sure you have checked every note you changed. If you are not sure, keep it, and add "old copy" to its name in the Files app so that you do not mistake it for the vault.
 - If the vault's own folder still exists in another place and you took step 2, that folder stays untouched too, and it may hold notes written on this iPhone that never synced: new ones, or a newer text of a note. Copy them over from it in the same way, and delete it only after that.
@@ -274,7 +274,7 @@ VaultSync knows the folder a vault synced in by the hidden `.stfolder` folder in
 
 **Afterwards:**
 - Keep the folder that was in the vault's place until you have copied over the notes only it holds: written in it, or written on this iPhone and never synced before the vault's folder went away. Copy them over in the Files app, into the vault's folder. If Files asks whether to replace a note or a folder, choose **Keep Both**, never **Replace**: the one in the vault's folder is the one your other devices have.
-  1. Wait until VaultSync shows the vault as **Up to Date**, then copy over every note the vault's folder does not have.
+  1. Wait until the vault's notes have arrived in its folder and VaultSync shows the vault as **Up to Date**. Then copy over every note the vault's folder does not have.
   2. Open each note you wrote or changed on this iPhone in both folders, and copy over every one whose text differs from the note of the same name there. The Files app cannot compare two folders, so this goes note by note.
   3. Delete the other folder only once you are sure you have checked every note you changed. If you are not sure, keep it, and add "old copy" to its name in the Files app so that you do not mistake it for the vault.
 - After the second way, Sync Filters start fresh in the vault's new folder. Set them again on the vault's page before large folders you had excluded start to sync.
@@ -301,7 +301,7 @@ VaultSync never lets two vaults sync in one place: the outer vault would send th
 
 **Afterwards:**
 - The vault's old folder stays where it is, untouched. Notes written on this iPhone and never synced before its storage moved may exist only there: new ones, or a text that differs from the one your other devices have. Copy them over in the Files app, into the vault's new folder. If Files asks whether to replace a note or a folder, choose **Keep Both**, never **Replace**.
-  1. Wait until VaultSync shows the vault as **Up to Date**, then copy over every note the vault's new folder does not have. Leave out the other vault's folder if it lies inside.
+  1. Wait until the vault's notes have arrived in its folder and VaultSync shows the vault as **Up to Date**. Then copy over every note the vault's new folder does not have. Leave out the other vault's folder if it lies inside.
   2. Open each note you wrote or changed on this iPhone in both folders, and copy over every one whose text differs. The Files app cannot compare two folders, so this goes note by note.
 - If the old folder lies inside the other vault's folder, the other vault has synced its notes as its own. Delete that stray copy from the other vault only once this vault is back in a folder of its own and you are sure you have checked every note you changed, as above. If you are not sure, keep it. The deletion reaches every device the other vault syncs with.
 - Sync Filters belong to the vault's folder and start fresh in the new one. Set them again on the vault's page before large folders you had excluded start to sync.
