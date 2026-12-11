@@ -62,6 +62,9 @@ enum DesignPreviewFixture {
         case conflicts
         case conflict
         case relay
+        /// Set Up Your Server with its manual path open (#588), shown over
+        /// the Plus tab.
+        case serverSetup = "server-setup"
         case settings
         /// First run: Obsidian connected, no device yet.
         case onboarding

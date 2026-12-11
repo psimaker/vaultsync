@@ -557,12 +557,13 @@
 "Full setup guide (Docker Compose, prebuilt binaries, NAS notes)" = "Full setup guide (Docker Compose, prebuilt binaries, NAS notes)";
 "Prefer Docker Compose, a NAS package, or a plain binary? The full guide covers them all." = "Prefer Docker Compose, a NAS package, or a plain binary? The full guide covers them all.";
 "Set Up Your Server" = "Set Up Your Server";
-"Server setup command" = "Server setup command";
+"Preview command" = "Preview command";
 "Installer command" = "Installer command";
 "One step — run this on your server" = "One step — run this on your server";
 "That’s the whole setup — nothing to edit, no API key to copy. The installer finds your Syncthing config, sets the right permissions, and starts the helper. The helper then wakes this iPhone once on its own, and VaultSync flips to “Background Sync active” as soon as that first wake-up arrives. Keep it running on a machine that stays on (server or NAS)." = "That’s the whole setup — nothing to edit, no API key to copy. The installer finds your Syncthing config, sets the right permissions, and starts the helper. The helper then wakes this iPhone once on its own, and VaultSync flips to “Background Sync active” as soon as that first wake-up arrives. Keep it running on a machine that stays on (server or NAS).";
 "Manual & advanced setup" = "Manual & advanced setup";
-"The installer is open source — add --dry-run to preview every action without changing anything. Prefer to run the container yourself? Use this command:" = "The installer is open source — add --dry-run to preview every action without changing anything. Prefer to run the container yourself? Use this command:";
+"To see first what the installer would do, run this preview. It changes nothing and prints every step for your server, including where it found your Syncthing config, the user the helper runs as, and the helper version it installs." = "To see first what the installer would do, run this preview. It changes nothing and prints every step for your server, including where it found your Syncthing config, the user the helper runs as, and the helper version it installs.";
+"To run the helper yourself, follow the setup guide. Its docker run command uses the current helper version and runs it as the user that owns config.xml." = "To run the helper yourself, follow the setup guide. Its docker run command uses the current helper version and runs it as the user that owns config.xml.";
 "Last wake-up" = "Last wake-up";
 "Auto-renews until canceled. Cancel anytime in Settings → Subscriptions." = "Auto-renews until canceled. Cancel anytime in Settings → Subscriptions.";
 "Cancel anytime in Settings → Subscriptions" = "Cancel anytime in Settings → Subscriptions";
@@ -634,9 +635,6 @@
 "You’re subscribed. Wake-ups start once the helper is running on the computer or server you keep on — finish setup below." = "You’re subscribed. Wake-ups start once the helper is running on the computer or server you keep on — finish setup below.";
 "Relay reachable — but no wake-up has arrived recently. Check the helper is still running on your server." = "Relay reachable — but no wake-up has arrived recently. Check the helper is still running on your server.";
 "Relay reachable — but no wake-up delivered yet. Run the helper on your server." = "Relay reachable — but no wake-up delivered yet. Run the helper on your server.";
-
-/* Cloud Relay setup — key-free server command (Phase 3 A+C) */
-"No API key needed — the helper reads it from Syncthing’s config.xml. Replace /PATH/TO/syncthing with your Syncthing config folder (often ~/.local/state/syncthing or ~/.config/syncthing). Permission error? Add -u <uid>:<gid> for the user that owns config.xml." = "No API key needed — the helper reads it from Syncthing’s config.xml. Replace /PATH/TO/syncthing with your Syncthing config folder (often ~/.local/state/syncthing or ~/.config/syncthing). Permission error? Add -u <uid>:<gid> for the user that owns config.xml.";
 
 /* Relay diagnostics — delivery visibility (force-quit / Low Power education, 7-day counter) */
 "Wake-ups (Last 7 Days)" = "Wake-ups (Last 7 Days)";

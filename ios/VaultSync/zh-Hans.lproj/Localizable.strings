@@ -557,12 +557,13 @@
 "Full setup guide (Docker Compose, prebuilt binaries, NAS notes)" = "完整设置指南（Docker Compose、预编译二进制文件、NAS 说明）";
 "Prefer Docker Compose, a NAS package, or a plain binary? The full guide covers them all." = "更喜欢 Docker Compose、NAS 方案还是直接运行二进制文件？完整指南全部涵盖。";
 "Set Up Your Server" = "设置你的服务器";
-"Server setup command" = "服务器设置命令";
+"Preview command" = "预览命令";
 "Installer command" = "安装程序命令";
 "One step — run this on your server" = "只需一步——在你的服务器上运行此命令";
 "That’s the whole setup — nothing to edit, no API key to copy. The installer finds your Syncthing config, sets the right permissions, and starts the helper. The helper then wakes this iPhone once on its own, and VaultSync flips to “Background Sync active” as soon as that first wake-up arrives. Keep it running on a machine that stays on (server or NAS)." = "设置到此就全部完成了——无需编辑任何内容，也无需复制 API 密钥。安装程序会找到你的 Syncthing 配置、设置正确的权限并启动助手。随后助手会自行唤醒此 iPhone 一次，首个唤醒信号一到，VaultSync 就会切换为“Background Sync 已启用”。请让助手在一台常开的设备（服务器或 NAS）上持续运行。";
 "Manual & advanced setup" = "手动与高级设置";
-"The installer is open source — add --dry-run to preview every action without changing anything. Prefer to run the container yourself? Use this command:" = "安装程序是开源的——添加 --dry-run 可预览每个操作而不做任何更改。更想自行运行容器？请使用此命令：";
+"To see first what the installer would do, run this preview. It changes nothing and prints every step for your server, including where it found your Syncthing config, the user the helper runs as, and the helper version it installs." = "如需先查看安装程序会执行的操作，请运行此预览。它不做任何更改，只列出在你的服务器上的每一步，包括安装程序在哪里找到你的 Syncthing 配置、助手以哪个用户身份运行，以及将安装的助手版本。";
+"To run the helper yourself, follow the setup guide. Its docker run command uses the current helper version and runs it as the user that owns config.xml." = "如需自行运行助手，请按照设置指南操作。指南中的 docker run 命令使用当前的助手版本，并以拥有 config.xml 的用户身份运行助手。";
 "Last wake-up" = "上次唤醒";
 "Auto-renews until canceled. Cancel anytime in Settings → Subscriptions." = "自动续订，直至取消。可随时在“设置 → 订阅”中取消。";
 "Cancel anytime in Settings → Subscriptions" = "可随时在“设置 → 订阅”中取消";
@@ -634,9 +635,6 @@
 "You’re subscribed. Wake-ups start once the helper is running on the computer or server you keep on — finish setup below." = "你已订阅。当助手在你常开的电脑或服务器上运行后，唤醒信号即会开始送达——请在下方完成设置。";
 "Relay reachable — but no wake-up has arrived recently. Check the helper is still running on your server." = "Relay 可达——但最近没有收到唤醒信号。请检查助手是否仍在你的服务器上运行。";
 "Relay reachable — but no wake-up delivered yet. Run the helper on your server." = "Relay 可达——但尚未送达唤醒信号。请在你的服务器上运行助手。";
-
-/* Cloud Relay setup — key-free server command (Phase 3 A+C) */
-"No API key needed — the helper reads it from Syncthing’s config.xml. Replace /PATH/TO/syncthing with your Syncthing config folder (often ~/.local/state/syncthing or ~/.config/syncthing). Permission error? Add -u <uid>:<gid> for the user that owns config.xml." = "无需 API 密钥——助手会直接从 Syncthing 的 config.xml 读取。请将 /PATH/TO/syncthing 替换为你的 Syncthing 配置文件夹（通常是 ~/.local/state/syncthing 或 ~/.config/syncthing）。遇到权限错误？请为拥有 config.xml 的用户添加 -u <uid>:<gid>。";
 
 /* Relay diagnostics — delivery visibility (force-quit / Low Power education, 7-day counter) */
 "Wake-ups (Last 7 Days)" = "唤醒信号（最近 7 天）";

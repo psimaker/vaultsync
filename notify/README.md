@@ -64,18 +64,20 @@ docker compose up -d
 
 Syncthing running **natively on the host** (not in Compose)? Use either path — both auto-detect the key from `config.xml`.
 
-**A. Paste-and-go `docker run`** (the manual alternative VaultSync shows after you subscribe):
+**A. Paste-and-go `docker run`**:
 
 ```bash
+ST=/PATH/TO/syncthing   # the folder that holds config.xml
 docker run -d --name vaultsync-notify --restart unless-stopped \
   --network host \
-  -v /PATH/TO/syncthing:/config:ro \
+  -u "$(stat -c %u:%g "$ST/config.xml")" \
+  -v "$ST":/config:ro \
   -e SYNCTHING_CONFIG=/config/config.xml \
   -e RELAY_URL=https://relay.vaultsync.eu \
   ghcr.io/psimaker/vaultsync-notify:2.0.3
 ```
 
-Replace `/PATH/TO/syncthing` with your Syncthing config folder (often `~/.local/state/syncthing` or `~/.config/syncthing`). Permission error? Add `-u <uid>:<gid>` for the user that owns `config.xml`.
+Set `ST` to your Syncthing config folder (often `~/.local/state/syncthing` or `~/.config/syncthing`). Syncthing writes `config.xml` with mode 0600, and the image runs as uid 65534 unless `-u` names the file's owner. Use a version tag: releases do not update `latest`.
 
 **B. Guided `bootstrap.sh`** — detects `config.xml`, validates Syncthing + relay connectivity, writes a Compose-safe `notify/.env`, and runs `--doctor`. It does **not** start the Compose stack.
 
@@ -107,7 +109,7 @@ RELAY_URL=https://relay.vaultsync.eu ./vaultsync-notify
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `RELAY_URL` | **Yes** | — (binary) | Relay endpoint. No built-in default on purpose, so the helper never wakes a relay you didn't choose. `docker-compose.yml` and the in-app command set it to `https://relay.vaultsync.eu`. |
+| `RELAY_URL` | **Yes** | — (binary) | Relay endpoint. No built-in default on purpose, so the helper never wakes a relay you didn't choose. `docker-compose.yml` and the installer set it to `https://relay.vaultsync.eu`. |
 | `SYNCTHING_API_KEY` | No | auto-detected | Read from `config.xml` (`<gui><apikey>`) when unset — no need to copy it from the Web UI. Set to override. |
 | `SYNCTHING_API_URL` | No | auto / `http://localhost:8384` | Read from `config.xml` (`<gui><address>`) when unset. Set when Syncthing is a sibling container (e.g. `http://syncthing:8384`). |
 | `SYNCTHING_CONFIG` | No | standard locations | Explicit path to `config.xml`. When unset, standard per-platform, container and NAS host paths are probed (incl. `/var/syncthing/config/config.xml`, `/config/config.xml`, `/var/packages/syncthing/…` on Synology, `/share/*/.qpkg/…` on QNAP, `/mnt/user/appdata/syncthing/…` on Unraid). |
