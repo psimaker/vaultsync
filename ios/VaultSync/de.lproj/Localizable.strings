@@ -557,12 +557,13 @@
 "Full setup guide (Docker Compose, prebuilt binaries, NAS notes)" = "Vollständige Anleitung (Docker Compose, vorkompilierte Binaries, NAS-Hinweise)";
 "Prefer Docker Compose, a NAS package, or a plain binary? The full guide covers them all." = "Lieber Docker Compose, ein NAS-Setup oder ein einfaches Binary? Die vollständige Anleitung deckt alles ab.";
 "Set Up Your Server" = "Server einrichten";
-"Server setup command" = "Server-Einrichtungsbefehl";
+"Preview command" = "Vorschau-Befehl";
 "Installer command" = "Installer-Befehl";
 "One step — run this on your server" = "Ein Schritt – führe dies auf deinem Server aus";
 "That’s the whole setup — nothing to edit, no API key to copy. The installer finds your Syncthing config, sets the right permissions, and starts the helper. The helper then wakes this iPhone once on its own, and VaultSync flips to “Background Sync active” as soon as that first wake-up arrives. Keep it running on a machine that stays on (server or NAS)." = "Das ist schon die ganze Einrichtung – nichts zu bearbeiten, kein API-Schlüssel zu kopieren. Der Installer findet deine Syncthing-Konfiguration, setzt die richtigen Berechtigungen und startet den Helfer. Der Helfer weckt dieses iPhone dann einmal von selbst, und VaultSync wechselt zu „Hintergrund-Sync aktiv“, sobald dieses erste Weck-Signal eintrifft. Lass ihn auf einem dauerhaft laufenden Gerät (Server oder NAS) laufen.";
 "Manual & advanced setup" = "Manuelle & erweiterte Einrichtung";
-"The installer is open source — add --dry-run to preview every action without changing anything. Prefer to run the container yourself? Use this command:" = "Der Installer ist Open Source – mit --dry-run siehst du vorab jede Aktion, ohne dass etwas verändert wird. Lieber den Container selbst starten? Nutze diesen Befehl:";
+"To see first what the installer would do, run this preview. It changes nothing and prints every step for your server, including where it found your Syncthing config, the user the helper runs as, and the helper version it installs." = "Um vorher zu sehen, was der Installer tun würde, führe diese Vorschau aus. Sie ändert nichts und zeigt jeden Schritt für deinen Server, darunter, wo der Installer deine Syncthing-Konfiguration gefunden hat, unter welchem Benutzer der Helfer läuft und welche Version des Helfers installiert wird.";
+"To run the helper yourself, follow the setup guide. Its docker run command uses the current helper version and runs it as the user that owns config.xml." = "Um den Helfer selbst zu betreiben, folge der Einrichtungsanleitung. Der docker run-Befehl dort nutzt die aktuelle Version des Helfers und startet ihn als den Benutzer, dem config.xml gehört.";
 "Last wake-up" = "Letztes Weck-Signal";
 "Auto-renews until canceled. Cancel anytime in Settings → Subscriptions." = "Verlängert sich automatisch bis zur Kündigung. Jederzeit kündbar unter Einstellungen → Abonnements.";
 "Cancel anytime in Settings → Subscriptions" = "Jederzeit kündbar unter Einstellungen → Abonnements";
@@ -634,9 +635,6 @@
 "You’re subscribed. Wake-ups start once the helper is running on the computer or server you keep on — finish setup below." = "Du hast ein Abo. Weck-Signale beginnen, sobald der Helfer auf dem dauerhaft laufenden Computer oder Server läuft – schließe die Einrichtung unten ab.";
 "Relay reachable — but no wake-up has arrived recently. Check the helper is still running on your server." = "Relay erreichbar – aber in letzter Zeit kein Weck-Signal. Prüfe, ob der Helfer auf deinem Server noch läuft.";
 "Relay reachable — but no wake-up delivered yet. Run the helper on your server." = "Relay erreichbar – aber noch kein Weck-Signal zugestellt. Starte den Helfer auf deinem Server.";
-
-/* Cloud Relay setup — key-free server command (Phase 3 A+C) */
-"No API key needed — the helper reads it from Syncthing’s config.xml. Replace /PATH/TO/syncthing with your Syncthing config folder (often ~/.local/state/syncthing or ~/.config/syncthing). Permission error? Add -u <uid>:<gid> for the user that owns config.xml." = "Kein API-Schlüssel nötig – der Helfer liest ihn direkt aus Syncthings config.xml. Ersetze /PATH/TO/syncthing durch deinen Syncthing-Konfigurationsordner (oft ~/.local/state/syncthing oder ~/.config/syncthing). Berechtigungsfehler? Ergänze -u <uid>:<gid> für den Benutzer, dem config.xml gehört.";
 
 /* Relay diagnostics — delivery visibility (force-quit / Low Power education, 7-day counter) */
 "Wake-ups (Last 7 Days)" = "Weck-Signale (letzte 7 Tage)";
