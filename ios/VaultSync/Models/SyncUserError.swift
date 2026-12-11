@@ -89,14 +89,16 @@ struct SyncUserError: Identifiable, Equatable, Sendable {
     /// there is not the one recorded: most often a copy put there by hand,
     /// but also the vault's own folder back from another storage location
     /// with its hidden folder made anew. So the card never calls it a copy
-    /// as a fact, and says to keep it until the notes only it holds are
-    /// copied over. Nobody selected anything, so the words of #315's card
-    /// do not fit. Never to combine the share with that folder (#331).
+    /// as a fact, and says to keep it until the vault's notes have arrived
+    /// and every note it lacks or holds in another text is copied over,
+    /// keeping both versions (#598). Nobody selected anything, so the words
+    /// of #315's card do not fit. Never to combine the share with that
+    /// folder (#331).
     static func folderNotItsDirectory() -> SyncUserError {
         SyncUserError(
             category: .folderNotItsDirectory,
             title: L10n.tr("A Different Folder Is in the Vault's Place"),
-            message: L10n.tr("The folder now in this vault's place is not the folder this vault synced in. It may be a copy put there. While this stands, VaultSync syncs nothing into it or out of it, and your notes there stay as they are. If the vault's own folder still exists, move the folder now in its place somewhere else, then put the vault's own folder back under its name. Otherwise, or if this message is still shown afterwards, remove this vault on this iPhone and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name. Keep the folder that was in the vault's place until you have copied over the notes only it holds."),
+            message: L10n.tr("The folder now in this vault's place is not the folder this vault synced in. It may be a copy put there. While this stands, VaultSync syncs nothing into it or out of it, and your notes there stay as they are. If the vault's own folder still exists, move the folder now in its place somewhere else, then put the vault's own folder back under its name. Otherwise, or if this message is still shown afterwards, remove this vault on this iPhone and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name. Keep the folder that was in the vault's place until the vault's notes have arrived in its folder. Then copy from it into the vault's folder every note the vault's folder does not have and every note whose text differs, keeping both versions. Delete the folder that was in the vault's place only after that."),
             remediation: "",
             technicalDetails: nil
         )
