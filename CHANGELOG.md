@@ -54,6 +54,8 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - A rare timing error when sync stops while VaultSync asks the router to open a port is fixed ([#195](https://github.com/psimaker/vaultsync/issues/195)).
 - Vaults and devices are listed by name and no longer swap places while you look at them ([#345](https://github.com/psimaker/vaultsync/issues/345)).
 - Four buttons with hard-to-read text in dark mode use the app's button colors and meet 4.5:1 contrast ([#353](https://github.com/psimaker/vaultsync/issues/353)).
+- "Set Up Your Server" no longer offers a `docker run` command with the `latest` image tag; it shows the installer's `--dry-run` preview and links the setup guide ([#588](https://github.com/psimaker/vaultsync/issues/588)).
+- The `docker run` command in the notification helper's guide runs the helper as the owner of `config.xml`, which helper 2.0 and later need ([#588](https://github.com/psimaker/vaultsync/issues/588)).
 
 ### Security
 

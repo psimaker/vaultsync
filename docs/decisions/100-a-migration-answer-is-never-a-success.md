@@ -57,7 +57,7 @@ A config write that Syncthing made answers 200 with an empty body and no content
 - **The answers of real writes** are pinned by `TestE2EIssue448_ASuccessfulWriteAnswersWithAnEmptyBody`.
   - CI's **Hub Syncthing E2E** runs it on the fork's own engine, built from `go/_syncthing_patched`, in a job that does not block a merge.
   - On stock Syncthing it ran locally: 1.30.0 and 2.1.7, on Linux (x86_64, Go 1.26.11), on 2026-12-03, at this change's commits `b7ec81d` and `7a26ef5` and at the commit it merged with, using `VAULTSYNC_HUB_SYNCTHING_BIN=<the stock binary> go test . -run '^TestE2E' -count=1` in `hub/`.
-- **The merge-blocking Desktop Syncthing E2E** runs stock 2.1.7 and 2.1.6. It covers the writes the desktop agent sends through this client: adding and changing a device, and adding a folder. It does not cover the options, the folder defaults, or putting a folder back.
+- **The merge-blocking Desktop Syncthing E2E** runs stock 2.2.0 and 2.1.6. It covers the writes the desktop agent sends through this client: adding and changing a device, and adding a folder. It does not cover the options, the folder defaults, or putting a folder back.
 - **The migration's answer itself** is pinned only against a simulated Syncthing in the tests: its line, its `text/plain` content type, and that it comes on every path and method. No CI job meets the real answer, because the Hub E2E's database opens in less than 5 s.
 - **A 1.x conversion on stock 2.1.7 was run by hand on 2026-12-03,** with the Hub built from this change. A Hub home of 50,000 notes on 1.30.0 was moved to 2.1.7, held to 3 % of a CPU; that was done once directly and once in Docker with the Hub's image. The service waited through 6 min 56 s and 7 min 10 s, and was never restarted.
 

@@ -8,7 +8,7 @@ struct RelaySetupDoctorTests {
     @MainActor
     func doctorCommandShape() {
         // The in-app command must keep matching the container name the one-line
-        // installer (and the docker run alternative on the same screen) uses.
+        // installer uses.
         #expect(RelayServerSetupView.doctorCommand == "docker exec vaultsync-notify vaultsync-notify --doctor")
     }
 

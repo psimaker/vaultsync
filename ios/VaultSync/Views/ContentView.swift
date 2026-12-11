@@ -374,6 +374,8 @@ struct ContentView: View {
                         conflict: Self.uiAuditFixtureConflict,
                         syncthingManager: syncthingManager
                     )
+                case .serverSetup:
+                    RelayServerSetupView()
                 }
             }
         }
@@ -723,6 +725,7 @@ struct ContentView: View {
     private enum UIAuditDetailFixture: String, Identifiable {
         case deviceRemoval
         case conflictResolve
+        case serverSetup
         var id: String { rawValue }
     }
 
@@ -813,6 +816,9 @@ struct ContentView: View {
             ]
         case .relay:
             selectedTab = .relay
+        case .serverSetup:
+            selectedTab = .relay
+            uiAuditDetailFixture = .serverSetup
         case .settings:
             showSettings = true
         case .addHub:

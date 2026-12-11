@@ -13,7 +13,7 @@ import (
 // checksums from the release's signed sha256sum.txt.asc cross-checked against
 // GitHub's asset digests, and a green Desktop Syncthing E2E on the new
 // archive (the engine's generated config.xml shape is pinned with it).
-const syncthingVersion = "v2.1.7"
+const syncthingVersion = "v2.2.0"
 
 // keepEngineFrom is the oldest Syncthing a run keeps running when this pin
 // cannot be installed (#267, decision 078): one whose config and REST API
@@ -85,23 +85,23 @@ type syncthingPin struct {
 
 var syncthingPins = map[string]syncthingPin{
 	"darwin/amd64": {
-		archive: "syncthing-macos-amd64-v2.1.7.zip",
-		sha256:  "b8be90176d0f24daebae7b5aaddac52ebfae395df6d99f5e0e54656db00868cb",
-		binary:  "syncthing-macos-amd64-v2.1.7/syncthing",
+		archive: "syncthing-macos-amd64-v2.2.0.zip",
+		sha256:  "dbeed9ad6030fa4c1fbc8dd4871dd212711846346193e3ba8ff639575f60962f",
+		binary:  "syncthing-macos-amd64-v2.2.0/syncthing",
 	},
 	"darwin/arm64": {
-		archive: "syncthing-macos-arm64-v2.1.7.zip",
-		sha256:  "2df075b463231a307c91da657157beaed06383a941ba7ea04d33d536e3c4af38",
-		binary:  "syncthing-macos-arm64-v2.1.7/syncthing",
+		archive: "syncthing-macos-arm64-v2.2.0.zip",
+		sha256:  "03b1a6e64ee32d953d3f4739e6e5134eb8ad6595045a55c1961427e47f3b73c4",
+		binary:  "syncthing-macos-arm64-v2.2.0/syncthing",
 	},
 	"linux/amd64": {
-		archive: "syncthing-linux-amd64-v2.1.7.tar.gz",
-		sha256:  "2edc416e7ed136b7c858ed5f3f02a3b8316589605e54c380228ceea7acbf0142",
-		binary:  "syncthing-linux-amd64-v2.1.7/syncthing",
+		archive: "syncthing-linux-amd64-v2.2.0.tar.gz",
+		sha256:  "7482a95771c7ac7adf1b59dd1c471ca11ab54387c35557a209d09a7b363dcda4",
+		binary:  "syncthing-linux-amd64-v2.2.0/syncthing",
 	},
 	"linux/arm64": {
-		archive: "syncthing-linux-arm64-v2.1.7.tar.gz",
-		sha256:  "48e456690cd2b97e7d26b02b5ac35f62a3b36172267b144cfeaf02c993ab955c",
-		binary:  "syncthing-linux-arm64-v2.1.7/syncthing",
+		archive: "syncthing-linux-arm64-v2.2.0.tar.gz",
+		sha256:  "b318c3e4952685cc339587a5039a704e5f6c74fe39dd734b5623306f83ae4a36",
+		binary:  "syncthing-linux-arm64-v2.2.0/syncthing",
 	},
 }
