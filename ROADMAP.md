@@ -4,7 +4,7 @@ VaultSync is self-hosted sync for Obsidian: an app for iPhone and iPad, a Hub th
 
 ## Now
 
-**Version 3.1, a reliability release.** Fixes across the iPhone app, the Hub, and VaultSync for Mac and Linux. The focus is on recovery when a vault folder was moved, copied or removed, on conflict handling, and on an updated notification helper. Open items are in the [3.1 milestone](https://github.com/psimaker/vaultsync/milestone/5).
+**Version 3.1, a reliability release.** Fixes across the iPhone app, the Hub, and VaultSync for Mac and Linux. The focus is on recovery when a vault folder was moved, copied or removed, and on conflict handling. Open items are in the [3.1 milestone](https://github.com/psimaker/vaultsync/milestone/5).
 
 ## Next
 
