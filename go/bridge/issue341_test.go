@@ -185,6 +185,22 @@ type issue341Rig struct {
 
 func newIssue341Rig(t *testing.T, vaults ...string) *issue341Rig {
 	t.Helper()
+	r := newIssue341RigOffered(t, vaults...)
+	for _, vault := range vaults {
+		if errMsg := acceptAsDirectChild(issue341ID(vault), vault, r.bridgeDir(vault), false); errMsg != "" {
+			t.Fatalf("accept %s: %q", vault, errMsg)
+		}
+	}
+	for _, vault := range vaults {
+		r.waitBridgeHolds(t, vault, r.bridgeDir(vault), "note.md", issue341Note)
+	}
+	return r
+}
+
+// newIssue341RigOffered is newIssue341Rig up to the offers: the peer offers
+// every vault to the bridge, and none is accepted.
+func newIssue341RigOffered(t *testing.T, vaults ...string) *issue341Rig {
+	t.Helper()
 	peer := startPeer(t, peerBinary(t), "issue341-peer")
 	r := &issue341Rig{peer: peer}
 	for _, vault := range vaults {
@@ -255,12 +271,6 @@ func newIssue341Rig(t *testing.T, vaults ...string) *issue341Rig {
 		waitFor(t, "the first offer of "+vault, 60*time.Second, func() bool {
 			return r.offered(vault)
 		})
-		if errMsg := acceptAsDirectChild(issue341ID(vault), vault, r.bridgeDir(vault), false); errMsg != "" {
-			t.Fatalf("accept %s: %q", vault, errMsg)
-		}
-	}
-	for _, vault := range vaults {
-		r.waitBridgeHolds(t, vault, r.bridgeDir(vault), "note.md", issue341Note)
 	}
 	return r
 }

@@ -70,7 +70,7 @@ func TestIssue465_EachChangeIsInConfigXMLWhenTheCallReturns(t *testing.T) {
 	}
 	expect("AddFolder", func(d issue465OnDisk) bool { _, ok := d.folders[issue465Added]; return ok })
 
-	if errMsg := AcceptPendingFolder(issue465Accepted, "Shared", filepath.Join(root, "Shared"), root, false); errMsg != "" {
+	if errMsg := AcceptPendingFolder(issue465Accepted, "Shared", filepath.Join(root, "Shared"), root, ""); errMsg != "" {
 		t.Fatalf("AcceptPendingFolder() = %q", errMsg)
 	}
 	expect("AcceptPendingFolder", func(d issue465OnDisk) bool {
@@ -114,7 +114,7 @@ func TestIssue465_AKillRightAfterTheAnswersKeepsWhatTheBridgeAnswered(t *testing
 			t.Fatalf("AddDevice() = %q", errMsg)
 		}
 		issue465OfferFrom(t, issue465Peer)
-		if errMsg := AcceptPendingFolder(issue465Accepted, "Shared", filepath.Join(root, "Shared"), root, false); errMsg != "" {
+		if errMsg := AcceptPendingFolder(issue465Accepted, "Shared", filepath.Join(root, "Shared"), root, ""); errMsg != "" {
 			t.Fatalf("AcceptPendingFolder() = %q", errMsg)
 		}
 		issue465IndexNote(t, issue465Accepted, filepath.Join(root, "Shared"))
@@ -340,13 +340,13 @@ func TestIssue465_AStartCompletesARemovalTheFileNamesBeforeTheDatabaseDropsIt(t 
 	// and with nothing but the marker left behind.
 	issue465OfferFrom(t, issue465Peer)
 	const refused = "the target folder already contains files"
-	if answer := AcceptPendingFolder(issue465Removed, "Vault", dir, filepath.Dir(dir), false); answer != refused {
+	if answer := AcceptPendingFolder(issue465Removed, "Vault", dir, filepath.Dir(dir), ""); answer != refused {
 		t.Fatalf("an accept without the user's yes into the directory with the vault's notes = %q, want %q", answer, refused)
 	}
 	if err := os.Remove(filepath.Join(dir, "note.md")); err != nil {
 		t.Fatal(err)
 	}
-	if answer := AcceptPendingFolder(issue465Removed, "Vault", dir, filepath.Dir(dir), false); answer != refused {
+	if answer := AcceptPendingFolder(issue465Removed, "Vault", dir, filepath.Dir(dir), ""); answer != refused {
 		t.Fatalf("an accept without the user's yes into a directory that holds only the marker left behind = %q, want %q", answer, refused)
 	}
 }
