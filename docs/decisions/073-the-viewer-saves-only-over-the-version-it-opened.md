@@ -82,7 +82,7 @@ A name that begins `.syncthing.` or `~syncthing~` is never scanned and never sen
 - **Windows**, until #217's package record names its exchange.
 
 **Read, not measured.** Nothing here was run; there is no prototype.
-- **The engine's behaviour** was read in stock Syncthing v2.1.7's source (tag `v2.1.7`, commit `d6d0181f`): `performFinish`, `scanIfItemChanged`, `moveForConflict`, `deleteDirOnDiskHandleChildren`, `lib/fs/tempname.go`, the scanner's temporary rule, and `getDBFile` with the fields `modifiedBy`, `size`, `modified`. A pin bump reads them again.
+- **The engine's behaviour** was read in stock Syncthing v2.1.7's source (tag `v2.1.7`, commit `d6d0181f`): `performFinish`, `scanIfItemChanged`, `moveForConflict`, `deleteDirOnDiskHandleChildren`, `lib/fs/tempname.go`, the scanner's temporary rule, and `getDBFile` with the fields `modifiedBy`, `size`, `modified`. A pin bump reads them again; read again at v2.2.0 (commit `4c765892`, 2026-12-11): unchanged.
 - **The exchange** was read in the `rename(2)` and `renamex_np(2)` manual pages. Still to measure:
   - which file systems offer it (APFS, ext4, btrfs and XFS are expected to; exFAT, SMB, NFS and FUSE are not);
   - that it keeps each file's own mode and extended attributes.
