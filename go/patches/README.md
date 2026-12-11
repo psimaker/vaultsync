@@ -146,6 +146,16 @@ Two safety nets compensate:
   the unexported device by its linker names and first checks its copy of the
   type against `lib/pmp`'s source, so a bump that changes the type fails it.
   Worth reporting upstream.
+- `syncthing/011-clear-pooled-buffers-and-return-only-the-bytes-read.patch` —
+  a buffer taken from Syncthing's buffer pool is cleared over its whole
+  capacity before it is handed out, and `model.Request` answers with only
+  the bytes it read instead of the whole requested size; `encryptedModel`
+  still pads a short block to its minimum size itself. Fixed upstream in
+  v2.2.0 (`604b5e16`): drop the patch at the bump to 2.2.0 or later.
+  `TestForkPatch011_APooledBufferIsClearedBeforeReuse` fails without the
+  first part, `TestForkPatch011_ARequestPastAFilesEndReturnsOnlyItsBytes`
+  without the second, and `TestForkPatch011_TheEngineCarriesThePatch`
+  reads the generated engine and fails while either is missing.
 - `go-stun/001-nil-safe-host-methods.patch` — nil-safe host methods.
 
 ## Before each release

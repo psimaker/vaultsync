@@ -49,6 +49,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - Add Hub's buttons keep their full color while waiting for your Hub, so the spinner and its text are readable ([#354](https://github.com/psimaker/vaultsync/issues/354)).
 - When something at a Hub's address answers Add Hub with something other than HTTP, VaultSync logs one line of at most 300 bytes ([#323](https://github.com/psimaker/vaultsync/issues/323)).
 - A rare timing error when sync stops while VaultSync asks the router to open a port is fixed ([#195](https://github.com/psimaker/vaultsync/issues/195)).
+- Syncthing in VaultSync clears a buffer before it reuses it and answers a request with only the bytes it read, as Syncthing 2.2.0 does.
 - Vaults and devices are listed by name and no longer swap places while you look at them ([#345](https://github.com/psimaker/vaultsync/issues/345)).
 - Four buttons with hard-to-read text in dark mode use the app's button colors and meet 4.5:1 contrast ([#353](https://github.com/psimaker/vaultsync/issues/353)).
 
