@@ -105,7 +105,7 @@ func TestIssue267_ARunKeepsTheEngineItHasWhenThePinCannotBeInstalled(t *testing.
 	if after.Syncthing != before.Syncthing {
 		t.Fatalf("the record of the kept engine changed: %+v → %+v", before.Syncthing, after.Syncthing)
 	}
-	want := "Syncthing 2.1.7 could not be installed — the download did not get through; the installed Syncthing 2.1.6 runs on, and the next start tries again (vaultsync stop, then vaultsync start)"
+	want := "Syncthing 2.2.0 could not be installed — the download did not get through; the installed Syncthing 2.1.6 runs on, and the next start tries again (vaultsync stop, then vaultsync start)"
 	if !strings.Contains(logged, want) || strings.Contains(logged, "127.0.0.1") || strings.Contains(logged, "http") {
 		t.Fatalf("what the run logged:\n%s", logged)
 	}
@@ -257,7 +257,7 @@ func TestIssue267_StatusNamesTheEngineThatRuns(t *testing.T) {
 	a, _ := runFixture(t)
 	olderEngineHere(t, a, "v2.1.6")
 	out := statusText(t, a)
-	if !strings.Contains(out, "sync engine Syncthing 2.1.6\n") || !strings.Contains(out, "this VaultSync brings Syncthing 2.1.7, which vaultsync setup installs.") {
+	if !strings.Contains(out, "sync engine Syncthing 2.1.6\n") || !strings.Contains(out, "this VaultSync brings Syncthing 2.2.0, which vaultsync setup installs.") {
 		t.Fatalf("status with an older engine and no service of this build:\n%s", out)
 	}
 	_, stop := keptRun(t, a)
