@@ -559,15 +559,13 @@ final class VaultManager {
     /// two shares can never be merged into one directory and pushed back to both
     /// peers (issue #45). See `resolveSharePath` for the exact mapping rule.
     ///
-    /// `mergeConfirmed` must be false unless the user explicitly confirmed
-    /// syncing into an existing directory that already holds content: without
-    /// it, a target holding anything beyond `.obsidian` yields
-    /// `.needsMergeConfirmation` instead of an accept (#54) — the engine would
-    /// otherwise merge two content sets and push the mix to every peer.
+    /// A target holding anything beyond `.obsidian` yields `.needsMergeConfirmation`
+    /// (#54) unless it is `confirmedPath`, the path a merge question named and the
+    /// user said yes to; a share now placed elsewhere is `.placementChanged` (#552).
     func acceptPendingShare(
         folder: SyncthingManager.PendingFolderInfo,
         syncthingManager: SyncthingManager,
-        mergeConfirmed: Bool
+        confirmedPath: String? = nil
     ) -> PendingShareAcceptOutcome {
         // An accept of this share the engine has not confirmed yet is
         // settled before anything is decided (#341): one that landed
@@ -587,7 +585,7 @@ final class VaultManager {
             folderID: folder.id,
             label: folder.label,
             syncthingManager: syncthingManager,
-            mergeConfirmed: mergeConfirmed
+            confirmedPath: confirmedPath
         ) {
         case .refused(let message):
             return .refused(message: message)
@@ -595,6 +593,17 @@ final class VaultManager {
             placement = decided
         }
         let decision = placement.decision
+        if let confirmedPath,
+           case .changed(let targetName, let holdsFiles) = Self.placementAfterConfirmation(
+               confirmedPath: confirmedPath,
+               decision: decision
+           ) {
+            // Placed again on the inputs of this moment, the share goes
+            // elsewhere than the question named: the yes is not consent for
+            // that folder, and nothing is accepted (#552).
+            logger.info("Share not accepted: its folder changed while the merge question was open (holdsFiles=\(holdsFiles))")
+            return .placementChanged(targetName: targetName, holdsFiles: holdsFiles)
+        }
         let folderName = placement.folderName
         let manualTarget = placement.manualTarget
         let manualTargetConsented = placement.manualTargetConsented
@@ -611,12 +620,12 @@ final class VaultManager {
             // pending until the user acts.
             logger.error("Refusing share because no safe location exists (manual=\(manualTarget != nil), rootIsVault=\(rootIsVault), occupiedCount=\(occupied.count))")
             return .refused(message: message)
-        case .requiresMergeConfirmation(_, let targetName):
+        case .requiresMergeConfirmation(let targetPath, let targetName):
             // The label-derived target already holds content the engine would
             // merge with the share and push to every peer (#54). Only an
             // explicit, informed accept may do that — hand the decision back.
             logger.info("Share needs merge confirmation")
-            return .needsMergeConfirmation(targetName: targetName)
+            return .needsMergeConfirmation(path: targetPath, targetName: targetName)
         case .path(let resolved):
             path = resolved
         }
@@ -624,17 +633,18 @@ final class VaultManager {
         // The local vault keeps the user's chosen name when one exists; the
         // share label on the offering devices is untouched either way (#52).
         let label = manualTarget ?? folderName
-        logger.info("Accepting share (manual=\(manualTarget != nil), rootIsVault=\(rootIsVault), occupiedCount=\(occupied.count), mergeConfirmed=\(mergeConfirmed))")
+        logger.info("Accepting share (manual=\(manualTarget != nil), rootIsVault=\(rootIsVault), occupiedCount=\(occupied.count), confirmed=\(confirmedPath != nil))")
 
-        // A manual target recorded under this selected folder is recorded
-        // consent (#52/006); otherwise only the user's fresh confirmation may
-        // open the Go hard floor.
         if let err = syncthingManager.acceptPendingFolder(
             folderID: folder.id,
             label: label,
             path: path,
             root: basePath,
-            allowNonEmpty: manualTargetConsented || mergeConfirmed
+            consentedPath: Self.bridgeConsent(
+                path: path,
+                manualTargetConsented: manualTargetConsented,
+                confirmedPath: confirmedPath
+            )
         ) {
             if let note = SyncthingManager.acceptNotConfirmedNote(forAnswer: err) {
                 // Not a refusal: the accept may still land (#341). What
@@ -691,7 +701,7 @@ final class VaultManager {
         folderID: String,
         label: String,
         syncthingManager: SyncthingManager,
-        mergeConfirmed: Bool
+        confirmedPath: String?
     ) -> SharePlacementResult {
         // The label as decision 089 point 8 cleans and cuts it, the ID where
         // nothing is left (#320).
@@ -753,7 +763,7 @@ final class VaultManager {
             rootIsVault: rootIsVault,
             folderName: folderName,
             occupiedCanonLower: occupied,
-            mergeConfirmed: mergeConfirmed,
+            confirmedPath: confirmedPath,
             canonicalize: FolderPathReconciler.canonical,
             // Full listing, hidden entries included — a `.stfolder` marker or
             // hidden leftover is exactly what must disqualify a target (#54).
@@ -783,7 +793,7 @@ final class VaultManager {
         syncthingManager: SyncthingManager
     ) -> ShareTargetDecision? {
         guard isAccessible, obsidianBasePath != nil else { return nil }
-        switch sharePlacement(folderID: folderID, label: label, syncthingManager: syncthingManager, mergeConfirmed: false) {
+        switch sharePlacement(folderID: folderID, label: label, syncthingManager: syncthingManager, confirmedPath: nil) {
         case .refused(let message):
             return .refused(message: message)
         case .decided(let placement):
@@ -907,8 +917,8 @@ final class VaultManager {
     /// the resolved directory (label default or numeric-suffix
     /// disambiguation alike) already holds anything beyond `.obsidian`,
     /// accepting would merge two content sets and push the mix to every peer
-    /// (#54). Unless `mergeConfirmed` says the user explicitly approved that,
-    /// the decision is handed back as `.requiresMergeConfirmation` — never
+    /// (#54). Unless `confirmedPath` is that directory's path, which the user
+    /// said yes to, the decision is handed back as `.requiresMergeConfirmation` — never
     /// silently diverted to a different location (006's rejected fallback) and
     /// never silently merged. `listingFor` returns a directory's full listing
     /// (hidden entries included) or nil when it does not exist — injected so
@@ -926,10 +936,13 @@ final class VaultManager {
         rootIsVault: Bool,
         folderName: String,
         occupiedCanonLower: Set<String>,
-        mergeConfirmed: Bool,
+        confirmedPath: String?,
         canonicalize: (String) -> String,
         listingFor: (String) -> [String]?
     ) -> ShareTargetDecision {
+        func confirmed(_ candidate: String) -> Bool {
+            confirmedPath.map { samePath($0, candidate) } ?? false
+        }
         if let target = manualTarget {
             let candidate = (rawRoot as NSString).appendingPathComponent(target)
             if rootIsCompromised(rawRoot, occupiedCanonLower: occupiedCanonLower, canonicalize: canonicalize)
@@ -940,7 +953,7 @@ final class VaultManager {
                 ))
             }
             if !manualTargetConsented,
-               !mergeConfirmed,
+               !confirmed(candidate),
                let entries = listingFor(candidate),
                !isEmptyVaultListing(entries) {
                 return .requiresMergeConfirmation(path: candidate, targetName: target)
@@ -961,7 +974,7 @@ final class VaultManager {
             ))
         }
 
-        if !mergeConfirmed,
+        if !confirmed(path),
            let entries = listingFor(path),
            !isEmptyVaultListing(entries) {
             return .requiresMergeConfirmation(
@@ -970,6 +983,39 @@ final class VaultManager {
             )
         }
         return .path(path)
+    }
+
+    /// Two paths are the same only byte for byte, as Go's `==` compares them
+    /// in the bridge: Swift's `==` takes NFC and NFD for equal, and a yes for
+    /// one spelling is no yes for another (#552).
+    nonisolated static func samePath(_ a: String, _ b: String) -> Bool {
+        a.utf8.elementsEqual(b.utf8)
+    }
+
+    /// The path the bridge may combine with the share: the one the merge
+    /// question named once the user said yes to it, else a target recorded
+    /// under this selected folder (#52/006); the bridge refuses any other (#552).
+    nonisolated static func bridgeConsent(path: String, manualTargetConsented: Bool, confirmedPath: String?) -> String? {
+        if let confirmedPath { return confirmedPath }
+        return manualTargetConsented ? path : nil
+    }
+
+    /// What a yes to the merge question finds when the share is placed again
+    /// on the inputs of the yes (#552).
+    nonisolated static func placementAfterConfirmation(
+        confirmedPath: String,
+        decision: ShareTargetDecision
+    ) -> ConfirmedPlacement {
+        switch decision {
+        case .path(let path):
+            return samePath(path, confirmedPath)
+                ? .holds
+                : .changed(targetName: (path as NSString).lastPathComponent, holdsFiles: false)
+        case .requiresMergeConfirmation(let path, let targetName):
+            return samePath(path, confirmedPath) ? .holds : .changed(targetName: targetName, holdsFiles: true)
+        case .refused:
+            return .refused
+        }
     }
 
     /// Why a share has no folder of its own to go to, with the way out that
@@ -1114,7 +1160,7 @@ final class VaultManager {
                 label: sanitized,
                 path: path,
                 root: basePath,
-                allowNonEmpty: false
+                consentedPath: nil
             ) {
                 // Shown in the picker as it is, a note and not a refusal
                 // (#341). The choice is not recorded, also not once the
@@ -1457,14 +1503,26 @@ enum ShareTargetDecision: Equatable, Sendable {
     case requiresMergeConfirmation(path: String, targetName: String)
 }
 
+/// What a yes to the merge question finds when the share is placed again: the
+/// folder the question named, or another one (#552).
+enum ConfirmedPlacement: Equatable, Sendable {
+    case holds
+    case changed(targetName: String, holdsFiles: Bool)
+    /// The placement refuses; its refusal is the answer.
+    case refused
+}
+
 /// Outcome of an accept attempt: accepted, refused with a user-facing
 /// message, or blocked on the user's explicit merge decision (#54) — the
-/// caller presents the confirmation and re-runs the accept with
-/// `mergeConfirmed: true`, which re-validates everything at confirm time.
+/// caller presents the confirmation and re-runs the accept with the question's
+/// `path` as `confirmedPath`, which re-validates everything at confirm time.
 enum PendingShareAcceptOutcome: Equatable, Sendable {
     case accepted
     case refused(message: String)
-    case needsMergeConfirmation(targetName: String)
+    case needsMergeConfirmation(path: String, targetName: String)
+    /// The yes to the merge question arrived for a folder the share is no
+    /// longer placed in: nothing was accepted (#552).
+    case placementChanged(targetName: String, holdsFiles: Bool)
     /// Handed to the engine and not confirmed within the bridge's wait: it
     /// may still land, and is not sent again meanwhile (#341).
     case notConfirmed(note: String)

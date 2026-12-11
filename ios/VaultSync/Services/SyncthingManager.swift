@@ -1637,11 +1637,11 @@ final class SyncthingManager {
     }
 
     /// The bridge's accept, or what a test put in its place (#341).
-    private func bridgeAcceptPendingFolder(_ folderID: String, _ label: String, _ path: String, _ root: String, _ allowNonEmpty: Bool) -> String? {
+    private func bridgeAcceptPendingFolder(_ folderID: String, _ label: String, _ path: String, _ root: String, _ consentedPath: String?) -> String? {
         #if DEBUG
         if let accept = _testAccept { return accept(folderID) }
         #endif
-        return SyncBridgeService.acceptPendingFolder(folderID: folderID, label: label, path: path, root: root, allowNonEmpty: allowNonEmpty)
+        return SyncBridgeService.acceptPendingFolder(folderID: folderID, label: label, path: path, root: root, consentedPath: consentedPath)
     }
 
     /// The bridge's removal, or what a test put in its place (#343).
@@ -1752,12 +1752,13 @@ final class SyncthingManager {
     // MARK: - Pending folder shares
 
     /// Accept a pending folder offer. Creates the folder locally and shares with offering devices.
-    /// `allowNonEmpty` carries the user's explicit merge confirmation (or a
-    /// recorded manual target, #52) through to the Go hard floor (#54).
-    /// `root` is the selected Obsidian folder: the Go hard floor accepts only
-    /// into a direct subfolder of it (#270).
-    func acceptPendingFolder(folderID: String, label: String, path: String, root: String, allowNonEmpty: Bool) -> String? {
-        let result = bridgeAcceptPendingFolder(folderID, label, path, root, allowNonEmpty)
+    /// `consentedPath` is the one path the user agreed to combine with the
+    /// share (#54, #552); the check in the bridge refuses a target that holds
+    /// files without it, and any other path with it.
+    /// `root` is the selected Obsidian folder: the check in the bridge accepts
+    /// only into a direct subfolder of it (#270).
+    func acceptPendingFolder(folderID: String, label: String, path: String, root: String, consentedPath: String?) -> String? {
+        let result = bridgeAcceptPendingFolder(folderID, label, path, root, consentedPath)
         if result == SyncBridgeService.folderAcceptNotConfirmedError {
             // Still queued in the engine (#341). It lands once the change
             // before it is through, or the engine refuses it; the engine

@@ -146,7 +146,7 @@ struct Issue308MergeQuestionTests {
             vaultAccessible: { true },
             pendingFolders: { [offer] },
             autoAcceptEligible: { [] },
-            accept: { _, _ in .needsMergeConfirmation(targetName: "Projects") },
+            accept: { _, _ in .needsMergeConfirmation(path: "/Obsidian/Projects", targetName: "Projects") },
             acceptIntoTarget: { _, _ in nil },
             ignorePendingFolder: { _ in },
             selectedFolderHoldsEarlierCopy: { holdsEarlierCopy }

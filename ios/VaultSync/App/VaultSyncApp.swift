@@ -33,9 +33,13 @@ struct VaultSyncApp: App {
         syncthing.onAcceptConfirmed = { [weak vault] in vault?.scanForVaults() }
         _syncthingManager = State(initialValue: syncthing)
         _vaultManager = State(initialValue: vault)
-        _shareAccept = State(initialValue: ShareAcceptCoordinator(
-            environment: .live(syncthingManager: syncthing, vaultManager: vault)
-        ))
+        let liveAcceptEnvironment = ShareAcceptCoordinator.Environment.live(syncthingManager: syncthing, vaultManager: vault)
+        #if DEBUG
+        let acceptEnvironment = UIAuditFixture.shareAcceptEnvironment(liveAcceptEnvironment)
+        #else
+        let acceptEnvironment = liveAcceptEnvironment
+        #endif
+        _shareAccept = State(initialValue: ShareAcceptCoordinator(environment: acceptEnvironment))
         // Conflict banners default ON. Registered defaults are per-process and
         // not persisted, so the background handler still relies on its own
         // `?? true` fallback — this only keeps foreground `bool(forKey:)` reads

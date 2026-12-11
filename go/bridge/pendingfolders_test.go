@@ -239,8 +239,8 @@ func TestAcceptPendingFolderNonEmptyTarget(t *testing.T) {
 		t.Fatalf("AcceptPendingFolder non-empty unconfirmed = %q, want %q", errMsg, wantRefused)
 	}
 
-	// The user's explicit confirmation travels through allowNonEmpty and
-	// lets the same accept proceed (remove + re-accept recovery, 006).
+	// The user's explicit confirmation for this path lets the same accept
+	// proceed (remove + re-accept recovery, 006).
 	if errMsg := acceptAsDirectChild("vault-nonempty", "Existing Notes", nonEmpty, true); errMsg != "" {
 		t.Fatalf("AcceptPendingFolder non-empty confirmed = %q, want success", errMsg)
 	}
@@ -322,9 +322,18 @@ func TestAcceptPendingFolderCreatesPath(t *testing.T) {
 
 // acceptAsDirectChild accepts into path with path's parent as the selected
 // folder — the shape of every accept the app makes (#270). The tests above
-// are about the other guards and reach them through it.
-func acceptAsDirectChild(folderID, label, path string, allowNonEmpty bool) string {
-	return AcceptPendingFolder(folderID, label, path, filepath.Dir(filepath.Clean(path)), allowNonEmpty)
+// are about the other guards and reach them through it; consent is for path.
+func acceptAsDirectChild(folderID, label, path string, consent bool) string {
+	return AcceptPendingFolder(folderID, label, path, filepath.Dir(filepath.Clean(path)), consentFor(path, consent))
+}
+
+// consentFor is the consented path of an accept into path: path itself, or
+// none.
+func consentFor(path string, consent bool) string {
+	if consent {
+		return path
+	}
+	return ""
 }
 
 // The pure rule behind the #270 floor: only a direct subfolder of the
@@ -393,11 +402,11 @@ func TestIssue270_AcceptOnlyIntoADirectSubfolderOfTheSelectedFolder(t *testing.T
 	}
 	for i, tc := range refusals {
 		folderID := "vault-270-refused-" + string(rune('a'+i))
-		if errMsg := AcceptPendingFolder(folderID, "Notes", tc.path, root, false); errMsg != refused {
+		if errMsg := AcceptPendingFolder(folderID, "Notes", tc.path, root, ""); errMsg != refused {
 			t.Fatalf("AcceptPendingFolder into %s = %q, want %q", tc.name, errMsg, refused)
 		}
 	}
-	if errMsg := AcceptPendingFolder("vault-270-no-root", "Notes", filepath.Join(root, "Notes"), "", false); errMsg != "the selected folder is required" {
+	if errMsg := AcceptPendingFolder("vault-270-no-root", "Notes", filepath.Join(root, "Notes"), "", ""); errMsg != "the selected folder is required" {
 		t.Fatalf("AcceptPendingFolder without a selected folder = %q, want a refusal", errMsg)
 	}
 
@@ -419,7 +428,7 @@ func TestIssue270_AcceptOnlyIntoADirectSubfolderOfTheSelectedFolder(t *testing.T
 	// selected folder, which used to collapse into it.
 	for _, name := range []string{"Notes", "Documents"} {
 		path := filepath.Join(root, name)
-		if errMsg := AcceptPendingFolder("vault-270-"+name, name, path, root, false); errMsg != "" {
+		if errMsg := AcceptPendingFolder("vault-270-"+name, name, path, root, ""); errMsg != "" {
 			t.Fatalf("AcceptPendingFolder into the direct subfolder %q = %q, want success", name, errMsg)
 		}
 		if _, err := os.Stat(path); err != nil {

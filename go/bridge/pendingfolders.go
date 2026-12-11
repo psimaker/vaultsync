@@ -156,18 +156,14 @@ func sortPendingFolders(infos []PendingFolderInfo) {
 // to a remote device sharing a folder — the user picks a local directory and
 // the folder is configured to sync with the offering peers.
 //
-// allowNonEmpty must be false unless the user explicitly confirmed syncing
-// into an existing directory that already holds content: accepting into a
-// non-empty target merges two content sets and pushes the mix to every
-// offering peer (#54). The floor treats a directory holding at most
-// Obsidian's `.obsidian` configuration folder as empty — mirror of the Swift
-// `VaultManager.isEmptyVaultListing` rule; the two layers must decide
-// emptiness identically or a share refused above would slip through below.
+// consentedPath is the path the user agreed to combine with the share (#552);
+// an accept into any other path is refused. Without a consent, a target holding
+// more than `.obsidian` is refused, as `VaultManager.isEmptyVaultListing` decides.
 //
 // root is the folder the user selected for their vaults. The share is only
 // accepted into a direct subfolder of it (#270, see notDirectChildError).
 // Returns empty string on success, error message on failure.
-func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool) string {
+func AcceptPendingFolder(folderID, label, path, root, consentedPath string) string {
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -230,12 +226,13 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 		return msg
 	}
 
-	// Reject a target directory that already holds content unless the caller
-	// carries the user's explicit confirmation: syncing into it merges two
-	// content sets and pushes the mix to every offering peer (#54). Same
-	// hard-floor posture as the overlap check above — the client decides the
-	// UX, this floor guarantees no caller can merge silently.
-	if !allowNonEmpty {
+	// A consent holds for the literal path it was given for, compared byte for
+	// byte (#552); without one, a target that holds content is refused, since
+	// syncing into it pushes the mix to every offering peer (#54).
+	if consentedPath != "" && consentedPath != path {
+		return mergeConsentForAnotherPath
+	}
+	if consentedPath == "" {
 		if msg := nonEmptyTargetError(path); msg != "" {
 			return msg
 		}
@@ -341,6 +338,10 @@ func AcceptPendingFolder(folderID, label, path, root string, allowNonEmpty bool)
 	}
 	return fmt.Sprintf("modify config: %v", err)
 }
+
+// mergeConsentForAnotherPath is how AcceptPendingFolder refuses an accept whose
+// consent was given for another path than the one it is asked to sync in.
+const mergeConsentForAnotherPath = "the merge was confirmed for another folder"
 
 // acceptMarkedInFlight runs in AcceptPendingFolder once the accept has passed
 // every check and counts as in flight, right before it is handed to the

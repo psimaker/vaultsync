@@ -153,8 +153,8 @@ func TestIssue441_TheFileNumberHoldsWhereNoPathResolves(t *testing.T) {
 				path := tc.path(t, root)
 				refuseBoth(t)
 
-				for i, allowNonEmpty := range []bool{false, true} {
-					issue441WantAcceptRefused(t, fmt.Sprintf("issue441-%d", i), path, root, allowNonEmpty, issue441NotDirect)
+				for i, consent := range []bool{false, true} {
+					issue441WantAcceptRefused(t, fmt.Sprintf("issue441-%d", i), path, root, consent, issue441NotDirect)
 				}
 			})
 		}
@@ -172,7 +172,7 @@ func TestIssue441_TheFileNumberHoldsWhereNoPathResolves(t *testing.T) {
 		if errMsg := AddFolder("issue441-b", "Other", filepath.Join(root, "Other")); errMsg != "" {
 			t.Errorf("AddFolder beside a gone folder = %q, want \"\"", errMsg)
 		}
-		if errMsg := AcceptPendingFolder("issue441-c", "Third", filepath.Join(root, "Third"), root, false); errMsg != "" {
+		if errMsg := AcceptPendingFolder("issue441-c", "Third", filepath.Join(root, "Third"), root, ""); errMsg != "" {
 			t.Errorf("AcceptPendingFolder beside a gone folder = %q, want \"\"", errMsg)
 		}
 	})
