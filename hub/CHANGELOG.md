@@ -26,6 +26,10 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 - A new vault named without a letter a to z or digit gets a directory named after its ID, and a directory name in use gets an ID suffix ([#438](https://github.com/psimaker/vaultsync/issues/438)).
 - `vaultsync-hub pair` prints a reply that is not proper HTTP as one short line, and nothing sent outside a reply ([#323](https://github.com/psimaker/vaultsync/issues/323)).
 
+### Security
+
+- The Hub is built with Go 1.26.12, which includes the standard-library security fixes listed in the [main changelog](../CHANGELOG.md).
+
 ## [0.3.1] — 2026-11-16
 
 ### Fixed
