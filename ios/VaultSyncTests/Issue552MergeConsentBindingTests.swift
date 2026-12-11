@@ -150,7 +150,7 @@ struct Issue552MergeConsentBindingTests {
 
 /// The yes and what follows it in the coordinator (#552).
 @MainActor
-@Suite("A yes that finds the share placed elsewhere accepts nothing and says so once (#552)")
+@Suite("A yes that finds the share placed elsewhere accepts nothing and reports it once (#552)")
 struct Issue552CoordinatorTests {
 
     private static let offer = SyncthingManager.PendingFolderInfo(id: "f1", label: "Notes", offeredBy: [])
@@ -388,6 +388,34 @@ extension EngineBridgeSuites {
                 return
             }
             #expect(rig.accept(share, confirmedPath: question) == .accepted)
+            try #require(await TestSupport.waitForFolderMarker(folderID: share.id, in: notes))
+            let folder = try #require(rig.configured(share.id))
+            #expect(FolderPathReconciler.canonical(folder.path) == FolderPathReconciler.canonical(notes.path))
+        }
+
+        @MainActor
+        @Test("Through the live coordinator, the yes syncs the share in the folder the question named")
+        func theLiveYesOpensTheNamedFolder() async throws {
+            let rig = try Rig()
+            defer { rig.tearDown() }
+            let notes = try rig.folderWithANote("Notes")
+            let share = rig.share("Notes")
+            // The live coordinator accepts only on settled paths (decision 008).
+            await rig.syncthingManager.reconcileFolderPaths(obsidianRoot: rig.root.path).value
+            try #require(rig.syncthingManager.pathSettlement.settled)
+            let coordinator = ShareAcceptCoordinator(
+                environment: .live(syncthingManager: rig.syncthingManager, vaultManager: rig.vaultManager)
+            )
+
+            coordinator.accept(share, source: .manual)
+            let request = try #require(coordinator.pendingMergeConfirmation, "the tap asked no question")
+            coordinator.confirmMergeAccept(request)
+
+            // The live environment hands the question's path to the accept,
+            // so the yes is not asked again.
+            #expect(coordinator.pendingMergeConfirmation == nil, "the yes asked again")
+            #expect(coordinator.pendingShareFailures[share.id] == nil)
+            try #require(rig.configured(share.id) != nil, "the share was not accepted")
             try #require(await TestSupport.waitForFolderMarker(folderID: share.id, in: notes))
             let folder = try #require(rig.configured(share.id))
             #expect(FolderPathReconciler.canonical(folder.path) == FolderPathReconciler.canonical(notes.path))
