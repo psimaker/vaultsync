@@ -55,7 +55,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - New Hubs run the notification helper 2.0.3, built with Go 1.26.12, and running the setup link again moves an existing Hub to it ([#266](https://github.com/psimaker/vaultsync/issues/266)).
 - VaultSync is built with Go 1.26.12, which fixes vulnerabilities in net/http, mime, and mime/multipart.
 - Syncthing in VaultSync uses `golang.org/x/net` 0.64.0, which fixes vulnerabilities in its `http2` and `idna` packages.
-- The notification helper gets the Go 1.26.12 security fixes with its next release ([#266](https://github.com/psimaker/vaultsync/issues/266)).
+- The notification helper 2.0.3 is built with Go 1.26.12, which fixes the 12 high-severity vulnerabilities reported for 2.0.2, and its installer and `notify/docker-compose.yml` use it by default ([#266](https://github.com/psimaker/vaultsync/issues/266)).
 
 ## [3.0.1] — 2026-11-24
 
