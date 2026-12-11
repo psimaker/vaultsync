@@ -645,9 +645,9 @@ assert_policy(dockerfile.include?("/etc/ssl/certs/ca-certificates.crt"), "pinned
 
 install_text = File.read(INSTALL_PATH)
 compose_text = File.read(COMPOSE_PATH)
-assert_policy(install_text.include?("ghcr.io/psimaker/vaultsync-notify:2.0.2"),
+assert_policy(install_text.include?("ghcr.io/psimaker/vaultsync-notify:2.0.3"),
               "installer default is not the reviewed version tag")
-assert_policy(compose_text.include?("ghcr.io/psimaker/vaultsync-notify:2.0.2"),
+assert_policy(compose_text.include?("ghcr.io/psimaker/vaultsync-notify:2.0.3"),
               "Compose default is not the reviewed version tag")
 assert_policy(!install_text.include?("ghcr.io/psimaker/vaultsync-notify:latest") &&
               !compose_text.include?("ghcr.io/psimaker/vaultsync-notify:latest"),

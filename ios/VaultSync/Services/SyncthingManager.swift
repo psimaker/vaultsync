@@ -391,8 +391,29 @@ final class SyncthingManager {
         let conflictPath: String
         let conflictDate: String
         let deviceShortID: String
+        /// The bridge reports that `deviceShortID` is one of this iPhone's
+        /// names: its short ID or the folder's index ID (decision 087).
+        let thisDevice: Bool
 
         var id: String { conflictPath }
+
+        init(originalPath: String, conflictPath: String, conflictDate: String, deviceShortID: String, thisDevice: Bool = false) {
+            self.originalPath = originalPath
+            self.conflictPath = conflictPath
+            self.conflictDate = conflictDate
+            self.deviceShortID = deviceShortID
+            self.thisDevice = thisDevice
+        }
+
+        /// A list without `thisDevice` still decodes; none of its copies is shown as this iPhone's.
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            originalPath = try container.decode(String.self, forKey: .originalPath)
+            conflictPath = try container.decode(String.self, forKey: .conflictPath)
+            conflictDate = try container.decode(String.self, forKey: .conflictDate)
+            deviceShortID = try container.decode(String.self, forKey: .deviceShortID)
+            thisDevice = try container.decodeIfPresent(Bool.self, forKey: .thisDevice) ?? false
+        }
     }
 
     struct PendingFolderInfo: Codable, Identifiable, Hashable, Sendable {

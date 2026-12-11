@@ -29,7 +29,7 @@ struct ConflictListView: View {
 
             // The doctrine in one sentence (decisions 027/028): no automatic
             // choice, and Keep Both never replaces a file.
-            Text(L10n.tr("Two devices changed the same note while apart. Nothing is deleted until you choose, and “Keep Both” never overwrites a copy."))
+            Text(L10n.tr("Each of these notes was changed in two places that were out of sync. Nothing is deleted until you choose, and “Keep Both” never overwrites a copy."))
                 .font(.subheadline)
                 .foregroundStyle(Color.vaultSecondaryLabel)
                 .fixedSize(horizontal: false, vertical: true)
@@ -47,7 +47,8 @@ struct ConflictListView: View {
                         NavigationLink(value: SyncRoute.conflict(folderID: folderID, conflict: conflict)) {
                             VaultRow(
                                 conflict.originalPath,
-                                subtitle: conflict.formattedConflictDate + " · " + conflict.deviceShortID,
+                                subtitle: ConflictLabels(conflict: conflict, devices: syncthingManager.devices)
+                                    .listSubtitle(date: conflict.formattedConflictDate),
                                 systemImage: "doc.text",
                                 iconTint: .statusAttention
                             ) {

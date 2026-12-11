@@ -35,7 +35,7 @@ enum UIAuditFixture {
 
     static var isActive: Bool { active != nil }
 
-    /// The accept a fixture answers with in place of the engine's (#552).
+    /// The accept a fixture answers with in place of Syncthing's (#552).
     @MainActor
     static func shareAcceptEnvironment(
         _ live: ShareAcceptCoordinator.Environment
