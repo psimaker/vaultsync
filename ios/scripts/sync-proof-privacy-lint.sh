@@ -105,7 +105,7 @@ SyncthingManager.swift         `restartAllowed`                     a boolean
 TipJarManager.swift            `product.id`                         a product ID of this app, fixed in App Store Connect
 VaultManager.swift             `advisory.pickedFolderIsVault`       a boolean
 VaultManager.swift             `rootIsVault`                        a boolean
-VaultManager.swift             `mergeConfirmed`                     a boolean
+VaultManager.swift             `holdsFiles`                         a boolean
 VaultSyncApp.swift             `RelayService.relayURL`              the fixed address of the relay
 VaultSyncApp.swift             `SyncBridgeService.ping()`           the fixed answer of the bridge
 VaultSyncApp.swift             `SyncBridgeService.goVersion()`      a version

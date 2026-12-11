@@ -359,10 +359,9 @@ final class Issue320ShareFolderNameGoingBackTests {
         vaultManager._testSetAccess(accessible: true, detectedVaults: [], obsidianDirectoryURL: root)
         let outcome = vaultManager.acceptPendingShare(
             folder: SyncthingManager.PendingFolderInfo(id: id, label: label, offeredBy: []),
-            syncthingManager: SyncthingManager(),
-            mergeConfirmed: false
+            syncthingManager: SyncthingManager()
         )
-        guard case .needsMergeConfirmation(let targetName) = outcome else {
+        guard case .needsMergeConfirmation(_, let targetName) = outcome else {
             Issue.record("expected the merge question, got \(outcome)")
             return
         }
@@ -500,8 +499,7 @@ extension EngineBridgeSuites {
             // A zero-width space inside the label.
             let outcome = vaultManager.acceptPendingShare(
                 folder: SyncthingManager.PendingFolderInfo(id: fresh, label: "No" + text(0x200B) + "tes", offeredBy: []),
-                syncthingManager: syncthingManager,
-                mergeConfirmed: false
+                syncthingManager: syncthingManager
             )
             #expect(outcome == .accepted)
             let notes = root.appendingPathComponent("Notes", isDirectory: true)
@@ -517,8 +515,7 @@ extension EngineBridgeSuites {
             try FileManager.default.createDirectory(at: earlier, withIntermediateDirectories: false)
             let backOutcome = vaultManager.acceptPendingShare(
                 folder: SyncthingManager.PendingFolderInfo(id: back, label: earlierName, offeredBy: []),
-                syncthingManager: syncthingManager,
-                mergeConfirmed: false
+                syncthingManager: syncthingManager
             )
             #expect(backOutcome == .accepted)
             try #require(await TestSupport.waitForFolderMarker(folderID: back, in: earlier))
@@ -562,7 +559,7 @@ extension EngineBridgeSuites {
             let own = root.appendingPathComponent(label, isDirectory: true)
             try FileManager.default.createDirectory(at: own, withIntermediateDirectories: false)
             let share = SyncthingManager.PendingFolderInfo(id: folderID, label: label, offeredBy: [])
-            #expect(vaultManager.acceptPendingShare(folder: share, syncthingManager: syncthingManager, mergeConfirmed: false) == .accepted)
+            #expect(vaultManager.acceptPendingShare(folder: share, syncthingManager: syncthingManager) == .accepted)
             try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: own))
             try Data("# Day one\n".utf8).write(to: own.appendingPathComponent("day-one.md"))
             #expect(await scanned(folderID, files: 1))
@@ -579,13 +576,13 @@ extension EngineBridgeSuites {
             // takes it back there.
             #expect(syncthingManager.removeFolder(id: folderID) == nil)
             #expect(configured(folderID) == nil)
-            let asked = vaultManager.acceptPendingShare(folder: share, syncthingManager: syncthingManager, mergeConfirmed: false)
-            guard case .needsMergeConfirmation(let targetName) = asked else {
+            let asked = vaultManager.acceptPendingShare(folder: share, syncthingManager: syncthingManager)
+            guard case .needsMergeConfirmation(let askedPath, let targetName) = asked else {
                 Issue.record("expected the merge question, got \(asked)")
                 return
             }
             #expect(targetName.unicodeScalars.elementsEqual(label.unicodeScalars))
-            #expect(vaultManager.acceptPendingShare(folder: share, syncthingManager: syncthingManager, mergeConfirmed: true) == .accepted)
+            #expect(vaultManager.acceptPendingShare(folder: share, syncthingManager: syncthingManager, confirmedPath: askedPath) == .accepted)
             try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: own))
             let again = try #require(configured(folderID))
             #expect(FolderPathReconciler.canonical(again.path).unicodeScalars

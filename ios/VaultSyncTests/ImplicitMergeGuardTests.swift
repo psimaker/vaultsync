@@ -17,7 +17,7 @@ struct ImplicitMergeGuardTests {
         rootIsVault: Bool = false,
         name: String,
         occupied: Set<String> = [],
-        mergeConfirmed: Bool = false,
+        confirmedPath: String? = nil,
         listings: [String: [String]] = [:]
     ) -> ShareTargetDecision {
         VaultManager.resolveAcceptPath(
@@ -27,7 +27,7 @@ struct ImplicitMergeGuardTests {
             rootIsVault: rootIsVault,
             folderName: name,
             occupiedCanonLower: Set(occupied.map { $0.lowercased() }),
-            mergeConfirmed: mergeConfirmed,
+            confirmedPath: confirmedPath,
             canonicalize: identity,
             listingFor: { listings[$0] }
         )
@@ -73,7 +73,7 @@ struct ImplicitMergeGuardTests {
     func confirmationUnblocksTheAccept() {
         let decision = resolve(
             name: "Notes",
-            mergeConfirmed: true,
+            confirmedPath: "/Obsidian/Notes",
             listings: ["/Obsidian/Notes": ["note.md"]]
         )
         #expect(decision == .path("/Obsidian/Notes"))
@@ -95,7 +95,7 @@ struct ImplicitMergeGuardTests {
             manualTarget: "Vault",
             name: "Vault",
             occupied: ["/Obsidian/Vault"],
-            mergeConfirmed: true,
+            confirmedPath: "/Obsidian/Vault",
             listings: [:]
         )
         guard case .refused = decision else {
@@ -109,7 +109,7 @@ struct ImplicitMergeGuardTests {
         let decision = resolve(
             name: "Notes",
             occupied: ["/Obsidian"],
-            mergeConfirmed: true,
+            confirmedPath: "/Obsidian/Notes",
             listings: ["/Obsidian/Notes": ["note.md"]]
         )
         guard case .refused = decision else {
@@ -122,11 +122,11 @@ struct ImplicitMergeGuardTests {
 
     @Test("#270: a selected folder that is itself a vault refuses the share — a merge decision cannot open it")
     func vaultAsRootRefusesEvenWhenMergeConfirmed() {
-        for mergeConfirmed in [false, true] {
+        for confirmedPath in [nil, "/Obsidian", "/Obsidian/Life"] {
             let decision = resolve(
                 rootIsVault: true,
                 name: "Life",
-                mergeConfirmed: mergeConfirmed,
+                confirmedPath: confirmedPath,
                 listings: ["/Obsidian": [".obsidian", "Daily", "note.md"]]
             )
             guard case .refused(let message) = decision else {

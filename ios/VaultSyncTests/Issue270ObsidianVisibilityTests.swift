@@ -744,7 +744,7 @@ struct Issue270WayOutTests {
             rootIsVault: rootIsVault,
             folderName: "Recipes",
             occupiedCanonLower: occupied,
-            mergeConfirmed: false,
+            confirmedPath: nil,
             canonicalize: { $0 },
             listingFor: { _ in nil }
         )
@@ -802,7 +802,7 @@ struct Issue270ManualTargetConsentTests {
 
     private func resolve(
         consented: Bool,
-        mergeConfirmed: Bool = false,
+        confirmedPath: String? = nil,
         occupied: Set<String> = [],
         listing: [String]?
     ) -> ShareTargetDecision {
@@ -813,7 +813,7 @@ struct Issue270ManualTargetConsentTests {
             rootIsVault: false,
             folderName: "Notes",
             occupiedCanonLower: occupied,
-            mergeConfirmed: mergeConfirmed,
+            confirmedPath: confirmedPath,
             canonicalize: { $0 },
             listingFor: { $0 == "/Obsidian/Personal" ? listing : nil }
         )
@@ -831,7 +831,7 @@ struct Issue270ManualTargetConsentTests {
         #expect(resolve(consented: false, listing: ["note.md"])
             == .requiresMergeConfirmation(path: "/Obsidian/Personal", targetName: "Personal"))
         // Confirmed by the user: accepted, like any merge they decided.
-        #expect(resolve(consented: false, mergeConfirmed: true, listing: ["note.md"]) == .path("/Obsidian/Personal"))
+        #expect(resolve(consented: false, confirmedPath: "/Obsidian/Personal", listing: ["note.md"]) == .path("/Obsidian/Personal"))
     }
 
     @Test("Chosen under another selected folder: an empty or missing directory of that name is taken without asking")

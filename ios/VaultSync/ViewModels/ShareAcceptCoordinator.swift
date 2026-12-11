@@ -26,11 +26,13 @@ final class ShareAcceptCoordinator {
 
     /// A share whose label-default target already contains files, waiting for
     /// the user's explicit merge decision (#54). Drives the merge confirmation
-    /// dialog; confirming re-runs the accept with `mergeConfirmed`, which
-    /// re-validates everything at confirm time. Only manual accepts set it —
-    /// the automatic pass records the parked state and waits (decision 007).
+    /// dialog; confirming re-runs the accept with `path` as the confirmed
+    /// path, which re-validates everything at confirm time. Only manual accepts
+    /// set it — the automatic pass records the parked state and waits (decision 007).
     struct MergeConfirmationRequest: Identifiable {
         let folder: SyncthingManager.PendingFolderInfo
+        /// The folder the question names, as the accept computed it (#552).
+        let path: String
         let targetName: String
         /// The selected folder still holds a vault's earlier copy, so the
         /// target is most likely part of it: the question says not to
@@ -50,7 +52,7 @@ final class ShareAcceptCoordinator {
         var vaultAccessible: @MainActor () -> Bool
         var pendingFolders: @MainActor () -> [SyncthingManager.PendingFolderInfo]
         var autoAcceptEligible: @MainActor () -> [SyncthingManager.PendingFolderInfo]
-        var accept: @MainActor (_ folder: SyncthingManager.PendingFolderInfo, _ mergeConfirmed: Bool) -> PendingShareAcceptOutcome
+        var accept: @MainActor (_ folder: SyncthingManager.PendingFolderInfo, _ confirmedPath: String?) -> PendingShareAcceptOutcome
         var acceptIntoTarget: @MainActor (_ folder: SyncthingManager.PendingFolderInfo, _ targetName: String) -> String?
         var ignorePendingFolder: @MainActor (_ id: String) -> Void
         // Once-per-reason gating of the automatic-refusal modal (#95); the
@@ -81,11 +83,11 @@ final class ShareAcceptCoordinator {
                 vaultAccessible: { vaultManager.isAccessible },
                 pendingFolders: { syncthingManager.pendingFolders },
                 autoAcceptEligible: { syncthingManager.autoAcceptEligiblePendingFolders },
-                accept: { folder, mergeConfirmed in
+                accept: { folder, confirmedPath in
                     vaultManager.acceptPendingShare(
                         folder: folder,
                         syncthingManager: syncthingManager,
-                        mergeConfirmed: mergeConfirmed
+                        confirmedPath: confirmedPath
                     )
                 },
                 acceptIntoTarget: { folder, targetName in
@@ -201,7 +203,7 @@ final class ShareAcceptCoordinator {
     func accept(
         _ folder: SyncthingManager.PendingFolderInfo,
         source: AcceptSource,
-        mergeConfirmed: Bool = false
+        confirmedPath: String? = nil
     ) {
         // Accept decisions only run on settled paths (#56, decision 008). The
         // automatic pass is already held in runAutomaticPass and re-fires on
@@ -229,7 +231,7 @@ final class ShareAcceptCoordinator {
         // Whatever this attempt records is its own outcome, not the parking.
         parkedForPlace.remove(folder.id)
         pendingShareInFlight.insert(folder.id)
-        let outcome = environment.accept(folder, mergeConfirmed)
+        let outcome = environment.accept(folder, confirmedPath)
         pendingShareInFlight.remove(folder.id)
 
         switch outcome {
@@ -259,41 +261,41 @@ final class ShareAcceptCoordinator {
                 )
             }
 
-        case .needsMergeConfirmation(let targetName):
+        case .needsMergeConfirmation(let path, let targetName):
             // The target already holds content — never merge without the
             // user's explicit decision (#54, doctrine 002/006). The share row
             // keeps the explanation either way (also stops auto retries); an
             // explicit tap additionally gets the confirmation dialog. No
             // modal alert on the automatic pass: this is a decision waiting
             // for the user, not an error.
-            // A target in an earlier copy keeps the warning the row showed
-            // before the tap (#306): the row and the question say the same
-            // (#308).
             let inEarlierCopy = environment.selectedFolderHoldsEarlierCopy()
-            pendingShareFailures[folder.id] = SyncUserError(
-                category: .fileAccess,
-                title: L10n.tr("Folder Already Contains Files"),
-                message: inEarlierCopy
-                    ? L10n.fmt(
-                        "The folder “%@” already holds files. If they belong to the copy that arrived earlier, do not combine them: tap \"Choose Vault…\" and give this vault another folder name.",
-                        targetName
-                    )
-                    : L10n.fmt(
-                        "The folder \"%@\" already contains files. Accepting this share would combine its contents with the shared vault and sync the result to the other devices.",
-                        targetName
-                    ),
-                // The message carries the way out; "Review and Accept to
-                // decide" would offer the merge it advises against (066).
-                remediation: inEarlierCopy
-                    ? ""
-                    : L10n.tr("Tap \"Review and Accept\" to decide, or \"Choose Vault…\" to pick a different location."),
-                technicalDetails: nil
-            )
+            pendingShareFailures[folder.id] = Self.folderHoldsFiles(targetName, inEarlierCopy: inEarlierCopy)
             if source == .manual {
                 pendingMergeConfirmation = MergeConfirmationRequest(
                     folder: folder,
+                    path: path,
                     targetName: targetName,
                     targetInEarlierCopy: inEarlierCopy
+                )
+            }
+
+        case .placementChanged(let targetName, let holdsFiles):
+            // The yes was for another folder than the one the share would
+            // go to now (#552): no second question follows it. The failure
+            // parks the share, so the automatic pass leaves it alone.
+            pendingShareFailures[folder.id] = holdsFiles
+                ? Self.folderHoldsFiles(targetName, inEarlierCopy: environment.selectedFolderHoldsEarlierCopy())
+                : SyncUserError(
+                    category: .fileAccess,
+                    title: L10n.tr("Nothing Was Combined"),
+                    message: L10n.fmt("This vault would now sync into the folder “%@”.", targetName),
+                    remediation: L10n.tr("Tap \"Review and Accept\" to decide, or \"Choose Vault…\" to pick a different location."),
+                    technicalDetails: nil
+                )
+            if source == .manual {
+                noteAlert = ShareAcceptNote(
+                    title: L10n.tr("Nothing Was Combined"),
+                    message: L10n.tr("The folder this vault would sync into changed while the question was open, so VaultSync did not accept the share. Its row under Pending Shares names the folder it would sync into now.")
                 )
             }
 
@@ -356,13 +358,13 @@ final class ShareAcceptCoordinator {
     }
 
     /// The user confirmed merging the share into the existing folder — re-run
-    /// the accept with consent attached. Everything (overlaps, emptiness, the
-    /// resolved path) is re-validated at confirm time, so a state change while
-    /// the dialog was open cannot smuggle the accept somewhere unsafe.
+    /// the accept with consent for the folder the question named. Everything
+    /// (overlaps, emptiness, the resolved path) is re-validated at confirm
+    /// time; a share now placed in another folder is not accepted (#552).
     func confirmMergeAccept(_ request: MergeConfirmationRequest) {
         pendingMergeConfirmation = nil
         pendingShareFailures.removeValue(forKey: request.folder.id)
-        accept(request.folder, source: .manual, mergeConfirmed: true)
+        accept(request.folder, source: .manual, confirmedPath: request.path)
     }
 
     func retry(_ folder: SyncthingManager.PendingFolderInfo) {
@@ -374,6 +376,31 @@ final class ShareAcceptCoordinator {
         environment.ignorePendingFolder(folder.id)
         pendingShareFailures.removeValue(forKey: folder.id)
         parkedForPlace.remove(folder.id)
+    }
+
+    /// The row of a share whose target holds files. A target in an earlier
+    /// copy keeps the warning the row showed before the tap (#306): the row
+    /// and the question say the same (#308).
+    private static func folderHoldsFiles(_ targetName: String, inEarlierCopy: Bool) -> SyncUserError {
+        SyncUserError(
+            category: .fileAccess,
+            title: L10n.tr("Folder Already Contains Files"),
+            message: inEarlierCopy
+                ? L10n.fmt(
+                    "The folder “%@” already holds files. If they belong to the copy that arrived earlier, do not combine them: tap \"Choose Vault…\" and give this vault another folder name.",
+                    targetName
+                )
+                : L10n.fmt(
+                    "The folder \"%@\" already contains files. Accepting this share would combine its contents with the shared vault and sync the result to the other devices.",
+                    targetName
+                ),
+            // The message carries the way out; "Review and Accept to
+            // decide" would offer the merge it advises against (066).
+            remediation: inEarlierCopy
+                ? ""
+                : L10n.tr("Tap \"Review and Accept\" to decide, or \"Choose Vault…\" to pick a different location."),
+            technicalDetails: nil
+        )
     }
 
     /// A share that had no safe location under the old Obsidian root may

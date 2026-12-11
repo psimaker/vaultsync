@@ -733,13 +733,14 @@ struct ContentView: View {
     /// see UIAuditFixture. Compiled out of release builds.
     private func applyUIAuditFixture() {
         switch UIAuditFixture.active {
-        case UIAuditFixture.mergeConsent, UIAuditFixture.mergeConsentEarlierCopy:
+        case UIAuditFixture.mergeConsent, UIAuditFixture.mergeConsentEarlierCopy, UIAuditFixture.mergeConsentChanged:
             shareAccept.pendingMergeConfirmation = ShareAcceptCoordinator.MergeConfirmationRequest(
                 folder: SyncthingManager.PendingFolderInfo(
                     id: "uiaudit-vault",
                     label: "Life Notes",
                     offeredBy: []
                 ),
+                path: "/uiaudit/Life Notes",
                 targetName: "Life Notes",
                 targetInEarlierCopy: UIAuditFixture.active == UIAuditFixture.mergeConsentEarlierCopy
             )
