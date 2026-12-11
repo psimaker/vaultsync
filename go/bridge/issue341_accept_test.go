@@ -75,7 +75,7 @@ func queueAnAccept(t *testing.T, id, path, root string) {
 	t.Helper()
 	saved := lifecycleTimeouts.configCommit
 	lifecycleTimeouts.configCommit = 300 * time.Millisecond
-	answer := AcceptPendingFolder(id, "Vault", path, root, false)
+	answer := AcceptPendingFolder(id, "Vault", path, root, "")
 	lifecycleTimeouts.configCommit = saved
 	if answer != FolderAcceptNotConfirmedError() {
 		t.Fatalf("AcceptPendingFolder(%s) = %q for an accept still queued, want %q", id, answer, FolderAcceptNotConfirmedError())
@@ -143,7 +143,7 @@ func TestIssue341_AnAcceptQueuedBehindAnotherChangeIsToldApartAndNotSentTwice(t 
 
 	other := filepath.Join(root, "Other")
 	lifecycleTimeouts.configCommit = 300 * time.Millisecond
-	if answer := AcceptPendingFolder(id, "Other", other, root, false); answer != FolderAcceptNotConfirmedError() {
+	if answer := AcceptPendingFolder(id, "Other", other, root, ""); answer != FolderAcceptNotConfirmedError() {
 		t.Fatalf("a second AcceptPendingFolder() = %q while the first is queued, want %q", answer, FolderAcceptNotConfirmedError())
 	}
 	if _, err := os.Stat(other); !os.IsNotExist(err) {
@@ -164,7 +164,7 @@ func TestIssue341_AnAcceptQueuedBehindAnotherChangeIsToldApartAndNotSentTwice(t 
 	waitFor(t, "the landed accept to leave the queue", 10*time.Second, func() bool {
 		return !AcceptInFlight(id)
 	})
-	if answer := AcceptPendingFolder(id, "Vault", first, root, false); answer != "folder already exists" {
+	if answer := AcceptPendingFolder(id, "Vault", first, root, ""); answer != "folder already exists" {
 		t.Fatalf("AcceptPendingFolder() once it landed = %q, want %q", answer, "folder already exists")
 	}
 }
@@ -198,10 +198,10 @@ func TestIssue341_AQueuedAcceptsFolderIsTakenByEveryOverlapFloor(t *testing.T) {
 	queueAnAccept(t, queued, target, root)
 
 	t.Run("an accept of another share", func(t *testing.T) {
-		for _, consent := range []bool{false, true} {
+		for _, consent := range []string{"", target} {
 			got := AcceptPendingFolder("issue341-second", "Vault", target, root, consent)
 			if want := folderPathOverlapError(target, target); got != want {
-				t.Errorf("AcceptPendingFolder(another share, merge consent %v) into a queued accept's folder = %q, want %q", consent, got, want)
+				t.Errorf("AcceptPendingFolder(another share, merge consent %q) into a queued accept's folder = %q, want %q", consent, got, want)
 			}
 		}
 		if AcceptInFlight("issue341-second") {
@@ -241,9 +241,9 @@ func TestIssue341_AQueuedAcceptsFolderIsTakenByEveryOverlapFloor(t *testing.T) {
 		alias := filepath.Join(root, "Alias")
 		issue441Link(t, target, alias)
 		defer os.Remove(alias)
-		for _, consent := range []bool{false, true} {
+		for _, consent := range []string{"", alias} {
 			if got := AcceptPendingFolder("issue341-linked", "Alias", alias, root, consent); got != issue441Same {
-				t.Errorf("AcceptPendingFolder(merge consent %v) through a link to a queued accept's folder = %q, want %q", consent, got, issue441Same)
+				t.Errorf("AcceptPendingFolder(merge consent %q) through a link to a queued accept's folder = %q, want %q", consent, got, issue441Same)
 			}
 		}
 		if AcceptInFlight("issue341-linked") {
@@ -310,7 +310,7 @@ func TestIssue341_ADuplicateTheEngineRefusedIsNotTakenForTheAccept(t *testing.T)
 
 	lifecycleTimeouts.configCommit = 20 * time.Second
 	second := filepath.Join(root, "Other")
-	got := AcceptPendingFolder(id, "Other", second, root, false)
+	got := AcceptPendingFolder(id, "Other", second, root, "")
 	if !readsMade {
 		t.Fatalf("the duplicate accept was answered %q by a check before its commit: the path is never compared", got)
 	}
@@ -334,7 +334,7 @@ func TestIssue341_AnAcceptAppliedBeforeTheWaitEndsIsAccepted(t *testing.T) {
 	lifecycleTimeouts.configCommit = 300 * time.Millisecond
 
 	path := filepath.Join(root, "Vault")
-	answer := AcceptPendingFolder(id, "Vault", path, root, false)
+	answer := AcceptPendingFolder(id, "Vault", path, root, "")
 	select {
 	case <-held.entered:
 	default:
@@ -390,7 +390,7 @@ func TestIssue341_AnAcceptTakenAsTheWaitEndsIsOnDiskWhenAnswered(t *testing.T) {
 	defer overrideLifecycleTimeouts(t)()
 	lifecycleTimeouts.configCommit = 300 * time.Millisecond
 	path := filepath.Join(root, "Vault")
-	answer := AcceptPendingFolder(id, "Vault", path, root, false)
+	answer := AcceptPendingFolder(id, "Vault", path, root, "")
 	onDisk := issue302Persisted(configDir, id)
 	letWriter()
 	if answer != "" {
@@ -435,7 +435,7 @@ func TestIssue341_AnAcceptTakenBetweenTheAnswersTwoReadsIsAccepted(t *testing.T)
 
 	lifecycleTimeouts.configCommit = 300 * time.Millisecond
 	path := filepath.Join(root, "Vault")
-	answer := AcceptPendingFolder(id, "Vault", path, root, false)
+	answer := AcceptPendingFolder(id, "Vault", path, root, "")
 	if !ran {
 		t.Fatal("the accept was answered without the reads after its commit")
 	}
@@ -469,7 +469,7 @@ func TestIssue341_AnAcceptTakenBetweenAFloorsTwoReadsStillHoldsItsFolder(t *test
 		call func(t *testing.T, configDir, root, target string) (answer, want string)
 	}{
 		{"an accept of another share", func(t *testing.T, _, root, target string) (string, string) {
-			return AcceptPendingFolder("issue341-second", "Vault", target, root, true), issue441Same
+			return AcceptPendingFolder("issue341-second", "Vault", target, root, target), issue441Same
 		}},
 		{"a folder added inside", func(t *testing.T, _, _, target string) (string, string) {
 			return AddFolder("issue341-added", "Added", filepath.Join(target, "Inner")), issue441Inside
@@ -582,7 +582,7 @@ func TestIssue341_AnAcceptAStopNeverTookIsGoneWithThatEngine(t *testing.T) {
 	if _, ok := configuredPath(t, id); ok {
 		t.Fatal("the accept the stopped engine never took is configured")
 	}
-	if answer := AcceptPendingFolder(id, "Vault", path, root, false); answer != "" {
+	if answer := AcceptPendingFolder(id, "Vault", path, root, ""); answer != "" {
 		t.Fatalf("AcceptPendingFolder() on the new engine = %q, want success", answer)
 	}
 }

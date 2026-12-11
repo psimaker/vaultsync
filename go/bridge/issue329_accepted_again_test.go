@@ -173,7 +173,7 @@ type issue329ConfiguredAgain struct {
 var issue329WaysBack = []issue329ConfiguredAgain{
 	{"an accept the bridge confirms", func(t *testing.T, _ *issue315Engine, folderID, dir, root string) {
 		t.Helper()
-		if got := AcceptPendingFolder(folderID, "Vault", dir, root, true); got != "" {
+		if got := AcceptPendingFolder(folderID, "Vault", dir, root, dir); got != "" {
 			t.Fatalf("AcceptPendingFolder() = %q", got)
 		}
 	}},
@@ -190,7 +190,7 @@ var issue329WaysBack = []issue329ConfiguredAgain{
 		held := holdTheQueueWithARemoval(t, e.base)
 		defer overrideLifecycleTimeouts(t)()
 		lifecycleTimeouts.configCommit = 300 * time.Millisecond
-		if got := AcceptPendingFolder(folderID, "Vault", dir, root, true); got != FolderAcceptNotConfirmedError() {
+		if got := AcceptPendingFolder(folderID, "Vault", dir, root, dir); got != FolderAcceptNotConfirmedError() {
 			t.Fatalf("AcceptPendingFolder() behind a held change = %q, want %q", got, FolderAcceptNotConfirmedError())
 		}
 		held.let()
@@ -282,7 +282,7 @@ func TestIssue329_AnAddRefusedForAConfiguredFolderLeavesItHeldToItsDirectory(t *
 		call func(folderID, dir, root string) string
 	}{
 		{"an accept", func(folderID, dir, root string) string {
-			return AcceptPendingFolder(folderID, "Vault", dir, root, true)
+			return AcceptPendingFolder(folderID, "Vault", dir, root, dir)
 		}},
 		{"an add", func(folderID, dir, _ string) string {
 			return AddFolder(folderID, "Vault", dir)

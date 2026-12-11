@@ -156,7 +156,7 @@ func TestIssue464_NoAnswerNamesAPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
-	answer = AcceptPendingFolder("issue464-locked", "Locked", filepath.Join(locked, "Vault"), locked, false)
+	answer = AcceptPendingFolder("issue464-locked", "Locked", filepath.Join(locked, "Vault"), locked, "")
 	if !strings.HasPrefix(answer, "create folder path: ") || namesAPath(answer) {
 		t.Errorf("accept into a folder it may not write = %q, want the creation error without its path", answer)
 	}

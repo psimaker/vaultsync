@@ -635,15 +635,16 @@ final class VaultManager {
         let label = manualTarget ?? folderName
         logger.info("Accepting share (manual=\(manualTarget != nil), rootIsVault=\(rootIsVault), occupiedCount=\(occupied.count), confirmed=\(confirmedPath != nil))")
 
-        // A manual target recorded under this selected folder is recorded
-        // consent (#52/006); otherwise only the user's fresh confirmation may
-        // open the Go hard floor.
         if let err = syncthingManager.acceptPendingFolder(
             folderID: folder.id,
             label: label,
             path: path,
             root: basePath,
-            allowNonEmpty: manualTargetConsented || confirmedPath != nil
+            consentedPath: Self.bridgeConsent(
+                path: path,
+                manualTargetConsented: manualTargetConsented,
+                confirmedPath: confirmedPath
+            )
         ) {
             if let note = SyncthingManager.acceptNotConfirmedNote(forAnswer: err) {
                 // Not a refusal: the accept may still land (#341). What
@@ -991,6 +992,14 @@ final class VaultManager {
         a.utf8.elementsEqual(b.utf8)
     }
 
+    /// The path the bridge may combine with the share: the one the merge
+    /// question named once the user said yes to it, else a target recorded
+    /// under this selected folder (#52/006); the bridge refuses any other (#552).
+    nonisolated static func bridgeConsent(path: String, manualTargetConsented: Bool, confirmedPath: String?) -> String? {
+        if let confirmedPath { return confirmedPath }
+        return manualTargetConsented ? path : nil
+    }
+
     /// What a yes to the merge question finds when the share is placed again
     /// on the inputs of the yes (#552).
     nonisolated static func placementAfterConfirmation(
@@ -1151,7 +1160,7 @@ final class VaultManager {
                 label: sanitized,
                 path: path,
                 root: basePath,
-                allowNonEmpty: false
+                consentedPath: nil
             ) {
                 // Shown in the picker as it is, a note and not a refusal
                 // (#341). The choice is not recorded, also not once the

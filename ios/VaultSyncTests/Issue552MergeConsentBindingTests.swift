@@ -146,6 +146,17 @@ struct Issue552MergeConsentBindingTests {
         #expect(decide(name: "Personal", listings: listings)
             == .requiresMergeConfirmation(path: "/Obsidian/Personal", targetName: "Personal"))
     }
+
+    @Test("The bridge receives the question's path whenever there is one, also beside recorded consent")
+    func theBridgeReceivesTheQuestionsPath() {
+        #expect(VaultManager.bridgeConsent(path: "/Obsidian/Notes", manualTargetConsented: false, confirmedPath: "/Obsidian/Notes")
+            == "/Obsidian/Notes")
+        #expect(VaultManager.bridgeConsent(path: "/Obsidian/Personal", manualTargetConsented: true, confirmedPath: "/Obsidian/Notes")
+            == "/Obsidian/Notes")
+        #expect(VaultManager.bridgeConsent(path: "/Obsidian/Personal", manualTargetConsented: true, confirmedPath: nil)
+            == "/Obsidian/Personal")
+        #expect(VaultManager.bridgeConsent(path: "/Obsidian/Notes", manualTargetConsented: false, confirmedPath: nil) == nil)
+    }
 }
 
 /// The yes and what follows it in the coordinator (#552).

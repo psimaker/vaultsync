@@ -74,10 +74,10 @@ func issue441WantAddRefused(t *testing.T, folderID, path, want string) {
 
 // issue441WantAcceptRefused asserts that AcceptPendingFolder refused the
 // path with want and configured nothing.
-func issue441WantAcceptRefused(t *testing.T, folderID, path, root string, allowNonEmpty bool, want string) {
+func issue441WantAcceptRefused(t *testing.T, folderID, path, root string, consent bool, want string) {
 	t.Helper()
-	if errMsg := AcceptPendingFolder(folderID, folderID, path, root, allowNonEmpty); errMsg != want {
-		t.Errorf("AcceptPendingFolder(%q, allowNonEmpty=%v) = %q, want %q", folderID, allowNonEmpty, errMsg, want)
+	if errMsg := AcceptPendingFolder(folderID, folderID, path, root, consentFor(path, consent)); errMsg != want {
+		t.Errorf("AcceptPendingFolder(%q, consent=%v) = %q, want %q", folderID, consent, errMsg, want)
 	}
 	if issue441Configured(folderID) {
 		t.Errorf("the refused share %q is configured", folderID)
@@ -339,7 +339,7 @@ func TestIssue441_ALinkBesideAnotherFolderGoesThrough(t *testing.T) {
 	besideTwo := filepath.Join(root, "Vault2")
 	issue441Mkdir(t, besideTwo)
 	issue441Link(t, besideTwo, aliasTwo)
-	if errMsg := AcceptPendingFolder("issue441-c", "AliasTwo", aliasTwo, root, false); errMsg != "" {
+	if errMsg := AcceptPendingFolder("issue441-c", "AliasTwo", aliasTwo, root, ""); errMsg != "" {
 		t.Errorf("AcceptPendingFolder through a link beside another folder = %q, want \"\"", errMsg)
 	}
 }
@@ -434,8 +434,8 @@ func TestIssue441_APathThatIsALinkToNothingIsRefused(t *testing.T) {
 		call func(id string) string
 	}{
 		{"issue441-b", func(id string) string { return AddFolder(id, "Link", link) }},
-		{"issue441-c", func(id string) string { return AcceptPendingFolder(id, "Link", link, root, false) }},
-		{"issue441-d", func(id string) string { return AcceptPendingFolder(id, "Link", link, root, true) }},
+		{"issue441-c", func(id string) string { return AcceptPendingFolder(id, "Link", link, root, "") }},
+		{"issue441-d", func(id string) string { return AcceptPendingFolder(id, "Link", link, root, link) }},
 	}
 	for _, c := range calls {
 		if errMsg := c.call(c.id); !strings.HasPrefix(errMsg, "create folder path:") {
@@ -486,7 +486,7 @@ func TestIssue441_ANewPathIsResolvedOncePerCall(t *testing.T) {
 		root, counts := start(t)
 		dir := filepath.Join(root, "Accepted")
 		issue441Mkdir(t, dir)
-		if errMsg := AcceptPendingFolder("issue441-new", "Accepted", dir, root, false); errMsg != "" {
+		if errMsg := AcceptPendingFolder("issue441-new", "Accepted", dir, root, ""); errMsg != "" {
 			t.Fatalf("AcceptPendingFolder: %s", errMsg)
 		}
 		wantOnce(t, counts, dir)
@@ -622,7 +622,7 @@ func TestIssue441_APathBesideAGoneFolderGoesThrough(t *testing.T) {
 	if errMsg := AddFolder("issue441-b", "Other", filepath.Join(root, "Other")); errMsg != "" {
 		t.Errorf("AddFolder beside a gone folder = %q, want \"\"", errMsg)
 	}
-	if errMsg := AcceptPendingFolder("issue441-c", "Third", filepath.Join(root, "Third"), root, false); errMsg != "" {
+	if errMsg := AcceptPendingFolder("issue441-c", "Third", filepath.Join(root, "Third"), root, ""); errMsg != "" {
 		t.Errorf("AcceptPendingFolder beside a gone folder = %q, want \"\"", errMsg)
 	}
 }

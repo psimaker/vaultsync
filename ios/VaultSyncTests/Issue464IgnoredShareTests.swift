@@ -341,7 +341,7 @@ extension EngineBridgeSuites {
                     label: id,
                     path: root.appendingPathComponent(id, isDirectory: true).path,
                     root: root.path,
-                    allowNonEmpty: false
+                    consentedPath: nil
                 )
             }
 
@@ -401,7 +401,7 @@ extension EngineBridgeSuites {
                 label: "Other",
                 path: root.appendingPathComponent("Other", isDirectory: true).path,
                 root: root.path,
-                allowNonEmpty: false
+                consentedPath: nil
             ) == nil)
             #expect(!manager.ignoredPendingFolderIDs.contains(offer.id), "refreshPendingFolders cut the record")
             manager._testSetPendingFolders([offer])
