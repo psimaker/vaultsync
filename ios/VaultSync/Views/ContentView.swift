@@ -792,7 +792,7 @@ struct ContentView: View {
         let notes = DesignPreviewFixture.notesID
         switch DesignPreviewFixture.screen {
         case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .vaultGoneOthersSync, .syncing, .onboarding, .onboardingShare,
-             .copyInPlace, .folderUnchecked:
+             .copyInPlace, .folderUnchecked, .sharedFolder, .nestedVault:
             break
         case .devices:
             selectedTab = .devices

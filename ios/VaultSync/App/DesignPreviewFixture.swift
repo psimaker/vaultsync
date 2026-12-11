@@ -54,6 +54,13 @@ enum DesignPreviewFixture {
         /// the selected folder (#310): its card says why it offers no other
         /// folder, and names the ways on.
         case vaultGoneOthersSync = "vault-gone-others-sync"
+        /// Two vaults syncing into one folder, both paused by the check at
+        /// launch (#45): the card under Sync Issues and its steps (#598).
+        case sharedFolder = "shared-folder"
+        /// A vault whose folder lies inside another vault's folder, both
+        /// paused by the check at launch (#45): the card under Sync Issues
+        /// and its steps (#598).
+        case nestedVault = "nested-vault"
         /// One vault mid-transfer.
         case syncing
         case devices
@@ -192,10 +199,23 @@ enum DesignPreviewFixture {
             return
         }
 
-        syncthingManager._testSetFolders([
-            folder(id: notesID, label: "Notes", deviceIDs: [serverID, macBookID]),
-            folder(id: workID, label: "Work", deviceIDs: [serverID]),
-        ])
+        switch screen {
+        case .sharedFolder:
+            syncthingManager._testSetFolders([
+                folder(id: notesID, label: "Notes", deviceIDs: [serverID, macBookID], paused: true),
+                folder(id: workID, label: "Work", deviceIDs: [serverID], path: "\(root)/Notes", paused: true),
+            ])
+        case .nestedVault:
+            syncthingManager._testSetFolders([
+                folder(id: notesID, label: "Notes", deviceIDs: [serverID, macBookID], paused: true),
+                folder(id: workID, label: "Work", deviceIDs: [serverID], path: "\(root)/Notes/Work", paused: true),
+            ])
+        default:
+            syncthingManager._testSetFolders([
+                folder(id: notesID, label: "Notes", deviceIDs: [serverID, macBookID]),
+                folder(id: workID, label: "Work", deviceIDs: [serverID]),
+            ])
+        }
         let workStatus: SyncthingManager.FolderStatusInfo
         switch screen {
         case .syncing:
@@ -351,13 +371,19 @@ enum DesignPreviewFixture {
         return model
     }
 
-    private static func folder(id: String, label: String, deviceIDs: [String]) -> SyncthingManager.FolderInfo {
+    private static func folder(
+        id: String,
+        label: String,
+        deviceIDs: [String],
+        path: String? = nil,
+        paused: Bool = false
+    ) -> SyncthingManager.FolderInfo {
         SyncthingManager.FolderInfo(
             id: id,
             label: label,
-            path: "\(root)/\(label)",
+            path: path ?? "\(root)/\(label)",
             type: "sendreceive",
-            paused: false,
+            paused: paused,
             deviceIDs: deviceIDs
         )
     }
