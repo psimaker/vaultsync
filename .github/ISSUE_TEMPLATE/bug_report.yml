@@ -56,7 +56,7 @@ body:
       placeholder: |
         VaultSync version and build: 3.0.1 (41)
         iOS or OS version: iOS 27.0.1
-        Hub or Syncthing version: VaultSync Hub 0.3.1, Syncthing 2.1.7
+        Hub or Syncthing version: VaultSync Hub 0.3.1, Syncthing 2.2.0
         VaultSync Plus active: yes
     validations:
       required: true
