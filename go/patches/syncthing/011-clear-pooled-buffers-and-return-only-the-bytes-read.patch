@@ -1,0 +1,24 @@
+--- a/lib/protocol/bufferpool.go
++++ b/lib/protocol/bufferpool.go
+@@ -43,6 +43,9 @@
+ 		if intf := p.pools[j].Get(); intf != nil {
+ 			p.hits[j].Add(1)
+ 			bs := *intf.(*[]byte)
++			// VaultSync: clear the whole capacity before reuse, as Syncthing
++			// 2.2.0 does (604b5e16); a buffer may come back resliced shorter.
++			clear(bs[:cap(bs)])
+ 			return bs[:size]
+ 		}
+ 	}
+--- a/lib/model/model.go
++++ b/lib/model/model.go
+@@ -2091,6 +2091,9 @@
+ 	}
+ 
+ 	n, err := readOffsetIntoBuf(folderFs, req.Name, req.Offset, res.data)
++	// VaultSync: answer with only the bytes read, as Syncthing 2.2.0 does
++	// (604b5e16); encryptedModel pads a short block for an encrypted device.
++	res.data = res.data[:n]
+ 	switch {
+ 	case fs.IsNotExist(err):
+ 		l.Debugf("%v REQ(in) file doesn't exist: %s: %q / %q o=%d s=%d", m, deviceID.Short(), req.Folder, req.Name, req.Offset, req.Size)
