@@ -31,6 +31,17 @@ struct Issue544ConflictLabelsTests {
         #expect(decoded.first?.thisDevice == false)
     }
 
+    @Test("The views label a decoded copy by the bridge's flag and the decoded devices' names")
+    func theViewsReadTheDecodedLists() throws {
+        let conflicts = #"[{"originalPath":"a.md","conflictPath":"a.sync-conflict-20261211-000617-J4QW2ZT.md","conflictDate":"20261211-000617","deviceShortID":"J4QW2ZT","thisDevice":true},{"originalPath":"b.md","conflictPath":"b.sync-conflict-20261211-000617-J4QW2ZT.md","conflictDate":"20261211-000617","deviceShortID":"J4QW2ZT","thisDevice":false}]"#
+        let devices = #"[{"deviceID":"J4QW2ZT-8NDKX3R-LC7VYHP-5MQB2TS-W9FRK4D-ZX6GTN2-QH3LPV8-B7YMC5E","name":"MacBook","connected":true}]"#
+        let decoded = try JSONDecoder().decode([SyncthingManager.ConflictInfo].self, from: Data(conflicts.utf8))
+        let paired = try JSONDecoder().decode([SyncthingManager.DeviceInfo].self, from: Data(devices.utf8))
+        try #require(decoded.count == 2)
+        #expect(ConflictLabels(conflict: decoded[0], devices: paired).source == .thisIPhone)
+        #expect(ConflictLabels(conflict: decoded[1], devices: paired).source == .device(name: "MacBook"))
+    }
+
     // MARK: - Rows A to F
 
     struct Paired: Sendable {
@@ -313,6 +324,16 @@ extension EngineBridgeSuites {
             let paired = [(deviceID: deviceID, name: "Phone")]
             #expect(ConflictLabels(deviceShortID: short, thisDevice: false, pairedDevices: paired).source == .device(name: "Phone"))
             #expect(ConflictLabels(deviceShortID: groups[1], thisDevice: false, pairedDevices: paired).source == .id(groups[1]))
+
+            // The views label the bridge's list through the decoded devices.
+            let phone = try JSONDecoder().decode(
+                [SyncthingManager.DeviceInfo].self,
+                from: JSONSerialization.data(withJSONObject: [["deviceID": deviceID, "name": "Phone", "connected": true]])
+            )
+            let mine = try #require(byName[short])
+            let other = try #require(byName[groups[1]])
+            #expect(ConflictLabels(conflict: mine, devices: phone).source == .thisIPhone)
+            #expect(ConflictLabels(conflict: other, devices: phone).source == .id(groups[1]))
         }
     }
 }
