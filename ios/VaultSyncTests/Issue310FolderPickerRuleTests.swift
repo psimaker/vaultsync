@@ -280,7 +280,7 @@ struct Issue310VaultCardTests {
         #expect(card.explanation == SyncthingManager.UnreachableFolder.goneExplanationWhileOtherVaultsAreSetUp)
         #expect(card.explanation.contains("Other vaults are still set up in the folder you selected"))
         #expect(card.explanation.contains("move it back to its place, shown under Location"))
-        #expect(card.explanation.contains("wait ten seconds, close VaultSync in the app switcher"))
+        #expect(card.explanation.contains("Otherwise remove this vault and accept the vault again under Pending Shares once it shows there"))
     }
 
     @Test("A paused vault in the selected folder counts: another selection cuts it off too")

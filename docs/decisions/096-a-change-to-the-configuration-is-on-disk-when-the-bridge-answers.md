@@ -75,6 +75,6 @@ A pause the launch shield makes (#45, decision 001) was lost the same way, and t
 - What it costs when it happens: the vault comes back, as all of them did before this decision.
 - The step to take if a report ever shows it: a patch to the engine's wrapper that writes the file after the verifiers and before it tells its services (`wrapper.go:323-325`), without the save event under its lock (075's hazard). The file could then never lag, for every change by anyone.
 
-The texts that ask people to wait ten seconds before they close VaultSync (#316) stay until the release that ships this decision.
+The texts that asked people to wait ten seconds before they closed VaultSync (#316) were removed by #341, in the release that ships this decision.
 
 **Links.** #465, #151, #302, #343, #316, #437, #45; decisions 001, 006, 007, 038, 075; `TestIssue465_…` in `go/bridge`.

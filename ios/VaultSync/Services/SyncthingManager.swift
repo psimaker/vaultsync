@@ -698,7 +698,7 @@ final class SyncthingManager {
                     kind: .pathCollision,
                     title: L10n.tr("Two Vaults Are Sharing One Folder"),
                     message: L10n.tr("Two or more vaults sync into the same local folder, so their contents are being mixed together. The affected vaults have been paused to stop further damage."),
-                    remediation: L10n.tr("Remove an affected vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, then accept the vault again under Pending Shares once it shows there — it moves into its own folder. If the files are already mixed, restore the clean copy on your computer first."),
+                    remediation: L10n.tr("Remove an affected vault on this iPhone, then accept the vault again under Pending Shares once it shows there — it moves into its own folder. If the files are already mixed, restore the clean copy on your computer first."),
                     severity: .critical,
                     count: affectedCount,
                     folderID: collisionGroups.flatMap { $0 }.min(),
@@ -723,7 +723,7 @@ final class SyncthingManager {
                     kind: .nestedFolders,
                     title: L10n.tr("One Vault Is Nested Inside Another"),
                     message: L10n.tr("A vault's folder is inside another vault's folder, so the outer vault syncs the inner vault's notes to its own devices. The affected vaults have been paused to stop further mixing."),
-                    remediation: L10n.tr("Select the folder that contains your vaults (\"On My iPhone\" → \"Obsidian\") as VaultSync's Obsidian directory, then remove the inner vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the inner vault again under Pending Shares once it shows there — it gets its own folder. Only afterwards, delete the leftover copy inside the outer vault on your other devices."),
+                    remediation: L10n.tr("Select the folder that contains your vaults (\"On My iPhone\" → \"Obsidian\") as VaultSync's Obsidian directory, then remove the inner vault on this iPhone and accept the inner vault again under Pending Shares once it shows there — it gets its own folder. Only afterwards, delete the leftover copy inside the outer vault on your other devices."),
                     severity: .critical,
                     count: nestedIDs.count,
                     folderID: nestedIDs.min(),
@@ -873,7 +873,7 @@ final class SyncthingManager {
                         "“%@” syncs straight into the folder you selected instead of into a folder of its own. Obsidian shows only the folders inside its folder as vaults, so the notes arrive, but the vault never appears in Obsidian.",
                         names.joined(separator: ", ")
                     ),
-                    remediation: L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see the vault in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vault here.\n2. Wait ten seconds, then close VaultSync in the app switcher and open it again. Only then is the vault offered again, as soon as the device that shares it is connected.\n3. Accept the vault again under Pending Shares — it gets a folder of its own.\nThe copy that already arrived stays where it is."),
+                    remediation: L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see the vault in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vault here.\n2. The vault is offered again as soon as the device that shares it is connected.\n3. Accept the vault again under Pending Shares — it gets a folder of its own.\nThe copy that already arrived stays where it is."),
                     severity: .warning,
                     count: finding.folderIDs.count,
                     folderID: finding.folderIDs.first,
@@ -918,12 +918,12 @@ final class SyncthingManager {
 
     /// The notice's step while another folder may be selected.
     private nonisolated static var selectObsidiansFolderStep: String {
-        L10n.tr("Tap Select Obsidian's Folder. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first. Vaults you stopped syncing here are offered again after that: wait ten seconds, close VaultSync in the app switcher and open it again, and accept them under Pending Shares once they show there.")
+        L10n.tr("Tap Select Obsidian's Folder. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first. After that, accept the vaults you stopped syncing here under Pending Shares once they show there.")
     }
 
     /// The notice's steps while vaults are set up in the selected folder.
     private nonisolated static var removeTheVaultsFirstSteps: String {
-        L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see your vaults in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vaults here.\n2. This notice then offers Select Obsidian's Folder. Tap it. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first.\n3. Wait ten seconds, then close VaultSync in the app switcher and open it again. Only then are the vaults offered again, as soon as the devices that share them are connected.\n4. Accept the shares again under Pending Shares.\nThe copies that already arrived stay where they are.")
+        L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see your vaults in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vaults here.\n2. This notice then offers Select Obsidian's Folder. Tap it. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first.\n3. Accept the shares again under Pending Shares once they show there, which they do while the devices that share them are connected.\nThe copies that already arrived stay where they are.")
     }
 
     /// Whether a notice may open the folder picker: only the one about the
@@ -3435,7 +3435,7 @@ final class SyncthingManager {
         /// place: no other folder can be selected now, so the ways on are
         /// moving the folder back and accepting the vault again.
         static var goneExplanationWhileOtherVaultsAreSetUp: String {
-            L10n.tr("This vault points to storage that no longer exists on this iPhone, so it can no longer sync. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. If you moved this vault's folder, move it back to its place, shown under Location on the vault's page. Otherwise remove this vault, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there.")
+            L10n.tr("This vault points to storage that no longer exists on this iPhone, so it can no longer sync. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. If you moved this vault's folder, move it back to its place, shown under Location on the vault's page. Otherwise remove this vault and accept the vault again under Pending Shares once it shows there.")
         }
 
         /// A copy found while the card offers no other folder (#310): the
@@ -3453,9 +3453,9 @@ final class SyncthingManager {
         ) -> String {
             switch (syncsSelectedFolderItself, otherVaultsSetUpThere) {
             case (false, true):
-                return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. Remove this vault, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
+                return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. Remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
             case (false, false):
-                return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. VaultSync cannot tell yet whether other vaults are set up in the folder you selected, so it offers no other folder for now. If the vault's own folder is gone, remove this vault, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
+                return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. VaultSync cannot tell yet whether other vaults are set up in the folder you selected, so it offers no other folder for now. If the vault's own folder is gone, remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
             case (true, true):
                 return L10n.tr("The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. Once no other vault is set up there, VaultSync offers another folder.")
             case (true, false):
@@ -3484,7 +3484,7 @@ final class SyncthingManager {
         /// this one changes nothing on disk, and accepted again it arrives
         /// in a folder of its own — never combined with what a folder holds.
         static var overlapExplanation: String {
-            L10n.tr("This vault's folder was found, but it is another vault's folder too, or lies inside or around another vault's folder. Two vaults never sync in one place, so VaultSync does not continue this vault there; when one of the two is removed, the other goes on there. To bring this vault back, remove it, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there — it gets a folder of its own. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
+            L10n.tr("This vault's folder was found, but it is another vault's folder too, or lies inside or around another vault's folder. Two vaults never sync in one place, so VaultSync does not continue this vault there; when one of the two is removed, the other goes on there. To bring this vault back, remove it and accept the vault again under Pending Shares once it shows there — it gets a folder of its own. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
         }
 
         /// What was found and the way on. Never to combine the share with
@@ -3498,9 +3498,9 @@ final class SyncthingManager {
                 // No folder of the vault's name is involved, and selecting
                 // "the folder that contains it" would offer the bridge a
                 // folder without the marker.
-                return L10n.tr("The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select that folder itself. Otherwise remove this vault and select the folder that contains your vaults; then wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there.")
+                return L10n.tr("The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select that folder itself. Otherwise remove this vault and select the folder that contains your vaults; then accept the vault again under Pending Shares once it shows there.")
             }
-            return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select the folder that contains it. Otherwise remove this vault, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
+            return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select the folder that contains it. Otherwise remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
         }
     }
 

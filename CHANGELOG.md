@@ -31,7 +31,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - Two vaults that an early version put into one folder, or one inside the other, both stay where they are, each with a card, until one is removed ([#330](https://github.com/psimaker/vaultsync/issues/330)).
 - A folder reached through a link, or by its name spelled in another Unicode form, counts as the same folder when VaultSync checks vaults for overlap ([#441](https://github.com/psimaker/vaultsync/issues/441)).
 - Accepting a share while Syncthing is busy is no longer reported as failed; it waits under Pending Shares as "Accept Not Confirmed Yet" ([#341](https://github.com/psimaker/vaultsync/issues/341)).
-- A vault you removed is offered again under Pending Shares right away, without restarting VaultSync ([#341](https://github.com/psimaker/vaultsync/issues/341)).
+- A vault you removed is offered again under Pending Shares right away, without restarting VaultSync, while the device that shares it is connected ([#341](https://github.com/psimaker/vaultsync/issues/341)).
 - Reconnect to Obsidian no longer cuts off vaults that still sync; another folder is offered only while no other vault is set up in the current one ([#310](https://github.com/psimaker/vaultsync/issues/310)).
 - VaultSync keeps each vault's last sync time, and does not notify you twice of the same conflicts, when Syncthing stops during a read ([#477](https://github.com/psimaker/vaultsync/issues/477)).
 - When a Hub does not start, the setup link shows the Hub's own log instead of Syncthing's, which can hold device IDs, vault names, and the server's address ([#364](https://github.com/psimaker/vaultsync/issues/364)).

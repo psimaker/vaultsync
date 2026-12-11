@@ -277,9 +277,9 @@ struct Issue330RepairOverlapTests {
         #expect(text.contains("Two vaults never sync in one place"))
         // Two such cards each name one way on: removing either one is enough.
         #expect(text.contains("when one of the two is removed, the other goes on there"))
-        // The share of a removed vault is offered again only after a new
-        // start of VaultSync (#316).
-        #expect(text.contains("remove it, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares"))
+        // The share of a removed vault is offered again with no restart of
+        // VaultSync (#341).
+        #expect(text.contains("remove it and accept the vault again under Pending Shares"))
         // Never combined with what a folder holds (#331).
         #expect(text.contains("If the share then says that its folder already holds files, do not combine them"))
         #expect(card(overlap: true).troubleshootingURL?.fragment == "the-folder-found-overlaps-another-vault")
@@ -315,16 +315,16 @@ struct Issue330RepairOverlapTests {
         }
     }
 
-    @Test("The card's text carries the whole removal step, the wait and the reopen, in every language")
+    @Test("The card's text carries the whole removal step, in every language")
     func cardTextCarriesTheRemovalStep() throws {
-        // The #316 check finds the first word for "remove"; in this text that
+        // The #341 check finds the first word for "remove"; in this text that
         // is the clause that says what removing one of the two does. This
         // holds the step itself.
         let steps = [
-            "en": "remove it, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares",
-            "de": "entferne ihn, warte zehn Sekunden, schließe VaultSync im App-Umschalter, öffne es erneut und nimm den Vault unter „Ausstehende Freigaben“ erneut an",
-            "es": "elimina este Vault, espera diez segundos, cierra VaultSync en el selector de aplicaciones, vuelve a abrirla y acepta el Vault de nuevo en \"Comparticiones pendientes\"",
-            "zh-Hans": "请移除它，等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待它出现在“待处理共享”中后重新接受它",
+            "en": "remove it and accept the vault again under Pending Shares",
+            "de": "entferne ihn und nimm den Vault unter „Ausstehende Freigaben“ erneut an",
+            "es": "elimina este Vault y acepta el Vault de nuevo en \"Comparticiones pendientes\"",
+            "zh-Hans": "请移除它，待它出现在“待处理共享”中后重新接受它",
         ]
         for (language, step) in steps {
             let table = try TestSupport.localizedStrings(language)
