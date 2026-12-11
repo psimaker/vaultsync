@@ -424,12 +424,12 @@ struct ConflictDiffView: View {
             return LoadedContent(error: L10n.fmt("Could not read files.\n\n%@\n%@", oUser.message, cUser.message))
         case (.failed(let oErr), _):
             let user = SyncUserError.from(rawMessage: oErr, fallbackTitle: L10n.tr("File Read Failed"))
-            var loaded = LoadedContent(error: L10n.fmt("Could not read original file.\n\n%@", user.userVisibleDescription))
+            var loaded = LoadedContent(error: L10n.fmt("Could not read the current note.\n\n%@", user.userVisibleDescription))
             if case .content(let cText) = c { loaded.conflict = cText }
             return loaded
         case (_, .failed(let cErr)):
             let user = SyncUserError.from(rawMessage: cErr, fallbackTitle: L10n.tr("File Read Failed"))
-            var loaded = LoadedContent(error: L10n.fmt("Could not read conflict file.\n\n%@", user.userVisibleDescription))
+            var loaded = LoadedContent(error: L10n.fmt("Could not read the conflict copy.\n\n%@", user.userVisibleDescription))
             if case .content(let oText) = o { loaded.original = oText }
             return loaded
         case (.tooLarge(let oBytes), .tooLarge(let cBytes)):

@@ -142,9 +142,9 @@ enum DesignPreviewFixture {
     /// Named after an ID no paired device has (#544).
     static let conflictWithUnknownID = SyncthingManager.ConflictInfo(
         originalPath: "Reading List.md",
-        conflictPath: "Reading List.sync-conflict-20261003-071530-Q3HZ8LD.md",
+        conflictPath: "Reading List.sync-conflict-20261003-071530-RV6WDLN.md",
         conflictDate: "20261003-071530",
-        deviceShortID: "Q3HZ8LD"
+        deviceShortID: "RV6WDLN"
     )
 
     /// `-design-preview-conflict this-iphone|id` opens the resolve screen on

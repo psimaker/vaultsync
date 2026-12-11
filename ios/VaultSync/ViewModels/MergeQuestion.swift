@@ -17,7 +17,7 @@ enum MergeQuestion {
     static func message(targetName: String, shareLabel: String, targetInEarlierCopy: Bool) -> String {
         if targetInEarlierCopy {
             return L10n.fmt(
-                "The folder \"%@\" lies in the folder you selected, which still holds the files of a vault that synced straight into it, so it is most likely part of that earlier copy. If you accept, its files will be combined with the shared vault \"%@\" and synced to the other devices sharing this vault: notes of the earlier copy can appear a second time, at the top level of the vault, notes changed since the copy was made can end up as two versions, one of them a conflict copy, and notes deleted since can come back. Do not combine them: cancel and use \"Choose Vault…\" to give this vault another folder name.",
+                "The folder \"%@\" lies in the folder you selected, which still holds the files of a vault that synced straight into it, so it is most likely part of that earlier copy. If you accept, its files will be combined with the shared vault \"%@\" and synced to the other devices sharing this vault: notes of the earlier copy can appear a second time, at the top level of the vault; notes changed since the copy was made can end up as two versions, one of them a conflict copy; and notes deleted since can come back. Do not combine them: cancel and use \"Choose Vault…\" to give this vault another folder name.",
                 targetName,
                 shareLabel
             )

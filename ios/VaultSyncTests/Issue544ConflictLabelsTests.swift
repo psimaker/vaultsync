@@ -33,8 +33,8 @@ struct Issue544ConflictLabelsTests {
 
     @Test("The views label a decoded copy by the bridge's flag and the decoded devices' names")
     func theViewsReadTheDecodedLists() throws {
-        let conflicts = #"[{"originalPath":"a.md","conflictPath":"a.sync-conflict-20261211-000617-J4QW2ZT.md","conflictDate":"20261211-000617","deviceShortID":"J4QW2ZT","thisDevice":true},{"originalPath":"b.md","conflictPath":"b.sync-conflict-20261211-000617-J4QW2ZT.md","conflictDate":"20261211-000617","deviceShortID":"J4QW2ZT","thisDevice":false}]"#
-        let devices = #"[{"deviceID":"J4QW2ZT-8NDKX3R-LC7VYHP-5MQB2TS-W9FRK4D-ZX6GTN2-QH3LPV8-B7YMC5E","name":"MacBook","connected":true}]"#
+        let conflicts = #"[{"originalPath":"a.md","conflictPath":"a.sync-conflict-20261211-000617-4G7IEQ4.md","conflictDate":"20261211-000617","deviceShortID":"4G7IEQ4","thisDevice":true},{"originalPath":"b.md","conflictPath":"b.sync-conflict-20261211-000617-4G7IEQ4.md","conflictDate":"20261211-000617","deviceShortID":"4G7IEQ4","thisDevice":false}]"#
+        let devices = #"[{"deviceID":"4G7IEQ4-UG7G2YH-SUPZTAU-KUV3MWA-VQP4MNU-2J2HDN3-AH4KJGR-5WZAHAK","name":"MacBook","connected":true}]"#
         let decoded = try JSONDecoder().decode([SyncthingManager.ConflictInfo].self, from: Data(conflicts.utf8))
         let paired = try JSONDecoder().decode([SyncthingManager.DeviceInfo].self, from: Data(devices.utf8))
         try #require(decoded.count == 2)
@@ -49,11 +49,11 @@ struct Issue544ConflictLabelsTests {
         let name: String
     }
 
-    /// Run 2 of `TestIssue331_CombiningAShareWithAnEarlierCopy`: this iPhone
-    /// SPRBB6E, its folder's index before the removal JKMDXMU and after the
-    /// accept JLTAVOC, the peer 4RUUIMK.
-    static let peer = Paired(deviceID: "4RUUIMK-2LZC4VN-YB5TQ3M-W6KR2JD-HS4NFXA-9UEQ7CL-MVZ3TBW-K2RX8QA", name: "Home Server")
-    static let macBook = Paired(deviceID: "J4QW2ZT-8NDKX3R-LC7VYHP-5MQB2TS-W9FRK4D-ZX6GTN2-QH3LPV8-B7YMC5E", name: "MacBook")
+    /// A row's name is a device's short ID, or this iPhone's folder index before
+    /// the removal (JKMDXMU) or after the accept (JLTAVOC): VaultSync's Syncthing
+    /// names a folder's changes after its local index, as `TestIssue331_CombiningAShareWithAnEarlierCopy` asserts.
+    static let peer = Paired(deviceID: "KNC626L-IZTWT4S-BZSBSTE-FTEBQZ3-KEDPOT5-FNXS7AE-7RRVEAL-JYCDEA2", name: "Home Server")
+    static let macBook = Paired(deviceID: "4G7IEQ4-UG7G2YH-SUPZTAU-KUV3MWA-VQP4MNU-2J2HDN3-AH4KJGR-5WZAHAK", name: "MacBook")
 
     struct Row: Sendable, CustomTestStringConvertible {
         let testDescription: String
@@ -66,11 +66,11 @@ struct Issue544ConflictLabelsTests {
 
     static let rows: [Row] = [
         Row(testDescription: "A: this iPhone takes a paired device's change",
-            deviceShortID: "4RUUIMK", thisDevice: false, paired: [peer, macBook],
+            deviceShortID: "KNC626L", thisDevice: false, paired: [peer, macBook],
             source: .device(name: "Home Server"), attribution: "In conflict with a change from “Home Server”"),
         Row(testDescription: "A: this iPhone takes the change of a device it is not paired with",
-            deviceShortID: "4RUUIMK", thisDevice: false, paired: [macBook],
-            source: .id("4RUUIMK"), attribution: "In conflict with a change made under the ID 4RUUIMK"),
+            deviceShortID: "KNC626L", thisDevice: false, paired: [macBook],
+            source: .id("KNC626L"), attribution: "In conflict with a change made under the ID KNC626L"),
         Row(testDescription: "B: another device takes this iPhone's change, named after the folder's index",
             deviceShortID: "JLTAVOC", thisDevice: true, paired: [peer, macBook],
             source: .thisIPhone, attribution: "In conflict with a change from this iPhone"),
@@ -81,13 +81,13 @@ struct Issue544ConflictLabelsTests {
             deviceShortID: "JKMDXMU", thisDevice: false, paired: [peer, macBook],
             source: .id("JKMDXMU"), attribution: "In conflict with a change made under the ID JKMDXMU"),
         Row(testDescription: "E: a paired device took another paired device's change",
-            deviceShortID: "J4QW2ZT", thisDevice: false, paired: [peer, macBook],
+            deviceShortID: "4G7IEQ4", thisDevice: false, paired: [peer, macBook],
             source: .device(name: "MacBook"), attribution: "In conflict with a change from “MacBook”"),
         Row(testDescription: "E: a paired device took the change of a device this iPhone is not paired with",
-            deviceShortID: "J4QW2ZT", thisDevice: false, paired: [peer],
-            source: .id("J4QW2ZT"), attribution: "In conflict with a change made under the ID J4QW2ZT"),
+            deviceShortID: "4G7IEQ4", thisDevice: false, paired: [peer],
+            source: .id("4G7IEQ4"), attribution: "In conflict with a change made under the ID 4G7IEQ4"),
         Row(testDescription: "F: the note edited again after the conflict, labelled as its row",
-            deviceShortID: "4RUUIMK", thisDevice: false, paired: [peer, macBook],
+            deviceShortID: "KNC626L", thisDevice: false, paired: [peer, macBook],
             source: .device(name: "Home Server"), attribution: "In conflict with a change from “Home Server”"),
     ]
 
@@ -109,41 +109,41 @@ struct Issue544ConflictLabelsTests {
 
     @Test("A copy named after another VaultSync's folder index matches no paired device and shows the ID")
     func anIndexNameShowsTheID() {
-        // SPRBB6E's changes are named after its folder's index, JLTAVOC (decision 087).
-        let otherVaultSync = (deviceID: "SPRBB6E-W6KR2JD-YB5TQ3M-2LZC4VN-HS4NFXA-9UEQ7CL-MVZ3TBW-K2RX8QA", name: "Second iPhone")
+        // DQO77KC's changes are named after its folder's index, JLTAVOC (decision 087).
+        let otherVaultSync = (deviceID: "DQO77KC-D5NWY42-A2V22VO-WJE3HDE-3B2M67I-GXH5GOE-SOYSAUP-FSIAPAT", name: "Second iPhone")
         let labels = ConflictLabels(deviceShortID: "JLTAVOC", thisDevice: false, pairedDevices: [otherVaultSync])
         #expect(labels.source == .id("JLTAVOC"))
         // A version it wrote before decision 087 carries its short ID.
-        let earlier = ConflictLabels(deviceShortID: "SPRBB6E", thisDevice: false, pairedDevices: [otherVaultSync])
+        let earlier = ConflictLabels(deviceShortID: "DQO77KC", thisDevice: false, pairedDevices: [otherVaultSync])
         #expect(earlier.source == .device(name: "Second iPhone"))
     }
 
     @Test("Only the whole first group of a device ID matches, in any spelling of the ID")
     func onlyTheFirstGroupMatches() {
         let id = Self.macBook.deviceID
-        #expect(ConflictLabels.shortID(ofDeviceID: id) == "J4QW2ZT")
-        #expect(ConflictLabels.shortID(ofDeviceID: id.lowercased()) == "J4QW2ZT")
-        #expect(ConflictLabels.shortID(ofDeviceID: id.replacingOccurrences(of: "-", with: "")) == "J4QW2ZT")
+        #expect(ConflictLabels.shortID(ofDeviceID: id) == "4G7IEQ4")
+        #expect(ConflictLabels.shortID(ofDeviceID: id.lowercased()) == "4G7IEQ4")
+        #expect(ConflictLabels.shortID(ofDeviceID: id.replacingOccurrences(of: "-", with: "")) == "4G7IEQ4")
         let paired = [(deviceID: id, name: "MacBook")]
-        #expect(ConflictLabels(deviceShortID: "8NDKX3R", thisDevice: false, pairedDevices: paired).source == .id("8NDKX3R"))
-        #expect(ConflictLabels(deviceShortID: "J4QW2Z", thisDevice: false, pairedDevices: paired).source == .id("J4QW2Z"))
+        #expect(ConflictLabels(deviceShortID: "UG7G2YH", thisDevice: false, pairedDevices: paired).source == .id("UG7G2YH"))
+        #expect(ConflictLabels(deviceShortID: "4G7IEQ", thisDevice: false, pairedDevices: paired).source == .id("4G7IEQ"))
     }
 
     @Test("A device without a name, or two devices with one short ID, show the ID")
     func noNameOrTwoMatchesShowTheID() {
         let unnamed = [(deviceID: Self.macBook.deviceID, name: "")]
-        #expect(ConflictLabels(deviceShortID: "J4QW2ZT", thisDevice: false, pairedDevices: unnamed).source == .id("J4QW2ZT"))
+        #expect(ConflictLabels(deviceShortID: "4G7IEQ4", thisDevice: false, pairedDevices: unnamed).source == .id("4G7IEQ4"))
         let twice = [
             (deviceID: Self.macBook.deviceID, name: "MacBook"),
-            (deviceID: "J4QW2ZT-2LZC4VN-YB5TQ3M-W6KR2JD-HS4NFXA-9UEQ7CL-MVZ3TBW-K2RX8QA", name: "Other"),
+            (deviceID: "4G7IEQ4-UN43KUW-WBUYND6-YQRTVOC-OPTS7CG-5LUGSPK-3BSCLNJ-Y2GS5A3", name: "Other"),
         ]
-        #expect(ConflictLabels(deviceShortID: "J4QW2ZT", thisDevice: false, pairedDevices: twice).source == .id("J4QW2ZT"))
+        #expect(ConflictLabels(deviceShortID: "4G7IEQ4", thisDevice: false, pairedDevices: twice).source == .id("4G7IEQ4"))
     }
 
     @Test("The bridge's word that a copy is this iPhone's wins over a paired device's name")
     func thisIPhoneWins() {
         let paired = [(deviceID: Self.macBook.deviceID, name: "MacBook")]
-        #expect(ConflictLabels(deviceShortID: "J4QW2ZT", thisDevice: true, pairedDevices: paired).source == .thisIPhone)
+        #expect(ConflictLabels(deviceShortID: "4G7IEQ4", thisDevice: true, pairedDevices: paired).source == .thisIPhone)
     }
 
     // MARK: - What each side and choice is
