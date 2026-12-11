@@ -25,7 +25,7 @@ import (
 // files.
 
 const (
-	maxArchiveBytes = 128 << 20 // the 2.1.7 archives are 13–15 MB
+	maxArchiveBytes = 128 << 20 // the 2.2.0 archives are 13–15 MB
 	maxBinaryBytes  = 256 << 20
 )
 

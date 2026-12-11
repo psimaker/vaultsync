@@ -4,6 +4,10 @@ This file covers VaultSync for Mac and Linux: the `vaultsync` command, VaultSync
 
 ## [Unreleased]
 
+### Changed
+
+- VaultSync installs Syncthing 2.2.0.
+
 ### Fixed
 
 - VaultSync no longer installs or starts Syncthing over data it may not belong to, which could bring back notes your other devices deleted ([#276](https://github.com/psimaker/vaultsync/issues/276)).
