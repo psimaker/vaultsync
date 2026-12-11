@@ -23,6 +23,8 @@ struct Issue598CardStepsTests {
         let copyBack: String
         /// What a card calls itself, as the #329 text does.
         let thisMessage: String
+        /// The condition the first line of a released card names.
+        let condition: String
         /// The folder the different-folder card says to delete last.
         let otherFolder: String
         /// Every word the order of the steps is read from.
@@ -31,10 +33,10 @@ struct Issue598CardStepsTests {
     }
 
     static let languages = [
-        Language(code: "en", textDiffers: "every note whose text differs", writtenSince: "written or changed since", bothVersions: "both versions", delete: ["delete"], restore: "restore", arrived: "have arrived", copyBack: "back into", thisMessage: "this message", otherFolder: "the folder that was in the vault's place"),
-        Language(code: "de", textDiffers: "jede Notiz, deren Text abweicht", writtenSince: "geschrieben oder geändert", bothVersions: "beide Fassungen", delete: ["lösch"], restore: "wieder her", arrived: "angekommen", copyBack: "zurück in", thisMessage: "diese Meldung", otherFolder: "den Ordner, der am Platz des Vaults lag"),
-        Language(code: "es", textDiffers: "cada nota cuyo texto sea distinto", writtenSince: "escrita o modificada", bothVersions: "ambas versiones", delete: ["borra", "bórra"], restore: "restaura", arrived: "hayan llegado", copyBack: "de vuelta", thisMessage: "este mensaje", otherFolder: "la carpeta que estaba en el lugar del Vault"),
-        Language(code: "zh-Hans", textDiffers: "文本不同的每条笔记", writtenSince: "写下或更改", bothVersions: "两个版本", delete: ["删除"], restore: "恢复", arrived: "到达", copyBack: "复制回", thisMessage: "此消息", otherFolder: "那个文件夹"),
+        Language(code: "en", textDiffers: "every note whose text differs", writtenSince: "written or changed since", bothVersions: "both versions", delete: ["delete"], restore: "restore", arrived: "have arrived", copyBack: "back into", thisMessage: "this message", condition: "only while", otherFolder: "the folder that was in the vault's place"),
+        Language(code: "de", textDiffers: "jede Notiz, deren Text abweicht", writtenSince: "geschrieben oder geändert", bothVersions: "beide Fassungen", delete: ["lösch"], restore: "wieder her", arrived: "angekommen", copyBack: "zurück in", thisMessage: "diese Meldung", condition: "nur angezeigt, solange", otherFolder: "den Ordner, der am Platz des Vaults lag"),
+        Language(code: "es", textDiffers: "cada nota cuyo texto sea distinto", writtenSince: "escrita o modificada", bothVersions: "ambas versiones", delete: ["borra", "bórra"], restore: "restaura", arrived: "hayan llegado", copyBack: "de vuelta", thisMessage: "este mensaje", condition: "solo se muestra mientras", otherFolder: "la carpeta que estaba en el lugar del Vault"),
+        Language(code: "zh-Hans", textDiffers: "文本不同的每条笔记", writtenSince: "写下或更改", bothVersions: "两个版本", delete: ["删除"], restore: "恢复", arrived: "到达", copyBack: "复制回", thisMessage: "此消息", condition: "仅在", otherFolder: "那个文件夹"),
     ]
 
     /// Where the first of `markers` stands in `text`.
@@ -135,6 +137,9 @@ struct Issue598CardStepsTests {
             let first = try #require(lines.first)
             #expect(lines.dropFirst().first?.hasPrefix("1. ") == true, "\(language.code): \(text)")
             #expect(first.range(of: language.thisMessage, options: .caseInsensitive) != nil, "\(language.code): \(text)")
+            #expect(first.range(of: language.condition, options: .caseInsensitive) != nil, "\(language.code): \(text)")
+            // No step holds the condition's words either.
+            #expect(!lines.dropFirst().contains { $0.range(of: language.condition, options: .caseInsensitive) != nil }, "\(language.code): \(text)")
             // The order of the steps is read from these words, so the line
             // before the steps holds none of them.
             #expect(Self.position(of: language.markers, in: first) == nil, "\(language.code): \(text)")
