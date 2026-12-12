@@ -45,7 +45,7 @@ struct ManualShareTargetTests {
             rootIsVault: rootIsVault,
             folderName: name,
             occupiedCanonLower: occupied,
-            mergeConfirmed: false,
+            confirmedPath: nil,
             canonicalize: identity,
             // These suites cover target *placement*; every candidate resolves
             // as not-yet-existing. The non-empty rule (#54) has its own suite

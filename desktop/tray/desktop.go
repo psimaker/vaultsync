@@ -28,6 +28,20 @@ func execRunner(ctx context.Context, name string, args []string, stdin string) (
 	return runCommand(ctx, exec.CommandContext(ctx, name, args...), stdin)
 }
 
+// envRunner is execRunner with extra entries in the program's environment:
+// this app's own environment, then extra, whose entries win over the same
+// names before them. Without extra it is execRunner.
+func envRunner(extra []string) runner {
+	if len(extra) == 0 {
+		return execRunner
+	}
+	return func(ctx context.Context, name string, args []string, stdin string) (string, string, int, error) {
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Env = append(os.Environ(), extra...)
+		return runCommand(ctx, cmd, stdin)
+	}
+}
+
 // startRunner is execRunner for a program that must outlive this one: it
 // finishes what it started after a quit, with nobody left to read what it
 // says.
@@ -134,24 +148,44 @@ func AgentProgram(goos, home string, lay layout.Layout) func() string {
 }
 
 // startWait is how long vaultsync start may take: it waits for an old job
-// to go and the new one to run.
+// to go, the new one to run and its agent to answer — under a minute and a
+// half at most since #290 (decision 085), which leaves room. Since decision
+// 098 it may also wait, once and before it acts, for another start, stop or
+// removal of the service to finish, which takes a moment as a rule; at most
+// 45 s on a Mac and 105 s under systemd. Only where that wait and its own
+// steps both take nearly all their time does it pass this limit: ended in
+// that wait it changed nothing, and later it is ended as any start is.
 const startWait = 2 * time.Minute
 
 var errStartWaited = errors.New("it did not finish in two minutes — vaultsync status in a terminal tells where it stands")
 
-// Start runs vaultsync start with program and returns what it said, or its
-// refusal as the error.
-func Start(ctx context.Context, program string) (string, error) {
-	return startWith(startRunner)(ctx, program)
+// Start runs vaultsync start with program in VaultSync's folder stateDir —
+// the menu's own — and returns what it said, or its refusal as the error.
+func Start(ctx context.Context, program, stateDir string) (string, error) {
+	return startWith(startRunner)(ctx, program, stateDir)
 }
 
-func startWith(run runner) func(context.Context, string) (string, error) {
-	return func(_ context.Context, program string) (string, error) {
+// StartArgs is the command line of the menu's start for VaultSync's folder
+// stateDir ("" for none). The program inherits this app's environment, from
+// which it would take its folder otherwise: on Linux, a menu started with
+// --state-dir in a session whose XDG_STATE_HOME names another place made its
+// start read another agent.json than the menu and the service (#290).
+// desktop-v0.2.0 and v0.3.0 ignore every argument after start, so with them
+// it runs as it did.
+func StartArgs(stateDir string) []string {
+	if stateDir == "" {
+		return []string{"start"}
+	}
+	return []string{"start", "--state-dir", stateDir}
+}
+
+func startWith(run runner) func(context.Context, string, string) (string, error) {
+	return func(_ context.Context, program, stateDir string) (string, error) {
 		// Its own time, whatever the caller's: a start ended half-way may
 		// leave the service taken down and not loaded again.
 		ctx, cancel := context.WithTimeout(context.Background(), startWait)
 		defer cancel()
-		stdout, stderr, status, err := run(ctx, program, []string{"start"}, "")
+		stdout, stderr, status, err := run(ctx, program, StartArgs(stateDir), "")
 		if errors.Is(err, context.DeadlineExceeded) {
 			return "", errStartWaited
 		}
@@ -263,17 +297,32 @@ func lookAt(path string) (bool, error) {
 
 // notifyCommand is the program that shows a notification: osascript on a
 // Mac, notify-send on Linux when it is there.
+//
+// On Linux the body is always escaped: "&", "<" and ">" go as entities. A
+// body holds text from outside, such as a Hub's refusal or a vault's name, and
+// a notification server may draw it as markup (the Desktop Notifications
+// specification's "body-markup": <b>, <i>, <u>, <a href>, <img>). Whether it
+// lists that capability does not say whether it draws markup: dunst 1.12.2
+// without a "markup" line lists none and draws a raw body's tags. Only a
+// server set to draw none, such as dunst with "markup = no", shows the
+// entities as typed, which is the cost. The title is this app's own, and no
+// server measured draws markup there. A Mac's notification shows text as it
+// is.
 func notifyCommand(goos string, lookPath func(string) (string, error), text string) (name string, args []string, stdin string, ok bool) {
 	switch goos {
 	case "darwin":
 		return "osascript", nil, `display notification ` + appleScriptString(text) + ` with title ` + appleScriptString(dialogTitle), true
 	case "linux":
 		if _, err := lookPath("notify-send"); err == nil {
-			return "notify-send", []string{"--", dialogTitle, text}, "", true
+			return "notify-send", []string{"--", dialogTitle, markupEscaper.Replace(text)}, "", true
 		}
 	}
 	return "", nil, "", false
 }
+
+// markupEscaper writes the three characters the specification gives a
+// meaning in a body as entities.
+var markupEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // Notify shows a notification, or does nothing where none can be shown;
 // what it shows is also in the menu, so a failure is not reported. It
@@ -281,6 +330,11 @@ func notifyCommand(goos string, lookPath func(string) (string, error), text stri
 // at most (a notification service that does not answer must not stall
 // the menu).
 func Notify(goos string, lookPath func(string) (string, error)) func(ctx context.Context, text string) {
+	return notifyWith(goos, lookPath, execRunner)
+}
+
+// notifyWith is Notify with the runner passed in.
+func notifyWith(goos string, lookPath func(string) (string, error), run runner) func(ctx context.Context, text string) {
 	return func(_ context.Context, text string) {
 		name, args, stdin, ok := notifyCommand(goos, lookPath, text)
 		if !ok {
@@ -289,7 +343,7 @@ func Notify(goos string, lookPath func(string) (string, error)) func(ctx context
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			_, _, _, _ = execRunner(ctx, name, args, stdin)
+			_, _, _, _ = run(ctx, name, args, stdin)
 		}()
 	}
 }

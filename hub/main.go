@@ -9,6 +9,7 @@
 //	vaultsync-hub code                 issue a new pairing code (24 h) + QR
 //	vaultsync-hub status               device ID, vaults, paired devices
 //	vaultsync-hub vault list|create NAME|adopt NAME
+//	vaultsync-hub device remove ID     remove a device the Hub no longer needs
 //
 // Device side (a computer with its own Syncthing):
 //
@@ -138,6 +139,8 @@ func run(args []string) error {
 		return cmdStatus(ctx, cfg)
 	case "vault":
 		return cmdVault(ctx, cfg, rest)
+	case "device":
+		return cmdDevice(ctx, cfg, rest)
 	case "pair":
 		return cmdPair(ctx, cfg, rest)
 	default:
@@ -159,6 +162,9 @@ Hub commands:
   vault list                 list vaults
   vault create NAME          create an empty vault
   vault adopt NAME           turn an existing directory under the vaults root into a vault
+  device remove ID [--confirm FULL-ID]
+                             remove a device the Hub no longer needs, by its
+                             short or full ID; asks first, touches no file
 
 Device commands (this computer runs its own Syncthing):
   pair --code WORD-WORD-NN   pair with a Hub on the same network
@@ -172,8 +178,11 @@ Environment: SYNCTHING_CONFIG, SYNCTHING_API_URL, VAULTSYNC_HUB_STATE,
 `)
 }
 
-func connect(ctx context.Context, cfg config, wait time.Duration) (*SyncthingClient, error) {
-	client, det, err := waitForSyncthing(ctx, cfg.apiURL, wait, func(msg string) { fmt.Println(msg) })
+// connect finds the Hub's Syncthing. throughMigration: wait while Syncthing
+// migrates its database (serve, init) instead of saying so at once (status,
+// vault) — decision 100.
+func connect(ctx context.Context, cfg config, wait time.Duration, throughMigration bool) (*SyncthingClient, error) {
+	client, det, err := waitForSyncthing(ctx, cfg.apiURL, wait, throughMigration, func(msg string) { fmt.Println(msg) })
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +198,7 @@ func cmdInit(ctx context.Context, cfg config, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	client, err := connect(ctx, cfg, syncthingWaitInit)
+	client, err := connect(ctx, cfg, syncthingWaitInit, true)
 	if err != nil {
 		return err
 	}
@@ -258,7 +267,7 @@ func cmdServe(ctx context.Context, cfg config, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	client, err := connect(ctx, cfg, syncthingWaitInit)
+	client, err := connect(ctx, cfg, syncthingWaitInit, true)
 	if err != nil {
 		return err
 	}
@@ -413,7 +422,7 @@ func fileCount(n int64) string {
 // --- status -----------------------------------------------------------------
 
 func cmdStatus(ctx context.Context, cfg config) error {
-	client, err := connect(ctx, cfg, 10*time.Second)
+	client, err := connect(ctx, cfg, 10*time.Second, false)
 	if err != nil {
 		return err
 	}
@@ -445,25 +454,86 @@ func cmdStatus(ctx context.Context, cfg config) error {
 	fmt.Println()
 	fmt.Printf("Vaults (%d):\n", len(vaults))
 	for _, v := range vaults {
-		fmt.Printf("  %-32s %14s   shared with %d device(s)\n", v.Label, fileCount(v.Files), len(v.SharedWith))
+		fmt.Printf("  %-32s %14s   shared with %d device(s)\n", vaultRowName(v), fileCount(v.Files), len(v.SharedWith))
 	}
 	fmt.Println()
+	// Like the connections, when each device was last seen is a hint: a
+	// status that cannot read it still answers (setup waits for status).
+	lastSeen := readLastSeen(ctx, client)
 	fmt.Printf("Devices (%d):\n", len(devices)-1)
 	for _, d := range devices {
 		if d.DeviceID == myID {
 			continue
 		}
-		state := "offline"
-		if connected[d.DeviceID] {
-			state = "connected"
-		}
-		name := d.Name
-		if name == "" {
-			name = "(unnamed)"
-		}
-		fmt.Printf("  %-32s %s\n", name, state)
+		seen, known := lastSeen[d.DeviceID]
+		fmt.Println(deviceRow(d, connected[d.DeviceID], seen, known))
 	}
 	return nil
+}
+
+// deviceRow is one device in `status`: its short ID first — the one field a
+// name cannot write, so no name can move it (decision 061) — then its name,
+// cleaned like every name the Hub keeps, then "connected" or when it was last
+// seen. Two devices of one name, such as a computer set up again under a new
+// identity, differ by their short IDs (#224, decision 094).
+func deviceRow(d deviceConfig, connected bool, lastSeen time.Time, lastSeenKnown bool) string {
+	name := sanitizeName(d.Name)
+	if name == "" {
+		name = "(unnamed)"
+	}
+	state := "connected"
+	if !connected {
+		state = "offline"
+		switch {
+		case !lastSeenKnown:
+		case !lastSeen.After(time.Unix(0, 0)):
+			// Syncthing reports 1970-01-01 for a device it has never seen.
+			state += ", never seen"
+		default:
+			// With its zone: the Hub's image has no zone data, so it is UTC there.
+			state += ", last seen " + lastSeen.Local().Format("2006-01-02 15:04 MST")
+		}
+	}
+	return fmt.Sprintf("  %-7s  %-32s %s", shortDeviceID(d.DeviceID), name, state)
+}
+
+// shortDeviceID is the first group of a device ID: what Syncthing shows as a
+// device's short ID.
+func shortDeviceID(id string) string {
+	short, _, _ := strings.Cut(id, "-")
+	return short
+}
+
+// vaultRowName is a vault's name in `status`, cleaned like a device's name
+// beside it (decision 061): a device that creates a vault names it. One
+// that cleans to nothing shows the vault's ID.
+func vaultRowName(v vaultInfo) string {
+	if name := sanitizeName(v.Label); name != "" {
+		return name
+	}
+	return v.ID
+}
+
+// lastSeenWait bounds the read of the device statistics: a hint must not
+// hold up `status`, which the setup link calls in a loop until it answers.
+var lastSeenWait = 3 * time.Second
+
+// readLastSeen returns when Syncthing last saw each device, or nothing when
+// it cannot be read within lastSeenWait.
+func readLastSeen(ctx context.Context, client *SyncthingClient) map[string]time.Time {
+	ctx, cancel := context.WithTimeout(ctx, lastSeenWait)
+	defer cancel()
+	var stats map[string]struct {
+		LastSeen time.Time `json:"lastSeen"`
+	}
+	if err := client.Get(ctx, "/rest/stats/device", &stats); err != nil {
+		return nil
+	}
+	out := make(map[string]time.Time, len(stats))
+	for id, s := range stats {
+		out[id] = s.LastSeen
+	}
+	return out
 }
 
 // --- vault ------------------------------------------------------------------
@@ -472,7 +542,7 @@ func cmdVault(ctx context.Context, cfg config, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: vault list | vault create NAME | vault adopt NAME")
 	}
-	client, err := connect(ctx, cfg, 10*time.Second)
+	client, err := connect(ctx, cfg, 10*time.Second, false)
 	if err != nil {
 		return err
 	}
@@ -521,7 +591,11 @@ func cmdPair(ctx context.Context, cfg config, args []string) error {
 	}
 
 	// Local Syncthing first: pairing without it has nothing to pair.
-	local, det, err := waitForSyncthing(ctx, "", 5*time.Second, nil)
+	local, det, err := waitForSyncthing(ctx, "", 5*time.Second, false, nil)
+	if errors.Is(err, errSyncthingMigrating) {
+		// It runs; it does not answer yet (decision 100).
+		return fmt.Errorf("on this computer, %w", err)
+	}
 	if err != nil {
 		return fmt.Errorf("no running Syncthing found on this computer (%w)", err)
 	}
@@ -698,7 +772,7 @@ func chooseVault(vaults []vaultInfo) (string, bool, error) {
 		if err != nil {
 			return "", false, err
 		}
-		if _, err := slugify(name); err != nil {
+		if err := checkVaultName(name); err != nil {
 			fmt.Println("  ", err)
 			continue
 		}
@@ -729,7 +803,7 @@ func acceptShareLocally(ctx context.Context, local *SyncthingClient, prov *provi
 	return join.AcceptShare(ctx, join.Local{
 		Client:   local,
 		DirState: prov.dirState,
-		Mkdir:    prov.mkdir,
+		Mkdir:    func(path string) error { _, err := prov.mkdir(path); return err },
 		Reporter: join.TextReporter{W: os.Stdout},
 	}, hubID, myID, v, path)
 }

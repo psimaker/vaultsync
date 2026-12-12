@@ -3,6 +3,12 @@ package control
 // What the agent answers on the socket (decision 049) — the one definition
 // the agent encodes and the terminal and the menu-bar app decode.
 
+// BuildHeader carries, on every answer of an agent, the build that answers:
+// the mark compiled into it (decision 093). An agent whose build has no
+// mark sends none, and so does every agent before desktop releases carried
+// it: an answer without it comes from another build than one that has one.
+const BuildHeader = "VaultSync-Build"
+
 // Status is GET /v1/status.
 type Status struct {
 	Version   string `json:"version"`   // the agent's
@@ -10,6 +16,12 @@ type Status struct {
 	// Engine is "running" when the engine answers, else "starting": the
 	// agent is up and bringing it up.
 	Engine string `json:"engine"`
+	// EarlierRun: the agent waits for an engine an earlier vaultsync run
+	// left behind to end before it starts its own (#419). That engine still
+	// holds the engine's folder and may still sync; the agent asks it
+	// nothing. Engine is "starting", the report has no vaults, and
+	// Syncthing is empty, since the agent did not start that engine.
+	EarlierRun bool `json:"earlierRun,omitempty"`
 	Report
 }
 

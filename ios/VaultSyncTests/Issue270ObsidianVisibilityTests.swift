@@ -440,13 +440,14 @@ struct Issue270ObsidianVisibilityIssueTests {
         #expect(issue.remediation.contains("moves nothing on its own"))
         let check = try #require(issue.remediation.range(of: "another device has everything you changed"))
         let remove = try #require(issue.remediation.range(of: "remove the vault here"))
-        // A removed share is offered again only once VaultSync has started
-        // anew (#316): the step between removing and accepting says so.
-        let reopen = try #require(issue.remediation.range(of: "Wait ten seconds, then close VaultSync in the app switcher and open it again"))
+        // A removed share is offered again while its device is connected,
+        // with no restart of VaultSync before the accept (#341).
+        let offered = try #require(issue.remediation.range(of: "The vault is offered again as soon as the device that shares it is connected"))
         let accept = try #require(issue.remediation.range(of: "Accept the vault again under Pending Shares"))
         #expect(check.upperBound <= remove.lowerBound)
-        #expect(remove.upperBound <= reopen.lowerBound)
-        #expect(reopen.upperBound <= accept.lowerBound)
+        #expect(remove.upperBound <= offered.lowerBound)
+        #expect(offered.upperBound <= accept.lowerBound)
+        #expect(!issue.remediation.contains("app switcher"))
         expectSafeSteps(issue)
     }
 
@@ -464,11 +465,10 @@ struct Issue270ObsidianVisibilityIssueTests {
         #expect(issue.message.contains("Notes, b"))
         let remove = try #require(issue.remediation.range(of: "remove the vaults here"))
         let select = try #require(issue.remediation.range(of: "Select Obsidian's Folder"))
-        let reopen = try #require(issue.remediation.range(of: "Wait ten seconds, then close VaultSync in the app switcher and open it again"))
-        let accept = try #require(issue.remediation.range(of: "Accept the shares again"))
+        let accept = try #require(issue.remediation.range(of: "Accept the shares again under Pending Shares once they show there, which they do while the devices that share them are connected"))
         #expect(remove.upperBound <= select.lowerBound)
-        #expect(select.upperBound <= reopen.lowerBound)
-        #expect(reopen.upperBound <= accept.lowerBound)
+        #expect(select.upperBound <= accept.lowerBound)
+        #expect(!issue.remediation.contains("app switcher"))
         expectSafeSteps(issue)
     }
 
@@ -502,16 +502,23 @@ struct Issue270ObsidianVisibilityIssueTests {
         // Vaults still sync in the old folder: selecting another one would
         // cut them off from it. Remove first — the notice says so.
         let syncing = try issue(.selectedFolderNotAnAppFolder, ["a"])
-        #expect(!SyncthingManager.noticeOffersFolderPicker(syncing))
+        #expect(!SyncthingManager.noticeOffersFolderPicker(syncing, selectedFolderVaults: .known(["a"])))
         #expect(SyncthingManager.noticeOffersKeeping(syncing))
+        // The one rule of every place that offers the picker (#310,
+        // decision 060): a vault there whose own folder cannot be reached
+        // has its own card and does not hold the button back, and while it
+        // cannot be told which vaults sync there, the button stays away.
+        #expect(SyncthingManager.noticeOffersFolderPicker(syncing, selectedFolderVaults: .known([])))
+        #expect(!SyncthingManager.noticeOffersFolderPicker(syncing, selectedFolderVaults: .unknown))
 
         let empty = try issue(.selectedFolderNotAnAppFolder, [])
-        #expect(SyncthingManager.noticeOffersFolderPicker(empty))
+        #expect(SyncthingManager.noticeOffersFolderPicker(empty, selectedFolderVaults: .known([])))
+        #expect(!SyncthingManager.noticeOffersFolderPicker(empty, selectedFolderVaults: .unknown))
         #expect(!SyncthingManager.noticeOffersKeeping(empty))
 
         // The selected folder is the right one; only the vault's place is not.
         let collapsed = try issue(.vaultInSelectedFolderItself, ["a"])
-        #expect(!SyncthingManager.noticeOffersFolderPicker(collapsed))
+        #expect(!SyncthingManager.noticeOffersFolderPicker(collapsed, selectedFolderVaults: .known([])))
         #expect(SyncthingManager.noticeOffersKeeping(collapsed))
     }
 
@@ -636,7 +643,6 @@ struct Issue270AutomaticAcceptParkingTests {
                 return .accepted
             },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             selectedFolderHidesVaults: { hides }
         ))
@@ -674,7 +680,6 @@ struct Issue270AutomaticAcceptParkingTests {
                 return .accepted
             },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             selectedFolderHidesVaults: { recorder.hides }
         ))
@@ -699,7 +704,6 @@ struct Issue270AutomaticAcceptParkingTests {
             autoAcceptEligible: { [Self.offer] },
             accept: { _, _ in .refused(message: "no room") },
             acceptIntoTarget: { _, _ in nil },
-            unignorePendingFolder: { _ in },
             ignorePendingFolder: { _ in },
             selectedFolderHidesVaults: { recorder.hides }
         ))
@@ -740,7 +744,7 @@ struct Issue270WayOutTests {
             rootIsVault: rootIsVault,
             folderName: "Recipes",
             occupiedCanonLower: occupied,
-            mergeConfirmed: false,
+            confirmedPath: nil,
             canonicalize: { $0 },
             listingFor: { _ in nil }
         )
@@ -752,7 +756,7 @@ struct Issue270WayOutTests {
     func collapsedVaultBlocksANewShare() throws {
         let root = Self.obsidiansFolder
         let message = try #require(refusal(root: root, rootIsVault: false, occupied: [root.lowercased()]))
-        #expect(message.contains("Remove that vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, then accept that vault again"))
+        #expect(message.contains("Remove that vault on this iPhone, then accept that vault again under Pending Shares once it shows there"))
         #expect(!message.contains("Re-select"))
 
         // The same through "Choose Vault…".
@@ -798,7 +802,7 @@ struct Issue270ManualTargetConsentTests {
 
     private func resolve(
         consented: Bool,
-        mergeConfirmed: Bool = false,
+        confirmedPath: String? = nil,
         occupied: Set<String> = [],
         listing: [String]?
     ) -> ShareTargetDecision {
@@ -809,7 +813,7 @@ struct Issue270ManualTargetConsentTests {
             rootIsVault: false,
             folderName: "Notes",
             occupiedCanonLower: occupied,
-            mergeConfirmed: mergeConfirmed,
+            confirmedPath: confirmedPath,
             canonicalize: { $0 },
             listingFor: { $0 == "/Obsidian/Personal" ? listing : nil }
         )
@@ -827,7 +831,7 @@ struct Issue270ManualTargetConsentTests {
         #expect(resolve(consented: false, listing: ["note.md"])
             == .requiresMergeConfirmation(path: "/Obsidian/Personal", targetName: "Personal"))
         // Confirmed by the user: accepted, like any merge they decided.
-        #expect(resolve(consented: false, mergeConfirmed: true, listing: ["note.md"]) == .path("/Obsidian/Personal"))
+        #expect(resolve(consented: false, confirmedPath: "/Obsidian/Personal", listing: ["note.md"]) == .path("/Obsidian/Personal"))
     }
 
     @Test("Chosen under another selected folder: an empty or missing directory of that name is taken without asking")

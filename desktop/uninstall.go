@@ -49,7 +49,11 @@ const (
 	// serviceGone follows a held-lock refusal of the removal, which comes
 	// after the service's removal: the second run has no service to ask
 	// about.
-	serviceGone         = " (The background service, if there was one, is already removed.)"
+	serviceGone = " (The background service, if there was one, is already removed.)"
+	// startBusyRefusal: a vaultsync start, stop or removal of the service
+	// holds start.lock for its look-and-act on the service manager (decision
+	// 098) — for a moment.
+	startBusyRefusal    = "A vaultsync start, stop or removal is at work on the background service right now. Run vaultsync uninstall --remove-data again in a moment."
 	busyRefusal         = "VaultSync is busy on this computer — the background service (starting, pairing, on its way down, or one VaultSync could not ask about), or a vaultsync run, pair or setup in a terminal. Wait a moment, stop what runs in a terminal, or remove the service first with vaultsync uninstall; then run vaultsync uninstall --remove-data again."
 	notOwnFolderRefusal = "%s does not look like VaultSync's own folder (no agent.json), so VaultSync does not remove anything in it."
 	// serviceRemedy follows a refusal the probe raises before the service
@@ -96,6 +100,7 @@ type ownLockEntry struct {
 // instant hold on it would make that run exit as "already running".
 func ownLocks(lay layout) []ownLockEntry {
 	return []ownLockEntry{
+		{startLockPath(lay), startBusyRefusal + serviceGone, startBusyRefusal, false, false},
 		{filepath.Join(lay.Base, "setup.lock"), ownerRunningRefusal + serviceGone, busyRefusal, false, false},
 		{filepath.Join(lay.Base, "pair.lock"), ownerRunningRefusal + serviceGone, busyRefusal, false, false},
 		{lay.TrayLock(), trayRunningRefusal + serviceGone, trayRunningRefusal, false, true},
@@ -239,7 +244,7 @@ var removeTryHook func()
 // rest; and last, under state.lock (removeOwnData), bin with VaultSync's
 // own copy, then the record. A removal that stops keeps the record and the
 // vaultsync command, so running the removal again finishes it.
-var ownedEntries = []string{"syncthing", "pairing.json", "last-error.txt", "agent.lock", "pair.lock", "setup.lock", "agent.sock", "control-socket.log", "control-socket-error.txt", "tray.lock", "bin", recordName, recordLockName}
+var ownedEntries = []string{"syncthing", "pairing.json", "last-error.txt", "agent.lock", "pair.lock", "setup.lock", startLockName, "agent.sock", "control-socket.log", "control-socket-error.txt", engineStartedLockName, "tray.lock", "bin", recordName, recordLockName}
 
 // recordName and recordLockName: VaultSync's record and the lock every
 // write of it holds (updateState, updateStateIfSetUp).
@@ -352,6 +357,22 @@ func (a *app) uninstall(ctx context.Context, args []string) error {
 			return err
 		}
 	}
+	// The service's removal below takes start.lock (decision 098): one it
+	// cannot take at all — a link, a directory or a file it may not open
+	// in its place, a file system without file locks — is said now, before
+	// anything is asked or removed, with the way out; a held one is waited
+	// for there.
+	if err := a.startLockUsable(); err != nil {
+		var unusable startLockUnusable
+		if errors.As(err, &unusable) {
+			again := "vaultsync uninstall"
+			if *removeData {
+				again += " --remove-data"
+			}
+			return a.unusableStartLock(unusable, again, a.svc.withoutFileLocks("uninstall"))
+		}
+		return err
+	}
 	t.blank()
 	t.say("This stops VaultSync on this computer and removes its background service.")
 	if len(vaults) > 0 {
@@ -395,12 +416,40 @@ func (a *app) uninstall(ctx context.Context, args []string) error {
 			return trayStillRunningRefusal(trayFound)
 		}
 	}
+	// The service's removal is a look-and-act of its own on the service
+	// manager (decision 098): a start in its instant loaded the service
+	// again — on a Mac a bootstrap of the file not yet removed, which
+	// launchd then keeps until logout. Past the wait, or with Ctrl-C in it,
+	// nothing more is removed.
+	releaseStart, _, err := a.takeStartLock(ctx, "uninstall", func(line string) { t.say("%s", line) })
+	if err != nil {
+		again := "vaultsync uninstall"
+		if *removeData {
+			again += " --remove-data"
+		}
+		already := ""
+		if trayFound {
+			already = " (the menu-bar icon's start at login already is)"
+		}
+		var unusable startLockUnusable
+		switch {
+		case errors.Is(err, errStartLockBusy):
+			return refuse("Another vaultsync start, stop or removal is at work on the background service, and it did not finish within %s, so the service was not removed%s. Run %s again.", a.startLockWait(), already, again)
+		case errors.Is(err, errInterrupted):
+			t.say("The background service was not removed%s. Run %s again to remove it.", already, again)
+			return err
+		case errors.As(err, &unusable):
+			return a.unusableStartLock(unusable, again, a.svc.withoutFileLocks("uninstall"))
+		}
+		return err
+	}
 	// What the removal found — a job, a unit file, or a unit the manager
 	// still runs — may hold the engine's lock a moment after the removal:
 	// its own run lets go a moment later. A terminal run holds it for
 	// good, and without a service it is the one holder there can be —
 	// known at once.
 	found, err := a.svc.uninstall()
+	releaseStart()
 	if err != nil {
 		return err
 	}

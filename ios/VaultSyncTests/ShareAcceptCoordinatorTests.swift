@@ -12,8 +12,7 @@ struct ShareAcceptCoordinatorTests {
 
     @MainActor
     private final class Recorder {
-        var accepts: [(id: String, mergeConfirmed: Bool)] = []
-        var unignored: [String] = []
+        var accepts: [(id: String, confirmedPath: String?)] = []
         var ignored: [String] = []
         var settled = true
     }
@@ -32,12 +31,11 @@ struct ShareAcceptCoordinatorTests {
             vaultAccessible: accessible,
             pendingFolders: { pending },
             autoAcceptEligible: { eligible ?? pending },
-            accept: { folder, mergeConfirmed in
-                recorder.accepts.append((folder.id, mergeConfirmed))
+            accept: { folder, confirmedPath in
+                recorder.accepts.append((folder.id, confirmedPath))
                 return outcome(folder)
             },
             acceptIntoTarget: acceptIntoTarget,
-            unignorePendingFolder: { recorder.unignored.append($0) },
             ignorePendingFolder: { recorder.ignored.append($0) }
         )
     }
@@ -63,15 +61,14 @@ struct ShareAcceptCoordinatorTests {
         #expect(c.pendingShareFailures.isEmpty)
     }
 
-    @Test("Settled + accessible: each eligible offer accepted exactly once, without merge consent, and unignored")
+    @Test("Settled + accessible: each eligible offer accepted exactly once, without merge consent")
     func settledPassAcceptsEachEligibleOfferOnce() {
         let recorder = Recorder()
         let c = ShareAcceptCoordinator(environment: Self.env(
             pending: [Self.offer("f1"), Self.offer("f2")], recorder: recorder))
         c.runAutomaticPass()
         #expect(recorder.accepts.map { $0.id } == ["f1", "f2"])
-        #expect(recorder.accepts.allSatisfy { $0.mergeConfirmed == false })
-        #expect(recorder.unignored == ["f1", "f2"])
+        #expect(recorder.accepts.allSatisfy { $0.confirmedPath == nil })
         #expect(c.pendingShareFailures.isEmpty)
     }
 
@@ -91,7 +88,7 @@ struct ShareAcceptCoordinatorTests {
         let recorder = Recorder()
         let c = ShareAcceptCoordinator(environment: Self.env(
             pending: [Self.offer("f1", label: "Life Notes")], recorder: recorder,
-            outcome: { _ in .needsMergeConfirmation(targetName: "Life Notes") }))
+            outcome: { _ in .needsMergeConfirmation(path: "/Obsidian/Life Notes", targetName: "Life Notes") }))
         c.runAutomaticPass()
         #expect(c.pendingShareFailures["f1"] != nil)
         #expect(c.pendingMergeConfirmation == nil)
@@ -105,7 +102,7 @@ struct ShareAcceptCoordinatorTests {
         let recorder = Recorder()
         let c = ShareAcceptCoordinator(environment: Self.env(
             pending: [Self.offer("f1")], recorder: recorder,
-            outcome: { _ in .needsMergeConfirmation(targetName: "Life Notes") }))
+            outcome: { _ in .needsMergeConfirmation(path: "/Obsidian/Life Notes", targetName: "Life Notes") }))
         c.accept(Self.offer("f1"), source: .manual)
         #expect(c.pendingMergeConfirmation?.folder.id == "f1")
         #expect(c.pendingMergeConfirmation?.targetName == "Life Notes")
@@ -150,9 +147,9 @@ struct ShareAcceptCoordinatorTests {
         let recorder = Recorder()
         let c = ShareAcceptCoordinator(environment: Self.env(
             settled: { recorder.settled }, pending: [Self.offer("f1")], recorder: recorder))
-        let request = ShareAcceptCoordinator.MergeConfirmationRequest(folder: Self.offer("f1"), targetName: "T")
+        let request = ShareAcceptCoordinator.MergeConfirmationRequest(folder: Self.offer("f1"), path: "/Obsidian/T", targetName: "T")
         c.confirmMergeAccept(request)
-        #expect(recorder.accepts.map { $0.mergeConfirmed } == [true])
+        #expect(recorder.accepts.map { $0.confirmedPath } == ["/Obsidian/T"])
         recorder.settled = false
         c.confirmMergeAccept(request)
         #expect(recorder.accepts.count == 1) // held; transient message instead

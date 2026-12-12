@@ -82,6 +82,10 @@ type controlServer struct {
 	// a run kept because the pin could not be installed (#267). Empty: the
 	// pin.
 	engineVersion string
+	// rs is what the run's supervisor tells: until it has started its own
+	// engine, no port is asked (client), and status says why (#419,
+	// decision 086). Nil: no run supervises the engine here.
+	rs *runState
 	// ctx is the agent's lifetime: a pairing runs on it, not on the request
 	// that asked for it, so a caller that goes away mid-way does not abort
 	// an accept.
@@ -99,7 +103,17 @@ func (c *controlServer) handler() http.Handler {
 	mux.HandleFunc("POST /v1/pause", func(w http.ResponseWriter, r *http.Request) { c.setPaused(w, r, true) })
 	mux.HandleFunc("POST /v1/resume", func(w http.ResponseWriter, r *http.Request) { c.setPaused(w, r, false) })
 	mux.HandleFunc("POST /v1/pair", c.pair)
-	return mux
+	// Every answer says which build gives it — the 404 start asks for
+	// included — so start and status learn which build runs from the run
+	// itself, never from the file at its program's path (#416, decision
+	// 093).
+	build := c.a.mark()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if build != "" {
+			w.Header().Set(control.BuildHeader, build)
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // serve listens on the control socket and serves until stop is called. The
@@ -145,8 +159,9 @@ func (c *controlServer) serve(ctx context.Context) (path string, stop func() err
 			// socket until the next start. The words stay in the folder.
 			// The same record a start that could not make the socket
 			// leaves: without it, the menu-bar app would read "nobody
-			// answers" as "not running" while the engine syncs on.
-			logSocketError(c.logf, c.a.lay, fmt.Errorf("the control socket stopped serving: %w", err))
+			// answers" as "not running" while the engine syncs on. Written
+			// once the run has started its engine (runState.socketFailed).
+			c.rs.socketFailed(c.logf, c.a.lay, fmt.Errorf("the control socket stopped serving: %w", err))
 			fmt.Fprintf(diag, "%s serve: %v\n", time.Now().Format(time.RFC3339), err)
 		}
 		close(done)
@@ -400,12 +415,52 @@ func peerUIDOf(c *net.UnixConn) (int, error) {
 	return control.PeerUID(c)
 }
 
+// errEngineNotStarted: the run has not started its own engine yet, so no
+// port is asked (#419, decision 086).
+var errEngineNotStarted = errors.New("the sync engine is not ready yet: VaultSync is still starting it")
+
+// errNoRun: no vaultsync run holds the engine lock, so no run of
+// VaultSync's has started an engine to ask: setup's wait for the service it
+// started, before that service's run is there, or one that never came up.
+var errNoRun = errors.New("the sync engine is not running: no vaultsync run has started it yet")
+
+// errEnginePortMoved: agent.json records another port than the one a wait
+// for the engine was about to ask — a run moved it meanwhile (#419). The
+// command can simply be run again.
+var errEnginePortMoved = errors.New("the sync engine moved to another local port")
+
+// errEarlierEngine: the run waits for an engine an earlier run left behind
+// to end before it starts its own (#419, decision 086).
+var errEarlierEngine = errors.New("the sync engine is not ready yet: an engine an earlier vaultsync run left behind still holds the engine's folder, and VaultSync starts its own once that one has ended")
+
+// notReadyAnswer is what the socket answers a request it refuses before
+// the run's own engine was started: nothing was done, and it may be asked
+// again shortly.
+func notReadyAnswer(err error) error {
+	return fmt.Errorf("%w — try again shortly; nothing was changed", err)
+}
+
+// client is the run's engine's REST client — none before the run has
+// started its own engine: until then the recorded port is no engine this
+// run knows of, and nothing is asked there (#419, decision 086).
 func (c *controlServer) client() (*syncthing.Client, error) {
+	switch {
+	case c.rs.waitsForAnEarlierEngine():
+		return nil, errEarlierEngine
+	case !c.rs.engineStarted():
+		return nil, errEngineNotStarted
+	}
 	st, err := loadState(c.a.lay.State)
 	if err != nil {
 		return nil, err
 	}
 	return c.eng.client(st)
+}
+
+// notReady says whether err is client's refusal before the run's own
+// engine was started: a request may simply be made again shortly.
+func notReady(err error) bool {
+	return errors.Is(err, errEngineNotStarted) || errors.Is(err, errEarlierEngine)
 }
 
 func (c *controlServer) status(w http.ResponseWriter, r *http.Request) {
@@ -423,6 +478,21 @@ func (c *controlServer) currentStatus(ctx context.Context) (controlStatus, error
 		running = syncthingVersion
 	}
 	cs := controlStatus{Version: version, Syncthing: strings.TrimPrefix(running, "v"), Engine: "starting", Report: emptyReport()}
+	switch {
+	case c.rs.waitsForAnEarlierEngine():
+		// An engine an earlier run left behind holds the engine's folder:
+		// said without asking anything, and with no report on the vaults
+		// (#419, decision 086). Which Syncthing it is, this agent did not
+		// start and does not know.
+		cs.EarlierRun, cs.Syncthing = true, ""
+		return cs, nil
+	case !c.rs.engineStarted():
+		// The run has not started its engine yet: starting, nothing asked.
+		// Whether an engine an earlier run left syncs the vaults, it has not
+		// looked yet: not known, as status says with no agent answering.
+		cs.Report = c.a.notKnownReport()
+		return cs, nil
+	}
 	client, err := c.client()
 	if err != nil {
 		return cs, err
@@ -472,6 +542,10 @@ func (c *controlServer) setPaused(w http.ResponseWriter, r *http.Request, paused
 	}
 	defer unlock()
 	client, err := c.client()
+	if notReady(err) {
+		fail(w, http.StatusServiceUnavailable, notReadyAnswer(err))
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -521,6 +595,10 @@ func (c *controlServer) pair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client, err := c.client()
+	if notReady(err) {
+		fail(w, http.StatusServiceUnavailable, notReadyAnswer(err))
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -669,42 +747,109 @@ var errAgentAnswered = errors.New("the running agent answered")
 // Any answer counts: what it says about syncing is status's to tell. An
 // ask that gets no answer in its time ends the wait: something takes the
 // request and says nothing, and a second ask would only double the wait
-// (the menu-bar app does the same since #288).
-func (a *app) agentAnswers() bool {
+// (the menu-bar app does the same since #288). It returns the answer's
+// build mark too (control.BuildHeader; "" where it sent none).
+func (a *app) agentAnswers() (answered bool, build string) {
 	for i := 0; i < startAnswerLooks; i++ {
 		if i > 0 {
 			a.svc.wait(startAnswerEvery)
 		}
-		path := a.lay.Socket
-		if st, err := loadState(a.lay.State); err == nil && st.ControlSocket != "" {
-			path = st.ControlSocket
+		answered, timedOut, build := a.askAgent(context.Background(), startAskTimeout)
+		if answered {
+			return true, build
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), startAskTimeout)
-		err := control.New(path, errAgentAnswered).Do(ctx, http.MethodGet, startAskPath, nil, nil)
-		timedOut := ctx.Err() != nil
-		cancel()
-		var said *control.AnswerError
-		switch {
-		case err == nil, errors.Is(err, errAgentAnswered), errors.As(err, &said):
-			return true
-		case timedOut:
-			return false
+		if timedOut {
+			return false, ""
 		}
 	}
-	return false
+	return false, ""
 }
+
+// askAgent asks the agent once for startAskPath — at the place agent.json
+// records now — and says whether it answered, whether the ask ran out of
+// time instead, and the build mark it answered with. It ends with parent,
+// and after timeout at the latest.
+func (a *app) askAgent(parent context.Context, timeout time.Duration) (answered, timedOut bool, build string) {
+	path := a.lay.Socket
+	if st, err := loadState(a.lay.State); err == nil && st.ControlSocket != "" {
+		path = st.ControlSocket
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	build, err := control.New(path, errAgentAnswered).Ask(ctx, http.MethodGet, startAskPath, nil, nil)
+	var said *control.AnswerError
+	switch {
+	case err == nil, errors.Is(err, errAgentAnswered), errors.As(err, &said):
+		return true, false, build
+	}
+	return false, ctx.Err() != nil, ""
+}
+
+// runningBuild is what an agent's answer says of the build the background
+// service runs, held against this one's mark (decision 093).
+type runningBuild int
+
+const (
+	buildNotKnown runningBuild = iota // no answer, or neither build has a mark
+	buildThis                         // the answer carries this build's mark
+	buildAnother                      // another mark, or none beside this build's
+)
+
+// runningBuildOf: an answer with this build's mark comes from this build;
+// one with another mark, or with none where this build has one, from
+// another — every build that has a mark says it on every answer. Without
+// an answer, or with no mark on either side, it is not known.
+func (a *app) runningBuildOf(answered bool, build string) runningBuild {
+	switch {
+	case !answered || (a.mark() == "" && build == ""):
+		return buildNotKnown
+	case build == a.mark():
+		return buildThis
+	default:
+		return buildAnother
+	}
+}
+
+// serviceSaysThisBuild: the background service's agent, asked once, says it
+// runs this very build. No answer, or no mark, is not this build.
+func (a *app) serviceSaysThisBuild(ctx context.Context) bool {
+	answered, _, build := a.askAgent(ctx, serviceBuildAskTimeout)
+	return a.runningBuildOf(answered, build) == buildThis
+}
+
+// serviceBuildAskTimeout bounds status's one ask for the service's build:
+// an agent that is up answers it at once, without a word to the engine.
+var serviceBuildAskTimeout = 3 * time.Second
 
 // logSocketError says in the service's log that there is no control socket
 // — without the error's words, which name paths (the log is read by
 // others; the folder is not) — and keeps the words in VaultSync's folder.
 func logSocketError(logf func(string, ...any), lay layout, err error) {
+	sayNoSocket(logf, err)
+	recordSocketError(logf, lay, err)
+}
+
+// sayNoSocket is logSocketError's lines in the service's log.
+func sayNoSocket(logf func(string, ...any), err error) {
+	sayNoSocketThen(logf, err, "vaultsync status reads the engine directly")
+}
+
+// sayNoSocketThen is sayNoSocket with then, what vaultsync status does
+// without the socket: a run that has not started its engine yet is said to
+// be starting, and nothing is read (runState.socketFailed, #419).
+func sayNoSocketThen(logf func(string, ...any), err error, then string) {
 	// Every cause on its own line: a summary of several at once names only
 	// the first, and the file with the full words may be unwritable.
 	causes := eachCause(err)
-	logf("no control socket — %s; vaultsync status reads the engine directly", serviceSummary(causes[0]))
+	logf("no control socket — %s; %s", serviceSummary(causes[0]), then)
 	for _, c := range causes[1:] {
 		logf("no control socket — also: %s", serviceSummary(c))
 	}
+}
+
+// recordSocketError is logSocketError's record in VaultSync's folder,
+// control-socket-error.txt, and the line that says where it is.
+func recordSocketError(logf func(string, ...any), lay layout, err error) {
 	if werr := writeFileAtomic(lay.SocketErrorFile(), []byte(err.Error()+"\n"), 0o600); werr != nil {
 		logf("no control socket — the details could not be written to control-socket-error.txt: %s", serviceSummary(werr))
 		return
@@ -758,22 +903,26 @@ func (a *app) noAgentForPause(ctx context.Context, st agentState, pause bool) er
 	}
 	if err == nil {
 		// The engine's port is asked only while a lock says an engine of
-		// VaultSync's may run, and then the one agent.json records now
-		// (#413). Neither lock held: nothing syncs. A lock that cannot be
-		// looked at is not known either way, and nothing is asked.
-		var may bool
-		switch may, err = engineMayRun(a.lay); {
+		// VaultSync's may run, and then the one agent.json records now,
+		// both read under state.lock (#413, #419). Neither lock held:
+		// nothing syncs. A lock that cannot be looked at, a record that
+		// cannot be read or names no port, is not known either way: never
+		// the port read before.
+		var look engineLook
+		switch look, err = lookAtTheEngine(ctx, a.lay); {
 		case err != nil:
-		case !may:
+		case !look.may:
 			return nothingSyncs()
-		default:
-			// The port agent.json records now. A record that cannot be read,
-			// or names no port, is not known either way: never the port read
-			// before.
-			var now agentState
-			if now, err = loadState(a.lay.State); err == nil {
-				client, err = a.engine().client(now)
+		case look.starting:
+			// A run holds the engine lock and its agent does not answer
+			// yet: it is on its way up, and no port is asked (#419,
+			// decision 086).
+			if pause {
+				return refuse("VaultSync is still starting its sync engine, and nothing was paused. Try again in a moment; vaultsync status says more.")
 			}
+			return refuse("VaultSync is still starting its sync engine, and nothing was resumed. Try again in a moment; vaultsync status says more.")
+		default:
+			client, err = a.engine().client(look.st)
 		}
 	}
 	if err == nil {

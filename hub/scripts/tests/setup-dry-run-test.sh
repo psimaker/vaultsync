@@ -18,7 +18,9 @@
 #      Mac into Applications when the release has it and runs the setup from
 #      there, falls back to the bare agent when it has not, and never replaces
 #      a bundle that is not VaultSync for Mac, nor a VaultSync for Mac newer
-#      than the release or one whose release it cannot tell (#277).
+#      than the release or one whose release it cannot tell (#277); an
+#      interrupted or failed update removes only the app it moved into place
+#      itself (#268).
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -66,8 +68,86 @@ if [ -n "${ALLOW_COMPOSE:-}" ]; then
 			[ -z "${MUTATE_DURING_PULL:-}" ] || sh -c "$MUTATE_DURING_PULL"
 			exit 0 ;;
 		"compose --project-directory "*" up -d") [ -z "${FAIL_COMPOSE_UP:-}" ] || exit 1; exit 0 ;;
-		"compose --project-directory "*" logs --tail 30 "*) echo "syncthing log: test"; exit 0 ;;
-		"compose --project-directory "*" exec -T hub vaultsync-hub status") printf 'VaultSync Hub test\nDevice ID:   TEST\n'; exit 0 ;;
+		# What a container wrote may carry escape sequences, C1 controls,
+		# line separators and bidirectional controls, which setup must not
+		# pass to the terminal, beside characters it must keep (#364).
+		"compose --project-directory "*" logs --no-color --tail 30 "*)
+			printf '%s log: test \033[2J\033]0;title\007 \302\233 2J \302\200\302\205\302\237 \342\200\250\342\200\251 \330\234\342\200\216\342\200\217 \342\200\252\342\200\253\342\200\254\342\200\255\342\200\256 \342\201\246\342\201\247\342\201\250\342\201\251 kept: \342\202\254 \303\251 \344\270\255 end\n' "${*##* }"; exit 0 ;;
+		# Syncthing 2.x converting a 1.x database (decision 090): for its first
+		# CONVERTING_TRIES health checks it answers as 2.1.7 does then — HTTP
+		# 200, the migration text as the first line, a blank line, its log —
+		# and the Hub's status fails until then. CONVERSION_COUNTER counts
+		# those answers, HEALTH_ASKS every health check. Otherwise Syncthing
+		# answers as 1.30.0 and 2.1.7 do, or with HEALTH_ANSWER: "unknown"
+		# (another body), "near" (the text, not alone on the first line),
+		# "second" (the text on the second line). FAIL_HEALTH_EXEC: Syncthing
+		# cannot be asked (stopped, restarting); FAIL_HEALTH_EXEC_AT=N: only
+		# the Nth check cannot.
+		# Syncthing's log since its container started, as 2.1.7 writes it
+		# while it converts; with RESTART_INSIDE_AFTER=N, once N migration
+		# answers were given, the engine was killed inside the container and
+		# started again by Syncthing's monitor (measured on real Docker).
+		"compose --project-directory "*" logs --no-color --since 2026-11-27T10:"*" syncthing")
+			n=$(cat "$CONVERSION_COUNTER" 2>/dev/null || echo 0)
+			printf 'vaultsync-hub-syncthing  | 2026-11-27 10:00:01 INF Migrating old-style database to SQLite; this may take a while... (log.pkg=syncthing)\n'
+			if [ -n "${RESTART_INSIDE_AFTER:-}" ] && [ "$n" -ge "$RESTART_INSIDE_AFTER" ]; then
+				printf 'vaultsync-hub-syncthing  | 2026-11-27 10:04:00 INF Syncthing exited (error="signal: killed" log.pkg=main)\n'
+				printf 'vaultsync-hub-syncthing  | 2026-11-27 10:04:02 INF Migrating old-style database to SQLite; this may take a while... (log.pkg=syncthing)\n'
+			fi
+			printf 'vaultsync-hub-syncthing  | 2026-11-27 10:49:38 INF Still migrating folder (folder=vs-test files=%s000 blocks=1 duration=3m56s log.pkg=syncthing)\n' "$n"
+			exit 0 ;;
+		"compose --project-directory "*" exec -T syncthing curl -fsS -m 10 http://127.0.0.1:8384/rest/noauth/health")
+			asks=$(($(cat "$HEALTH_ASKS" 2>/dev/null || echo 0) + 1))
+			echo "$asks" >"$HEALTH_ASKS"
+			[ -z "${FAIL_HEALTH_EXEC:-}" ] || exit 1
+			[ "${FAIL_HEALTH_EXEC_AT:-0}" != "$asks" ] || exit 1
+			n=$(cat "$CONVERSION_COUNTER" 2>/dev/null || echo 0)
+			if [ -n "${CONVERTING_TRIES:-}" ] && [ "$n" -lt "$CONVERTING_TRIES" ]; then
+				echo $((n + 1)) >"$CONVERSION_COUNTER"
+				printf '*** Database migration in progress ***\n\n2026-11-27 14:10:03 INF syncthing v2.1.7 "Hafnium Hornet" (log.pkg=main)\n2026-11-27 14:10:06 INF Migrating old-style database to SQLite; this may take a while... (log.pkg=syncthing)\n'
+				exit 0
+			fi
+			case "${HEALTH_ANSWER:-}" in
+				unknown) printf '<html><body>502 Bad Gateway</body></html>\n' ;;
+				near) printf 'note: *** Database migration in progress ***\n' ;;
+				second) printf '{\n*** Database migration in progress ***\n}\n' ;;
+				*) printf '{\n  "status": "OK"\n}\n' ;;
+			esac
+			exit 0 ;;
+		"compose --project-directory "*" exec -T hub vaultsync-hub status")
+			n=$(cat "$CONVERSION_COUNTER" 2>/dev/null || echo 0)
+			if [ -n "${CONVERTING_TRIES:-}" ] && [ "$n" -lt "$CONVERTING_TRIES" ]; then
+				# Ctrl-C while setup waits (it runs this command itself, so
+				# the parent is the setup). The shell runs its trap once this
+				# command has ended; the sleep is the sleep stub's, which
+				# under FAST_SLEEP returns at once, and the signal is already
+				# pending by then.
+				if [ -n "${INT_DURING_CONVERSION:-}" ] && [ "$n" -ge "$INT_DURING_CONVERSION" ]; then
+					kill -INT "$PPID"
+					sleep 1
+				fi
+				exit 1
+			fi
+			[ -z "${FAIL_STATUS:-}" ] || exit 1
+			printf 'VaultSync Hub test\nDevice ID:   TEST\n'; exit 0 ;;
+		# The Syncthing container, as Docker reports it: started again once
+		# RESTART_AFTER migration answers were given (a full disk restarts it).
+		# FAIL_LOOK_AT=N: Docker does not answer the Nth question for the
+		# container (LOOK_CALLS counts them); FAIL_LOOK: it never answers.
+		"compose --project-directory "*" ps -a -q syncthing")
+			looks=$(($(cat "$LOOK_CALLS" 2>/dev/null || echo 0) + 1))
+			echo "$looks" >"$LOOK_CALLS"
+			[ -z "${FAIL_LOOK:-}" ] || exit 1
+			[ "${FAIL_LOOK_AT:-0}" != "$looks" ] || exit 1
+			echo "test-syncthing-id"; exit 0 ;;
+		"inspect -f {{.State.Running}} {{.State.StartedAt}} test-syncthing-id")
+			n=$(cat "$CONVERSION_COUNTER" 2>/dev/null || echo 0)
+			if [ -n "${RESTART_AFTER:-}" ] && [ "$n" -ge "$RESTART_AFTER" ]; then
+				echo "true 2026-11-27T10:05:00.000000000Z"
+			else
+				echo "true 2026-11-27T10:00:00.000000000Z"
+			fi
+			exit 0 ;;
 		"compose --project-directory "*" exec -T hub vaultsync-hub code") printf 'Pairing code: TULIP-ANCHOR-42\n'; exit 0 ;;
 	esac
 fi
@@ -192,6 +272,45 @@ if [ "\$1" = -u ] && [ -n "\${FAKE_UID:-}" ]; then
 fi
 exec "$REAL_ID" "\$@"
 SHIM
+# Every root guard in this file reads the real account, never the shim: it
+# answers 4242 for root, so a guard on it would let root into a case root
+# cannot run (#365). shim_root_guards FILE prints the lines of FILE, comment
+# lines aside, that ask `id -u` inside a [ ] or test, in any spelling (with
+# $(…) or backquotes, quoted or not, either operand, any operator). It
+# fails when grep cannot read FILE. This file is read through $0, so a copy
+# under another name checks itself.
+shim_root_guards() {
+	sg_rc=0
+	# shellcheck disable=SC2016 # the pattern names $(…) and backquotes, it expands nothing
+	sg_out=$(grep -nE '(\[|test )[^]]*(\$\(id -u\)|`id -u`)' "$1") || sg_rc=$?
+	[ "$sg_rc" -le 1 ] || return 2
+	printf '%s\n' "$sg_out" | grep -v '^[0-9]*:[[:space:]]*#' | grep . || true
+}
+GUARD_DIR="$SANDBOX/results/root-guards"
+mkdir -p "$GUARD_DIR"
+# The fixtures spell `i''d` so that the shell joins them, and this file's
+# own text never holds what the check looks for.
+# shellcheck disable=SC2016 # each fixture is shell text, not an expansion
+for guard_fixture in '[ "$(i''d -u)" = 0 ]' '[ "$(i''d -u)" != 0 ]' 'if [ "$(i''d -u)" -ne 0 ]; then' \
+	'[ $(i''d -u) != 0 ]' '[ "$(i''d -u)" != "0" ]' '[ 0 != "$(i''d -u)" ]' 'test "$(i''d -u)" != 0' \
+	'[ "`i''d -u`" -eq 0 ]'; do
+	printf '%s\n' "$guard_fixture" >"$GUARD_DIR/guard"
+	[ -n "$(shim_root_guards "$GUARD_DIR/guard")" ] || fail "the root-guard check misses: $guard_fixture (#365)"
+done
+# shellcheck disable=SC2016 # each fixture is shell text, not an expansion
+printf '%s\n' 'expected_owner="$(id -u):$(id -g)"' 'grep -q "PUID=$(id -u) PGID=$(id -g)"' \
+	'[ "$("$REAL_ID" -u)" != 0 ]' '# [ "$(i''d -u)" = 0 ] in a comment' >"$GUARD_DIR/allowed"
+[ -z "$(shim_root_guards "$GUARD_DIR/allowed")" ] || fail "the root-guard check flags what is allowed (#365):
+$(shim_root_guards "$GUARD_DIR/allowed")"
+if shim_root_guards "$GUARD_DIR/missing" >/dev/null 2>&1; then
+	fail "the root-guard check passes a file it cannot read (#365)"
+fi
+SELF="$SCRIPT_DIR/$(basename -- "$0")"
+guards_rc=0
+guard_hits=$(shim_root_guards "$SELF" 2>&1) || guards_rc=$?
+[ "$guards_rc" = 0 ] || fail "the root-guard check cannot read $SELF (#365): $guard_hits"
+[ -z "$guard_hits" ] || fail "a root guard reads the id shim; use \"\$REAL_ID\" -u (#365):
+$guard_hits"
 # Port probes are read-only: answer "nothing listening".
 for probe in ss netstat; do
 	printf '#!/usr/bin/env sh\nexit 0\n' >"$SANDBOX/bin/$probe"
@@ -235,13 +354,39 @@ fi
 # sleep): a shell runs the trap once the command it waits for is done, and
 # without the wait it may see the exit status first.
 # INT_AFTER_ASIDE: Ctrl-C right after the installed app was set aside, before
-# the new one moves. FAIL_MV_BACK: putting the set-aside app back fails.
-# HUP_AFTER_BACK: a second signal (Terminal closed) right after the
-# set-aside app went back, while the first one's restore is still running.
+# the new one moves; with OTHER_AFTER_ASIDE another setup at the same time
+# puts its app at the place in between. FAIL_MV_BACK: putting the set-aside
+# app back fails. HUP_AFTER_BACK: a second signal (Terminal closed) right
+# after the set-aside app went back, while the first one's restore is still
+# running.
+# FOREIGN_AT_ASIDE=DIR: in the instant before the set-aside rename, the
+# installed app is moved to DIR and a bundle with another identifier takes
+# its place, so that bundle is what the rename sets aside. FAIL_MV_ASIDE:
+# the set-aside rename fails; INT_BEFORE_ASIDE: Ctrl-C comes while it runs,
+# before it happened.
+case "\$2" in
+	*/.VaultSync\ for\ Mac.app.replaced.*)
+		[ -z "\${FAIL_MV_ASIDE:-}" ] || exit 1
+		if [ -n "\${INT_BEFORE_ASIDE:-}" ]; then
+			kill -INT \$PPID
+			sleep 1
+			exit 1
+		fi
+		if [ -n "\${FOREIGN_AT_ASIDE:-}" ]; then
+			"$REAL_MV" "\$1" "\$FOREIGN_AT_ASIDE" || exit 1
+			mkdir -p "\$1/Contents"
+			"$REAL_SED" -e 's/eu\\.vaultsync\\.desktop/com.example.other/' "$REPO_ROOT/desktop/macos/Info.plist" >"\$1/Contents/Info.plist"
+		fi
+		;;
+esac
 case "\$2" in
 	*/.VaultSync\ for\ Mac.app.replaced.*)
 		if [ -n "\${INT_AFTER_ASIDE:-}" ]; then
 			"$REAL_MV" "\$@" || exit 1
+			if [ -n "\${OTHER_AFTER_ASIDE:-}" ]; then
+				mkdir -p "\$1/Contents/MacOS"
+				printf 'another setup\\n' >"\$1/marker"
+			fi
 			kill -INT \$PPID
 			sleep 1
 			exit 0
@@ -259,13 +404,18 @@ case "\$1" in
 		fi
 		;;
 esac
-# A move of the unpacked app that copies across disks and stops halfway:
-# part of the bundle is at the destination, then the copy fails
-# (FAIL_MV_PARTIAL) or the setup is interrupted (INT_MV_PARTIAL, Ctrl-C).
-# STUCK_PARTIAL: that part cannot be removed (a folder in it this account
-# may not change). APPEAR_AT_APP: something else takes the app's place just
-# before the move (another setup at the same time). MV_PLACE_LOG: where the
-# move into place took the app from is written there.
+# The unpacked app's move into its place is one rename (it is unpacked
+# beside its place), held for the cases: INT_BEFORE_PLACE — Ctrl-C while it
+# runs, before it happened; INT_AFTER_PLACE — Ctrl-C right after it, before
+# the setup goes on; STUCK_PLACED (with INT_AFTER_PLACE) — the app now in
+# place cannot be removed (a folder in it this account may not change);
+# SWAP_AFTER_PLACE=DIR — right after the rename another hand moves this
+# run's app to DIR and puts a folder at the place that holds a VaultSync for
+# Mac.app of its own.
+# APPEAR_AT_APP: something else takes the app's place just
+# before the move (another setup at the same time); FILE_AT_APP: a file does,
+# so the move fails. MV_PLACE_LOG: where the move into place took the app
+# from is written there.
 case "\$1" in
 	*/unpacked/*)
 		[ -z "\${MV_PLACE_LOG:-}" ] || printf '%s\n' "\$1" >>"\$MV_PLACE_LOG"
@@ -273,16 +423,41 @@ case "\$1" in
 			mkdir -p "\$2"
 			printf 'someone else\\n' >"\$2/marker"
 		fi
+		[ -z "\${FILE_AT_APP:-}" ] || printf 'a file\\n' >"\$2"
 		;;
 esac
 case "\$1" in
 	*/unpacked/*)
-		if [ -n "\${FAIL_MV_PARTIAL:-}\${INT_MV_PARTIAL:-}" ]; then
-			mkdir -p "\$2/Contents/MacOS"
-			printf 'half\\n' >"\$2/Contents/MacOS/vaultsync"
-			[ -z "\${STUCK_PARTIAL:-}" ] || chmod 555 "\$2/Contents/MacOS"
-			[ -z "\${INT_MV_PARTIAL:-}" ] || { kill -INT \$PPID; sleep 1; }
+		if [ -n "\${INT_BEFORE_PLACE:-}" ]; then
+			kill -INT \$PPID
+			sleep 1
 			exit 1
+		fi
+		if [ -n "\${INT_AFTER_PLACE:-}" ]; then
+			"$REAL_MV" "\$@" || exit 1
+			[ -z "\${STUCK_PLACED:-}" ] || chmod 555 "\$2/Contents/MacOS"
+			kill -INT \$PPID
+			sleep 1
+			exit 0
+		fi
+		if [ -n "\${SWAP_AFTER_PLACE:-}" ]; then
+			"$REAL_MV" "\$@" || exit 1
+			"$REAL_MV" "\$2" "\$SWAP_AFTER_PLACE" || exit 1
+			mkdir -p "\$2/VaultSync for Mac.app"
+			printf 'another hand\\n' >"\$2/VaultSync for Mac.app/marker"
+			exit 0
+		fi
+		;;
+esac
+# SWAP_AT_TAKEBACK=DIR: as the setup takes its app back out of something at
+# the place, another hand has just moved that app to DIR and put a folder of
+# its own at that name, so the take-back moves that folder.
+case "\$1" in
+	*/VaultSync\ for\ Mac.app/VaultSync\ for\ Mac.app)
+		if [ -n "\${SWAP_AT_TAKEBACK:-}" ]; then
+			"$REAL_MV" "\$1" "\$SWAP_AT_TAKEBACK" || exit 1
+			mkdir -p "\$1"
+			printf 'slipped in\\n' >"\$1/marker"
 		fi
 		;;
 esac
@@ -292,6 +467,20 @@ REAL_MKTEMP=$(command -v mktemp)
 cat >"$SANDBOX/bin/mktemp" <<SHIM
 #!/usr/bin/env sh
 [ -z "\${FAIL_MKTEMP:-}" ] || exit 1
+# FOREIGN_BEFORE_ASIDE=DIR: as the folder the installed app is set aside in
+# is made, that app is moved to DIR and a bundle with another identifier
+# takes its place (the person, or another program, in the meantime).
+if [ -n "\${FOREIGN_BEFORE_ASIDE:-}" ]; then
+	for mt_last in "\$@"; do :; done
+	case "\$mt_last" in
+		*/.VaultSync\ for\ Mac.app.replaced.*)
+			place="\${mt_last%/*}/VaultSync for Mac.app"
+			"$REAL_MV" "\$place" "\$FOREIGN_BEFORE_ASIDE" || exit 1
+			mkdir -p "\$place/Contents"
+			"$REAL_SED" -e 's/eu\\.vaultsync\\.desktop/com.example.other/' "$REPO_ROOT/desktop/macos/Info.plist" >"\$place/Contents/Info.plist"
+			;;
+	esac
+fi
 exec "$REAL_MKTEMP" "\$@"
 SHIM
 # FAIL_RM_TMP: removing a .env.setup.* file fails (the file stays).
@@ -303,7 +492,53 @@ if [ -n "\${FAIL_RM_TMP:-}" ]; then
 fi
 exec "$REAL_RM" "\$@"
 SHIM
-chmod +x "$SANDBOX/bin/sed" "$SANDBOX/bin/mv" "$SANDBOX/bin/mktemp" "$SANDBOX/bin/rm"
+# FAIL_LS_INODE_UNPACKED / FAIL_LS_INODE_PLACE: the inode of the unpacked
+# app, or of what stands at the app's place, cannot be read (ls -di fails).
+REAL_LS=$(command -v ls)
+cat >"$SANDBOX/bin/ls" <<SHIM
+#!/usr/bin/env sh
+if [ "\$1" = -di ]; then
+	for ls_last in "\$@"; do :; done
+	case "\$ls_last" in
+		*/unpacked/*) [ -z "\${FAIL_LS_INODE_UNPACKED:-}" ] || exit 1 ;;
+		*/VaultSync\ for\ Mac.app) [ -z "\${FAIL_LS_INODE_PLACE:-}" ] || exit 1 ;;
+	esac
+fi
+exec "$REAL_LS" "\$@"
+SHIM
+# FAST_SLEEP: every sleep returns at once (#364). It is set only for the
+# readiness-wait cases; the other cases, whose shims sleep so that a signal
+# arrives before they return, keep the real sleep.
+REAL_SLEEP=$(command -v sleep)
+cat >"$SANDBOX/bin/sleep" <<SHIM
+#!/usr/bin/env sh
+[ -z "\${FAST_SLEEP:-}" ] || exit 0
+exec "$REAL_SLEEP" "\$@"
+SHIM
+# date +%s: FAKE_EPOCH_STEP=N makes each call N seconds later than the one
+# before (DATE_CALLS counts them); FAKE_EPOCH_JUMP: after the first call the
+# clock stands a day ahead; FAKE_DATE_FAILS: no clock at all (#364).
+REAL_DATE=$(command -v date)
+cat >"$SANDBOX/bin/date" <<SHIM
+#!/usr/bin/env sh
+if [ "\$*" = +%s ]; then
+	[ -z "\${FAKE_DATE_FAILS:-}" ] || exit 1
+	if [ -n "\${FAKE_EPOCH_JUMP:-}" ]; then
+		calls=\$((\$(cat "\$DATE_CALLS" 2>/dev/null || echo 0) + 1))
+		echo "\$calls" >"\$DATE_CALLS"
+		[ "\$calls" = 1 ] && echo 1800000000 || echo \$((1800000000 + 86400 + calls))
+		exit 0
+	fi
+	if [ -n "\${FAKE_EPOCH_STEP:-}" ]; then
+		calls=\$((\$(cat "\$DATE_CALLS" 2>/dev/null || echo 0) + 1))
+		echo "\$calls" >"\$DATE_CALLS"
+		echo \$((1800000000 + calls * FAKE_EPOCH_STEP))
+		exit 0
+	fi
+fi
+exec "$REAL_DATE" "\$@"
+SHIM
+chmod +x "$SANDBOX/bin/sed" "$SANDBOX/bin/mv" "$SANDBOX/bin/mktemp" "$SANDBOX/bin/rm" "$SANDBOX/bin/ls" "$SANDBOX/bin/sleep" "$SANDBOX/bin/date"
 # setup.sh reads a bundle's identifier with plutil, which every Mac has. On
 # a host without it (the Linux CI run) a stand-in answers the one question
 # setup.sh asks — `plutil -extract CFBundleIdentifier raw -expect string -o
@@ -340,6 +575,9 @@ fi
 export VIOLATIONS
 export PATH="$SANDBOX/bin:$PATH"
 export HOME="$SANDBOX/home"
+# Run through sudo, setup would take the sudo caller for the Hub's owner;
+# the cases expect the account the id shim answers (#365).
+unset SUDO_UID SUDO_GID
 
 # --- 1+2. Hub path -----------------------------------------------------------
 
@@ -407,17 +645,249 @@ $out"
 fi
 pass "a Hub whose .env names 2.x hears nothing about 1.x"
 
+# cleaned CASE: the output holds none of what show_log removes from a
+# container's log (C0 controls and DEL, the UTF-8 forms of the C1 controls,
+# the line and paragraph separators and the bidirectional controls), and
+# keeps the ordinary characters the stub's log line carries (#364).
+cleaned() {
+	for seq_364 in '\033' '\007' '\302\233' '\302\200' '\302\205' '\302\237' '\342\200\250' '\342\200\251' \
+		'\330\234' '\342\200\216' '\342\200\217' '\342\200\252' '\342\200\253' '\342\200\254' '\342\200\255' \
+		'\342\200\256' '\342\201\246' '\342\201\247' '\342\201\250' '\342\201\251'; do
+		# shellcheck disable=SC2059 # the format is the byte sequence
+		if printf '%s' "$out" | LC_ALL=C grep -q "$(printf "$seq_364")"; then
+			fail "$1: a log reaches the terminal with the bytes $seq_364 (#364):
+$out"
+		fi
+	done
+	printf '%s' "$out" | LC_ALL=C grep -q "$(printf 'kept: \342\202\254 \303\251 \344\270\255 end')" || fail "$1: a log loses its ordinary characters (#364):
+$out"
+}
+
 # A start that fails shows Syncthing's log and what a refused 2.x home means.
 rm -rf "$ST_HUB"
 if out=$(FAIL_COMPOSE_UP=1 new_env_run); then
 	fail "a failed start must stop the setup:
 $out"
 fi
-grep -q "logs --tail 30 syncthing" "$COMPOSE_LOG" || fail "a failed start does not show Syncthing's log:
+grep -q "logs --no-color --tail 30 syncthing" "$COMPOSE_LOG" || fail "a failed start does not show Syncthing's log:
 $(cat "$COMPOSE_LOG")"
+printf '%s\n' "$out" | grep -q "syncthing log: test" || fail "a failed start does not show Syncthing's log:
+$out"
 printf '%s\n' "$out" | grep -q "set VAULTSYNC_HUB_SYNCTHING_IMAGE=syncthing/syncthing:2" || fail "a failed start does not name the .env line:
 $out"
-pass "a failed start shows Syncthing's log and names the .env line"
+cleaned "a failed start"
+pass "a failed start shows Syncthing's log, cleaned, and names the .env line"
+
+# The readiness wait (#364). Syncthing has passed its healthcheck by then
+# (the hub waits for it), so a Hub that never answers is explained by the
+# hub's own log; Syncthing's log names vaults and addresses and says nothing
+# about it, and the 1.x-on-2.x hint belongs to a failed start only.
+CONVERSION_COUNTER="$SANDBOX/results/conversion-count"
+HEALTH_ASKS="$SANDBOX/results/health-asks"
+DATE_CALLS="$SANDBOX/results/date-calls"
+LOOK_CALLS="$SANDBOX/results/look-calls"
+export CONVERSION_COUNTER HEALTH_ASKS DATE_CALLS LOOK_CALLS
+fresh_364() { rm -rf "$ST_HUB"; rm -f "$CONVERSION_COUNTER" "$HEALTH_ASKS" "$DATE_CALLS" "$LOOK_CALLS"; }
+no_hint() { # CASE: the output holds no word of the 1.x-on-2.x hint
+	if printf '%s\n' "$out" | grep -q "VAULTSYNC_HUB_SYNCTHING_IMAGE"; then
+		fail "$1: the 1.x-on-2.x hint is given (#364):
+$out"
+	fi
+}
+no_syncthing_log() { # CASE: Syncthing's log was not shown
+	if grep " logs --no-color --tail" "$COMPOSE_LOG" | grep -q "syncthing"; then
+		fail "$1: Syncthing's log is shown (#364):
+$(cat "$COMPOSE_LOG")"
+	fi
+}
+never_ready() { # CASE: the Hub never answers and nothing converts
+	if printf '%s\n' "$out" | grep -q "converting"; then
+		fail "$1: taken for a conversion (#364):
+$out"
+	fi
+	[ "$(grep -c "exec -T hub vaultsync-hub status" "$COMPOSE_LOG")" = 45 ] || fail "$1: not 45 tries (#364):
+$(cat "$COMPOSE_LOG")"
+	grep " logs " "$COMPOSE_LOG" | grep -q "logs --no-color --tail 30 hub (VAULTSYNC" || fail "$1: the hub's log is not shown (#364):
+$(cat "$COMPOSE_LOG")"
+	no_syncthing_log "$1"
+	no_hint "$1"
+	cleaned "$1"
+	printf '%s\n' "$out" | grep -q "hub log: test" || fail "$1: the hub's log is not shown (#364):
+$out"
+	printf '%s\n' "$out" | grep -q "The Hub did not become ready. The log above explains why" || fail "$1: not said (#364):
+$out"
+}
+fresh_364
+# FAKE_EPOCH_STEP: an answer taken for a conversion by mistake ends the
+# wait after about an hour of the stub's clock, 61 looks, and the case
+# fails, instead of 360 looks.
+if out=$(FAIL_STATUS=1 FAKE_EPOCH_STEP=60 FAST_SLEEP=1 new_env_run); then
+	fail "a Hub that never answers must stop the setup:
+$out"
+fi
+never_ready "Syncthing answering as usual (1.30.0 and 2.x alike)"
+pass "a Hub that never answers shows the hub's log alone, cleaned, without the 1.x-on-2.x hint (#364)"
+
+# A Hub that is simply down — its Syncthing cannot be asked — and every
+# answer that is not the migration text alone on the first line count as
+# tries, as before (#364).
+for case_364 in "FAIL_HEALTH_EXEC=1:a Syncthing that cannot be asked" \
+	"HEALTH_ANSWER=unknown:another answer" \
+	"HEALTH_ANSWER=near:the migration text not alone on its line" \
+	"HEALTH_ANSWER=second:the migration text on the second line"; do
+	fresh_364
+	if out=$(export "${case_364%%:*}"; FAIL_STATUS=1 FAKE_EPOCH_STEP=60 FAST_SLEEP=1 new_env_run); then
+		fail "${case_364#*:}: the setup did not stop:
+$out"
+	fi
+	never_ready "${case_364#*:}"
+done
+pass "a Hub that is down, and an answer that is not the migration text alone on its first line, count as tries (#364)"
+
+# Syncthing 2.x converting a 1.x database answers with the migration text,
+# and the Hub cannot answer until it is done: minutes on a slow machine
+# (decision 090). The wait does not count that time, says what happens and
+# how far it is, and never gives the 1.x-on-2.x hint (#364).
+fresh_364
+out=$(CONVERTING_TRIES=60 FAST_SLEEP=1 new_env_run) || fail "a conversion longer than the readiness wait stopped the setup (#364):
+$out"
+[ "$(cat "$CONVERSION_COUNTER")" = 60 ] || fail "the wait did not last the conversion (#364): $(cat "$CONVERSION_COUNTER") answers"
+no_hint "a conversion"
+no_syncthing_log "a conversion"
+printf '%s\n' "$out" | grep -q "Syncthing 2.x is converting this Hub's database from 1.x" || fail "the conversion is not said (#364):
+$out"
+[ "$(printf '%s\n' "$out" | grep -c "is converting this Hub's database")" = 1 ] || fail "the conversion is said more than once (#364):
+$out"
+printf '%s\n' "$out" | grep -q "Still converting: [0-9]*000 files so far in the vault it is on" || fail "the conversion's progress is not shown (#364):
+$out"
+if printf '%s\n' "$out" | grep -q -e "Hafnium" -e "vs-test" -e "Migrating"; then
+	fail "more of Syncthing's answer or log than the file count reaches the terminal (#364):
+$out"
+fi
+printf '%s\n' "$out" | grep -q "Syncthing has finished converting" || fail "the end of the conversion is not said (#364):
+$out"
+printf '%s\n' "$out" | grep -q "Hub is running" || fail "the Hub is not reported running after the conversion (#364):
+$out"
+pass "a conversion longer than the readiness wait is waited for, with its progress, without the 1.x-on-2.x hint (#364)"
+
+# A look that cannot ask Syncthing, or Docker about its container, is no
+# answer: the conversion goes on (#364). The first look at the container
+# failing only moves the base the later looks compare with to the next one.
+for case_364 in "FAIL_HEALTH_EXEC_AT=5:a health check" "FAIL_LOOK_AT=4:a question for the container" \
+	"FAIL_LOOK_AT=1:the first question for the container"; do
+	fresh_364
+	out=$(export "${case_364%%:*}"; CONVERTING_TRIES=60 FAST_SLEEP=1 new_env_run) || fail "${case_364#*:} that Docker did not answer ended the wait for the conversion (#364):
+$out"
+	[ "$(cat "$CONVERSION_COUNTER")" = 60 ] || fail "${case_364#*:}: the wait did not last the conversion (#364): $(cat "$CONVERSION_COUNTER") answers"
+	[ "$(printf '%s\n' "$out" | grep -c "is converting this Hub's database")" = 1 ] || fail "${case_364#*:}: the conversion ended, and a new one began (#364):
+$out"
+done
+fresh_364
+if out=$(FAIL_LOOK_AT=1 RESTART_AFTER=5 CONVERTING_TRIES=60 FAST_SLEEP=1 new_env_run); then
+	fail "a restart after a first look Docker did not answer went unseen (#364):
+$out"
+fi
+printf '%s\n' "$out" | grep -q "Syncthing's container stopped or started again" || fail "a restart after a first look Docker did not answer is not said (#364):
+$out"
+pass "a look Docker does not answer is no answer, also the first one (#364)"
+fresh_364
+if out=$(FAIL_LOOK=1 CONVERTING_TRIES=60 FAST_SLEEP=1 new_env_run); then
+	fail "a Docker that never answers about the container did not end the wait (#364):
+$out"
+fi
+[ "$(cat "$CONVERSION_COUNTER")" -lt 5 ] || fail "a Docker that never answers was waited for (#364): $(cat "$CONVERSION_COUNTER") answers"
+printf '%s\n' "$out" | grep -q "Docker could not be asked about Syncthing's container, three times in a row" || fail "a Docker that never answers is not said (#364):
+$out"
+if printf '%s\n' "$out" | grep -q "stopped or started again"; then
+	fail "a Docker that never answers is said as a stop (#364):
+$out"
+fi
+no_syncthing_log "a Docker that never answers"
+no_hint "a Docker that never answers"
+pass "a Docker that never answers about the container ends the wait as that, never as a stop (#364)"
+
+# Syncthing's container that starts again mid-conversion (a full disk makes
+# Docker restart it), and an engine that ends inside it and is started
+# again by Syncthing's monitor (killed for want of memory, or a failed
+# migration), each begin the conversion again from the 1.x database: setup
+# stops waiting, with Syncthing's log and what to do, never the 1.x-on-2.x
+# hint (#364).
+for case_364 in "RESTART_AFTER=5:Syncthing's container stopped or started again" \
+	"RESTART_INSIDE_AFTER=5:Syncthing's engine ended inside its container"; do
+	fresh_364
+	if out=$(export "${case_364%%:*}"; CONVERTING_TRIES=60 FAST_SLEEP=1 new_env_run); then
+		fail "${case_364#*:}: the setup did not stop (#364):
+$out"
+	fi
+	[ "$(cat "$CONVERSION_COUNTER")" -lt 10 ] || fail "${case_364#*:}: not seen at once (#364): $(cat "$CONVERSION_COUNTER") answers"
+	grep -q "logs --no-color --tail 30 syncthing" "$COMPOSE_LOG" || fail "${case_364#*:}: Syncthing's log is not shown (#364):
+$(cat "$COMPOSE_LOG")"
+	printf '%s\n' "$out" | grep -q "${case_364#*:}" || fail "${case_364#*:}: not said (#364):
+$out"
+	printf '%s\n' "$out" | grep -q "once the cause is fixed, run the setup again" || fail "${case_364#*:}: what to do is not said (#364):
+$out"
+	no_hint "${case_364#*:}"
+	cleaned "${case_364#*:}"
+done
+pass "a conversion that starts over, in a new container or inside it, stops the wait with Syncthing's log and what to do (#364)"
+
+# An end for a run nobody watches: after an hour of conversion setup stops
+# waiting, says that the conversion had not finished, where to see it, and
+# to run the setup again; no word that all is well stands before ERROR:.
+# The clock decides where it moves as looks can: one that jumps ahead ends
+# nothing at once; without a clock the count of looks ends it (#364).
+fresh_364
+if out=$(CONVERTING_TRIES=1000 FAKE_EPOCH_STEP=30 FAST_SLEEP=1 new_env_run); then
+	fail "a conversion longer than an hour did not end the wait (#364):
+$out"
+fi
+looks_364=$(cat "$CONVERSION_COUNTER")
+if [ "$looks_364" -lt 115 ] || [ "$looks_364" -gt 130 ]; then
+	fail "the wait did not end at the clock's hour (#364): $looks_364 answers"
+fi
+printf '%s\n' "$out" | grep -q "Syncthing had not finished converting this Hub's database after 60 minutes\.$" || fail "the end of the wait is not said (#364):
+$out"
+printf '%s\n' "$out" | grep -q "Where it stands:  cd $ST_HUB && docker compose logs --tail 3 syncthing" || fail "the end of the wait does not say where to look (#364):
+$out"
+printf '%s\n' "$out" | grep -q "Run the setup again later" || fail "the end of the wait does not say to run the setup again (#364):
+$out"
+if printf '%s\n' "$out" | grep -q -i -e "nothing has gone wrong" -e "goes on in its container"; then
+	fail "the end of the wait says more than setup knows (#364):
+$out"
+fi
+no_hint "the end of the wait"
+no_syncthing_log "the end of the wait"
+fresh_364
+out=$(CONVERTING_TRIES=10 FAKE_EPOCH_JUMP=1 FAST_SLEEP=1 new_env_run) || fail "a clock that jumped ahead ended the wait at once (#364):
+$out"
+fresh_364
+if out=$(CONVERTING_TRIES=1000 FAKE_DATE_FAILS=1 FAST_SLEEP=1 new_env_run); then
+	fail "without a clock a conversion longer than an hour did not end the wait (#364):
+$out"
+fi
+looks_364=$(cat "$CONVERSION_COUNTER")
+if [ "$looks_364" -lt 355 ] || [ "$looks_364" -gt 365 ]; then
+	fail "without a clock the wait did not end at its count of looks (#364): $looks_364 answers"
+fi
+printf '%s\n' "$out" | grep -q "Syncthing had not finished converting this Hub's database after 60 minutes\.$" || fail "without a clock the end of the wait is not said (#364):
+$out"
+pass "a conversion is waited for an hour, by the clock or by the count of looks, then the setup says it had not finished (#364)"
+
+# Ctrl-C during the conversion ends the wait, not the conversion, and says
+# so (#364).
+fresh_364
+set +e
+out=$(CONVERTING_TRIES=60 INT_DURING_CONVERSION=4 FAST_SLEEP=1 new_env_run)
+rc_364=$?
+set -e
+[ "$rc_364" = 130 ] || fail "Ctrl-C during the conversion exits $rc_364, not 130 (#364):
+$out"
+[ "$(cat "$CONVERSION_COUNTER")" -lt 10 ] || fail "the wait went on after Ctrl-C (#364): $(cat "$CONVERSION_COUNTER") answers"
+printf '%s\n' "$out" | grep -q "Setup stopped waiting. That does not stop Syncthing: it goes on converting" || fail "Ctrl-C during the conversion is not said (#364):
+$out"
+no_hint "Ctrl-C during the conversion"
+no_syncthing_log "Ctrl-C during the conversion"
+pass "Ctrl-C during a conversion ends the wait and says the conversion goes on (#364)"
 
 lost_env() { # NAME EXPECTED-IMAGE: a Hub directory without .env, as prepared
 	out=$(new_env_run) || fail "$1: setup exited non-zero:
@@ -652,23 +1122,31 @@ $out"
 	cmp -s "$EXISTING/.env" "$SANDBOX/results/env-before" || fail "a custom shipped image edited .env"
 	pass "a custom shipped image offers nothing"
 
-	# A write that fails stops the setup with .env untouched.
-	plain_env "ghcr.io/psimaker/vaultsync-hub:0.1.0" >"$EXISTING/.env"
-	cp "$EXISTING/.env" "$SANDBOX/results/env-before"
-	chmod a-w "$EXISTING"
-	if out=$(existing_hub_run y); then
+	# A write that fails stops the setup with .env untouched. A folder
+	# without write access does not stop root, which writes anywhere: the
+	# real account decides, not the id shim (#365). For every account, root
+	# too: a temporary file that cannot be reserved is the case below, and a
+	# lock that cannot be made the one after the terminal cases.
+	if [ "$("$REAL_ID" -u)" != 0 ]; then
+		plain_env "ghcr.io/psimaker/vaultsync-hub:0.1.0" >"$EXISTING/.env"
+		cp "$EXISTING/.env" "$SANDBOX/results/env-before"
+		chmod a-w "$EXISTING"
+		if out=$(existing_hub_run y); then
+			chmod u+w "$EXISTING"
+			fail "a write that cannot happen must stop the setup:
+$out"
+		fi
 		chmod u+w "$EXISTING"
-		fail "a write that cannot happen must stop the setup:
+		printf '%s\n' "$out" | grep -q -e "Could not update" -e "Could not create the lock" || fail "a failed write is not reported:
 $out"
+		cmp -s "$EXISTING/.env" "$SANDBOX/results/env-before" || fail "a failed write changed .env"
+		for leftover in "$EXISTING"/.env.setup.*; do
+			[ ! -e "$leftover" ] || fail "a failed write left a temporary file: $leftover"
+		done
+		pass "a write that fails stops the setup and leaves .env whole"
+	else
+		pass "the read-only Hub folder case skipped (root writes anywhere; the lock that cannot be made runs below) (#365)"
 	fi
-	chmod u+w "$EXISTING"
-	printf '%s\n' "$out" | grep -q -e "Could not update" -e "Could not create the lock" || fail "a failed write is not reported:
-$out"
-	cmp -s "$EXISTING/.env" "$SANDBOX/results/env-before" || fail "a failed write changed .env"
-	for leftover in "$EXISTING"/.env.setup.*; do
-		[ ! -e "$leftover" ] || fail "a failed write left a temporary file: $leftover"
-	done
-	pass "a write that fails stops the setup and leaves .env whole"
 
 	# A failure midway — sed with partial output, or the rename — stops the
 	# setup the same way: original bytes, no success line, no Compose, no
@@ -689,14 +1167,15 @@ $out"
 		cmp -s "$EXISTING/.env" "$SANDBOX/results/env-before" || fail "$1 changed .env"
 		# The files move into place only after their images are pulled
 		# (#368): a rename that fails comes after the pull, never before an
-		# up -d; every other step fails before Compose is called at all.
+		# up -d; every other step fails before Compose is asked anything but
+		# the read-only question whether Syncthing converts (#364).
 		if [ "$2" = FAIL_MV ]; then
 			if grep -q " up -d" "$COMPOSE_LOG"; then
 				fail "$1 still restarted the stack:
 $(cat "$COMPOSE_LOG")"
 			fi
-		else
-			[ ! -s "$COMPOSE_LOG" ] || fail "$1 still called Compose:
+		elif grep -v " exec -T syncthing curl -fsS -m 10 http://127.0.0.1:8384/rest/noauth/health " "$COMPOSE_LOG" | grep -q .; then
+			fail "$1 still called Compose:
 $(cat "$COMPOSE_LOG")"
 		fi
 		for leftover in "$EXISTING"/.env.setup.* "$EXISTING"/docker-compose.yml.setup.*; do
@@ -932,6 +1411,24 @@ $(cat "$SANDBOX/results/violations-existing.log")"
 else
 	pass "existing-Hub yes/no cases skipped (no python3 for a pseudo-terminal)"
 fi
+# A lock that cannot be made stops the setup before anything changes. A file
+# where the lock goes cannot become its folder, for root too (#365).
+plain_env "ghcr.io/psimaker/vaultsync-hub:0.1.0" >"$EXISTING/.env"
+cp "$EXISTING/.env" "$SANDBOX/results/env-before"
+: >"$EXISTING/.env.setup-lock"
+if out=$(existing_hub_run none); then
+	rm -f "$EXISTING/.env.setup-lock"
+	fail "a lock that cannot be made must stop the setup (#365):
+$out"
+fi
+rm -f "$EXISTING/.env.setup-lock"
+printf '%s\n' "$out" | grep -q "Could not create the lock" || fail "a lock that cannot be made is not reported (#365):
+$out"
+cmp -s "$EXISTING/.env" "$SANDBOX/results/env-before" || fail "a lock that cannot be made changed .env (#365)"
+for leftover in "$EXISTING"/.env.setup.*; do
+	[ ! -e "$leftover" ] || fail "a lock that cannot be made left a temporary file: $leftover (#365)"
+done
+pass "a lock that cannot be made stops the setup and leaves .env whole, for every account (#365)"
 if command -v setsid >/dev/null 2>&1; then
 	plain_env "ghcr.io/psimaker/vaultsync-hub:0.1.0" >"$EXISTING/.env"
 	cp "$EXISTING/.env" "$SANDBOX/results/env-before"
@@ -1129,8 +1626,10 @@ other_env_files "COMPOSE_ENV_FILES" COMPOSE_ENV_FILES=/elsewhere/hub.env
 other_env_files "COMPOSE_DISABLE_ENV_FILE" COMPOSE_DISABLE_ENV_FILE=1
 
 # An .env setup cannot read may name COMPOSE_FILE for a Compose run through
-# sudo: setup cannot name the files. (Root reads any file: non-root only.)
-if [ "$(id -u)" != 0 ]; then
+# sudo: setup cannot name the files. (Root reads any file: non-root only —
+# the real account decides, not the id shim, which answers 4242 for root,
+# #365.)
+if [ "$("$REAL_ID" -u)" != 0 ]; then
 	existing_compose_fixture
 	chmod 000 "$EXISTING/.env"
 	out=$(existing_update) || { chmod 644 "$EXISTING/.env"; fail "an update with an unreadable .env exited non-zero:
@@ -1140,8 +1639,33 @@ $out"; }
 $out"
 	pass "an .env setup cannot read leaves the compose file unstaged (#368)"
 else
-	pass "unreadable-.env case skipped (root reads every file)"
+	pass "unreadable-.env case skipped (root reads every file) (#365)"
 fi
+
+# The setup link run again while the Hub's Syncthing converts changes
+# nothing on the stack: no file, no pull, no up -d, which would recreate a
+# container whose image or service changed and start the conversion over
+# (decision 090). It waits for the conversion and ends as a run does (#364).
+existing_compose_fixture
+cp "$EXISTING/.env" "$SANDBOX/results/env-before"
+cp "$EXISTING/docker-compose.yml" "$SANDBOX/results/compose-before"
+rm -f "$CONVERSION_COUNTER" "$HEALTH_ASKS" "$DATE_CALLS" "$LOOK_CALLS"
+out=$(existing_update CONVERTING_TRIES=5 FAST_SLEEP=1) || fail "a run during a conversion exited non-zero (#364):
+$out"
+if grep -q -e " pull" -e " up -d" "$COMPOSE_LOG"; then
+	fail "a run during a conversion pulled or restarted the stack (#364):
+$(cat "$COMPOSE_LOG")"
+fi
+cmp -s "$EXISTING/.env" "$SANDBOX/results/env-before" || fail "a run during a conversion changed .env (#364)"
+cmp -s "$EXISTING/docker-compose.yml" "$SANDBOX/results/compose-before" || fail "a run during a conversion changed docker-compose.yml (#364)"
+for leftover in "$EXISTING"/.env.setup.* "$EXISTING"/docker-compose.yml.setup.* "$EXISTING/.env.setup-lock"; do
+	[ ! -e "$leftover" ] || fail "a run during a conversion left $leftover (#364)"
+done
+printf '%s\n' "$out" | grep -q "Setup changes nothing on this Hub while its Syncthing converts the database" || fail "a run during a conversion does not say it changes nothing (#364):
+$out"
+printf '%s\n' "$out" | grep -q "TULIP-ANCHOR-42" || fail "a run during a conversion does not end with a pairing code (#364):
+$out"
+pass "a run during a conversion changes nothing on the stack and waits for it (#364)"
 
 # --- 3. Device path ----------------------------------------------------------
 
@@ -1277,23 +1801,201 @@ cp "$SANDBOX/results/sums" "$FAKE_RELEASE/SHA256SUMS"
 unset FAKE_RELEASE
 pass "a checksum mismatch runs nothing and leaves nothing behind"
 
+# --- 4. Embedded compose = reviewed compose ----------------------------------
+
+awk '/^\tcat >"\$compose" <<'"'"'COMPOSE'"'"'$/{flag=1; next} /^COMPOSE$/{flag=0} flag' "$SETUP_SH" >"$SANDBOX/embedded.yml"
+if ! cmp -s "$SANDBOX/embedded.yml" "$COMPOSE"; then
+	diff -u "$COMPOSE" "$SANDBOX/embedded.yml" >&2 || true
+	fail "compose embedded in setup.sh differs from hub/docker-compose.yml"
+fi
+pass "embedded compose matches hub/docker-compose.yml"
+
+# --- Menu without a terminal must not hang or guess ---------------------------
+
+# setsid detaches from the controlling terminal so `ask` cannot read /dev/tty;
+# without it (macOS) the check would block on a developer's terminal, so skip.
+if command -v setsid >/dev/null 2>&1; then
+	if out=$(setsid sh "$SETUP_SH" --dry-run </dev/null 2>&1); then
+		fail "menu without a terminal must fail instead of guessing:
+$out"
+	fi
+	printf '%s\n' "$out" | grep -q -- "--device or --hub" || fail "no-terminal case does not name the flags:
+$out"
+	pass "menu without a terminal names --device/--hub and stops"
+else
+	pass "menu-without-terminal check skipped (no setsid on this platform)"
+fi
+
 # --- 5. On a Mac: VaultSync for Mac ----------------------------------------
+
+# In two parts. The first runs for every account, root too: the cases that
+# do not depend on who owns an app (the root refusal, the macOS floor, a
+# release without the app). The second tests which account an app belongs
+# to, and a root run ends at its head (#365). A new case that does not
+# depend on who owns an app goes into the first part: nothing after the
+# second part's head runs as root.
+MAC_RELEASE="$SANDBOX/mac-release"
+APPS="$SANDBOX/Applications"
+mkdir -p "$MAC_RELEASE" "$APPS"
+FAKE_RELEASE_BARE="$SANDBOX/release/vaultsync_linux_amd64"
+mac_setup() {
+	FAKE_OS=Darwin FAKE_ARCH=arm64 FAKE_RELEASE="$MAC_RELEASE" VAULTSYNC_APPLICATIONS_DIR="$APPS" TMPDIR="$SANDBOX/tmp" \
+		sh "$SETUP_SH" --device --code tulip-anchor-07 "$@"
+}
+installed="$APPS/VaultSync for Mac.app"
+# The release for the first part, made without zip: the bare agent, and a
+# line for VaultSync_darwin_arm64.zip, which a dry run plans but never
+# downloads.
+cp "$FAKE_RELEASE_BARE" "$MAC_RELEASE/vaultsync_darwin_arm64"
+if command -v sha256sum >/dev/null 2>&1; then
+	(cd "$MAC_RELEASE" && sha256sum vaultsync_darwin_arm64 >SHA256SUMS)
+else
+	(cd "$MAC_RELEASE" && shasum -a 256 vaultsync_darwin_arm64 >SHA256SUMS)
+fi
+printf '%064d  VaultSync_darwin_arm64.zip\n' 0 >>"$MAC_RELEASE/SHA256SUMS"
+
+# As root (sudo) the device path stops before anything: the service is the
+# account's that uses Obsidian, and as root every check of whose an app is
+# would pass.
+for os in Darwin Linux; do
+	if (FAKE_UID=0 FAKE_OS=$os FAKE_ARCH=arm64 FAKE_RELEASE="$MAC_RELEASE" VAULTSYNC_APPLICATIONS_DIR="$APPS" TMPDIR="$SANDBOX/tmp" \
+		sh "$SETUP_SH" --device --code tulip-anchor-07) >"$SANDBOX/results/run.log" 2>&1; then
+		fail "the device path ran as root on $os"
+	fi
+	grep -q "without sudo" "$SANDBOX/results/run.log" || fail "the root refusal on $os does not say why:
+$(cat "$SANDBOX/results/run.log")"
+done
+[ -z "$(ls -A "$APPS")" ] || fail "a refused root setup installed something: $(ls -A "$APPS")"
+pass "the device path refuses to run as root"
+
+# A Mac older than macOS 12 (#269): neither VaultSync for Mac nor the bare
+# agent runs there, and macOS 11's plutil called a valid download not
+# VaultSync for Mac. The setup stops before the release lookup with the
+# reason. The sw_vers stand-in sits in a folder of its own, used only here:
+# every other case meets the real one on a Mac and none on Linux, where CI
+# runs the branch without sw_vers. With SYSTEM_VERSION_COMPAT=1 it answers
+# 10.16, as macOS does from 11 on.
+SW_VERS_BIN="$SANDBOX/sw_vers-bin"
+mkdir -p "$SW_VERS_BIN"
+cat >"$SW_VERS_BIN/sw_vers" <<'SHIM'
+#!/usr/bin/env sh
+[ "$*" = "-productVersion" ] || exit 2
+[ -z "${FAKE_MACOS_FAILS:-}" ] || exit 1
+if [ "${SYSTEM_VERSION_COMPAT:-}" = 1 ]; then
+	echo 10.16
+	exit 0
+fi
+printf '%s\n' "$FAKE_MACOS"
+SHIM
+chmod +x "$SW_VERS_BIN/sw_vers"
+for v in 11.7.10 10.15.7 11; do
+	if out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=$v mac_setup --dry-run 2>&1); then
+		fail "the setup went on on macOS $v:
+$out"
+	fi
+	printf '%s\n' "$out" | grep -q "VaultSync for Mac needs macOS 12 or newer; this Mac has macOS $v\. Nothing was installed\.\$" ||
+		fail "the refusal on macOS $v does not say why:
+$out"
+	if printf '%s\n' "$out" | grep -q -e "VaultSync for Mac and Linux" -e "would download"; then
+		fail "the setup looked up or planned a release on macOS $v:
+$out"
+	fi
+done
+rm -f "$AGENT_SELF"
+# A subshell: assignments before a shell function outlive the call in sh.
+if (PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=11.7.10 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "a real setup went on on macOS 11"
+fi
+grep -q "needs macOS 12 or newer" "$SANDBOX/results/run.log" || fail "the real refusal on macOS 11 does not say why:
+$(cat "$SANDBOX/results/run.log")"
+[ ! -e "$AGENT_SELF" ] || fail "an agent ran on macOS 11"
+[ -z "$(ls -A "$APPS")" ] || fail "a setup on macOS 11 installed something: $(ls -A "$APPS")"
+[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "a setup on macOS 11 left temporary files: $(ls -A "$SANDBOX/tmp")"
+# An exported SYSTEM_VERSION_COMPAT=1 does not hide macOS 11 behind 10.16.
+if out=$(PATH="$SW_VERS_BIN:$PATH" SYSTEM_VERSION_COMPAT=1 FAKE_MACOS=11.7.10 mac_setup --dry-run 2>&1); then
+	fail "SYSTEM_VERSION_COMPAT=1 hid macOS 11:
+$out"
+fi
+printf '%s\n' "$out" | grep -q "this Mac has macOS 11.7.10\." || fail "SYSTEM_VERSION_COMPAT=1 changed the version named:
+$out"
+pass "on a Mac older than macOS 12 the setup stops before the release lookup and says why"
+
+# It refuses only on proof: macOS 12 and later, a version it cannot read
+# (10.16 is the compatibility answer of macOS 11 and later), a failed sw_vers, and an exported SYSTEM_VERSION_COMPAT=1 on a newer Mac all
+# go on; on Linux sw_vers is never asked.
+for v in 12.0 12 26.5 27.2.1 10.16 10.16.1 99999999999999999999.0 011.0 "" "unknown" "abc.1"; do
+	out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=$v mac_setup --dry-run 2>&1) ||
+		fail "the setup stopped on macOS '$v':
+$out"
+	printf '%s\n' "$out" | grep -q "would run: $installed/Contents/MacOS/vaultsync setup --code <code>\$" ||
+		fail "the setup on macOS '$v' does not plan the setup:
+$out"
+done
+out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS_FAILS=1 mac_setup --dry-run 2>&1) ||
+	fail "a failed sw_vers stopped the setup:
+$out"
+out=$(PATH="$SW_VERS_BIN:$PATH" SYSTEM_VERSION_COMPAT=1 FAKE_MACOS=14.6 mac_setup --dry-run 2>&1) ||
+	fail "SYSTEM_VERSION_COMPAT=1 stopped the setup on macOS 14:
+$out"
+out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=11.0 sh "$SETUP_SH" --device --dry-run 2>&1) ||
+	fail "a sw_vers saying 11 stopped the setup on Linux:
+$out"
+[ -z "$(ls -A "$APPS")" ] || fail "a dry run installed something: $(ls -A "$APPS")"
+pass "macOS 12 and later, an unreadable version, a failed sw_vers and Linux go on"
+
+# A release without the app (desktop-v0.1.0): the bare agent, as before.
+rm -f "$MAC_RELEASE/VaultSync_darwin_arm64.zip"
+if command -v sha256sum >/dev/null 2>&1; then
+	(cd "$MAC_RELEASE" && sha256sum vaultsync_darwin_arm64 >SHA256SUMS)
+else
+	(cd "$MAC_RELEASE" && shasum -a 256 vaultsync_darwin_arm64 >SHA256SUMS)
+fi
+out=$(mac_setup --dry-run 2>&1) || fail "Mac dry-run without the app exited non-zero:
+$out"
+printf '%s\n' "$out" | grep -q "would download: $release/vaultsync_darwin_arm64 " ||
+	fail "without the app the Mac dry-run does not plan the bare agent:
+$out"
+printf '%s\n' "$out" | grep -q "would run: <temporary folder>/vaultsync setup --code <code>\$" ||
+	fail "without the app the Mac dry-run does not plan the setup from the download:
+$out"
+rm -f "$AGENT_ARGS" "$AGENT_SELF"
+mac_setup >"$SANDBOX/results/run.log" 2>&1 || fail "the bare-agent Mac setup failed:
+$(cat "$SANDBOX/results/run.log")"
+[ -s "$AGENT_SELF" ] || fail "the bare-agent Mac setup did not run the agent:
+$(cat "$SANDBOX/results/run.log")"
+[ ! -e "$(cat "$AGENT_SELF")" ] || fail "the bare installer is still there: $(cat "$AGENT_SELF")"
+[ -z "$(ls -A "$APPS")" ] || fail "an app appeared without one in the release: $(ls -A "$APPS")"
+[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "the bare-agent Mac setup left temporary files: $(ls -A "$SANDBOX/tmp")"
+pass "a release without VaultSync for Mac sets up with the bare agent"
+
+# --- 5b. On a Mac: whose app it is -----------------------------------------
+
+# These cases test which account an app belongs to (own_app, decision 053).
+# As root the id shim says 4242 while every app setup unpacks is root's, so
+# no app would be this account's; and the setup link never runs as root on
+# a Mac. A root run ends here (#365): a case below this line never runs as
+# root, so one that does not depend on who owns an app goes into part 5.
+if [ "$("$REAL_ID" -u)" = 0 ]; then
+	pass "the VaultSync for Mac cases of who owns an app skipped (they run as an ordinary account, not as root) (#365)"
+	echo "setup.sh dry-run smoke test: all checks passed"
+	exit 0
+fi
 
 # The release has VaultSync for Mac zipped the way the release job zips it
 # (zip -qry -X), beside the bare agent; the app's agent is a stand-in that
 # records its arguments, where it ran from and which build it is. APPS
 # stands in for /Applications.
 command -v zip >/dev/null 2>&1 || fail "the VaultSync for Mac cases need zip"
-MAC_RELEASE="$SANDBOX/mac-release"
-APPS="$SANDBOX/Applications"
 AGENT_MARK="$SANDBOX/results/agent-mark"
 export AGENT_MARK
-mkdir -p "$MAC_RELEASE" "$APPS" "$SANDBOX/zipwork"
+mkdir -p "$SANDBOX/zipwork"
 # make_app DIR ID MARK [VERSION] puts a VaultSync for Mac.app with bundle
 # identifier ID into DIR, its agent marked MARK (the cases look for the line
 # "# build: vaultsync MARK" in it) and saying, asked for its version, what
 # the release build's agent says: "vaultsync VERSION (Syncthing x.y.z)",
-# VERSION 0.10.0 unless given; "fails" makes that ask fail.
+# VERSION 0.10.0 unless given; "fails" makes that ask fail. With
+# SWAP_ON_VERSION=SCRIPT, the downloaded app's agent runs SCRIPT when asked
+# its version (another hand at work while it runs).
 make_app() {
 	app="$1/VaultSync for Mac.app"
 	mkdir -p "$app/Contents/MacOS"
@@ -1303,6 +2005,9 @@ make_app() {
 # build: vaultsync $3
 if [ "\$1" = version ]; then
 	[ -z "\${AGENT_CANNOT_RUN:-}" ] || exit 1
+	if [ -n "\${SWAP_ON_VERSION:-}" ]; then
+		case "\$0" in */unpacked/*) sh "\$SWAP_ON_VERSION" ;; esac
+	fi
 	[ "${4:-0.10.0}" != fails ] || exit 1
 	echo "vaultsync ${4:-0.10.0} (Syncthing 2.1.7)"
 	exit 0
@@ -1327,12 +2032,6 @@ release_with() {
 		(cd "$MAC_RELEASE" && shasum -a 256 VaultSync_darwin_arm64.zip vaultsync_darwin_arm64 >SHA256SUMS)
 	fi
 }
-FAKE_RELEASE_BARE="$SANDBOX/release/vaultsync_linux_amd64"
-mac_setup() {
-	FAKE_OS=Darwin FAKE_ARCH=arm64 FAKE_RELEASE="$MAC_RELEASE" VAULTSYNC_APPLICATIONS_DIR="$APPS" TMPDIR="$SANDBOX/tmp" \
-		sh "$SETUP_SH" --device --code tulip-anchor-07 "$@"
-}
-installed="$APPS/VaultSync for Mac.app"
 release_with first "" 0.9.1
 
 # A dry run plans the app, the place and the setup from there — and makes
@@ -1431,14 +2130,14 @@ fi
 [ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "a failed move left temporary files: $(ls -A "$SANDBOX/tmp")"
 pass "an app set aside for an update is back when the new one cannot take its place"
 
-# A move into place that stops halfway — a copy across disks that fails, or
-# the setup interrupted (Ctrl-C) — leaves part of the new app at the app's
-# place: that part goes, and the app set aside is put back.
-for how in FAIL_MV_PARTIAL INT_MV_PARTIAL; do
+# The move into place is one rename (the app is unpacked beside its place).
+# Ctrl-C while it runs, before it happened, or right after it: what this run
+# put at the place goes, and the app set aside is put back, whole.
+for how in INT_BEFORE_PLACE INT_AFTER_PLACE; do
 	release_with half-way
 	# (A subshell: an assignment before a function call outlives the call.)
 	if (export "$how=1"; mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
-		fail "a move that stopped halfway ($how) must stop the setup"
+		fail "an update interrupted at the move into place ($how) must stop the setup"
 	fi
 	grep -q "vaultsync second" "$installed/Contents/MacOS/vaultsync" || fail "$how: the app installed before is not back:
 $(find "$installed" 2>&1 | head -20)"
@@ -1449,7 +2148,7 @@ done
 # (Which words an interrupted run prints depends on when the shell runs the
 # trap — bash may finish the failed move's branch first; what is on disk is
 # the same, and that is what the loop above checks.)
-pass "a move into place that stops halfway leaves the app installed before, whole"
+pass "an update interrupted before or right after the move into place leaves the app installed before, whole"
 
 # Ctrl-C right after the installed app was set aside, before the new one
 # moves: the set-aside app is the only copy, and it goes back.
@@ -1466,7 +2165,7 @@ pass "an interrupt right after the set-aside puts the installed app back"
 # right after Ctrl-C — enters the restore again: the app it already put
 # back stays.
 release_with signalled-twice
-if (INT_MV_PARTIAL=1 HUP_AFTER_BACK=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+if (INT_AFTER_PLACE=1 HUP_AFTER_BACK=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
 	fail "an interrupted update must stop the setup"
 fi
 grep -q "vaultsync second" "$installed/Contents/MacOS/vaultsync" 2>/dev/null || fail "a second signal during the restore lost the app installed before:
@@ -1479,7 +2178,7 @@ pass "a second signal during the restore keeps the app it put back"
 # Putting the set-aside app back fails too: it is kept where it is, never
 # removed, and the setup says where.
 release_with no-way-back
-if (FAIL_MV_PARTIAL=1 FAIL_MV_BACK=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+if (FAIL_MV_UNPACKED=1 FAIL_MV_BACK=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
 	fail "a failed update must stop the setup"
 fi
 grep -q "could not be put back: it is at" "$SANDBOX/results/run.log" || fail "the setup does not say where the old app is:
@@ -1492,30 +2191,318 @@ $(cat "$SANDBOX/results/run.log")"
 mv "$kept/VaultSync for Mac.app" "$installed" && rmdir "$kept"
 pass "an old app that cannot be put back is kept and named"
 
-# Part of the new app that cannot be removed stands in the app's place: the
-# old app is not moved into it — it stays where it was set aside, whole,
-# and the setup says where both are.
-if [ "$("$REAL_ID" -u)" != 0 ]; then
-	release_with stuck
-	if (FAIL_MV_PARTIAL=1 STUCK_PARTIAL=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
-		chmod -R u+w "$APPS"
-		fail "a failed update must stop the setup"
-	fi
+# This run's app, in place when Ctrl-C comes, cannot be removed: the old app
+# is not moved into it — it stays where it was set aside, whole, and the
+# setup says where both are.
+release_with stuck
+if (INT_AFTER_PLACE=1 STUCK_PLACED=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
 	chmod -R u+w "$APPS"
-	kept=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.replaced.*')
-	{ [ -n "$kept" ] && grep -q "vaultsync second" "$kept/VaultSync for Mac.app/Contents/MacOS/vaultsync"; } ||
-		fail "the old app is not kept where it was set aside:
-$(find "$APPS" 2>&1 | head -20)"
-	[ -z "$(find "$installed" -mindepth 1 -name 'VaultSync for Mac.app' 2>/dev/null)" ] || fail "the old app was moved into the part that stayed:
-$(find "$APPS" 2>&1 | head -20)"
-	grep -q "could not be removed. It is at $kept/VaultSync for Mac.app" "$SANDBOX/results/run.log" || fail "the setup does not say where the old app is:
-$(cat "$SANDBOX/results/run.log")"
-	rm -rf "$installed"
-	mv "$kept/VaultSync for Mac.app" "$installed" && rmdir "$kept"
-	pass "an old app is never moved into a part of the new one that stayed"
-else
-	pass "the part-that-stayed case skipped (root removes anything)"
+	fail "a failed update must stop the setup"
 fi
+chmod -R u+w "$APPS"
+kept=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.replaced.*')
+{ [ -n "$kept" ] && grep -q "vaultsync second" "$kept/VaultSync for Mac.app/Contents/MacOS/vaultsync"; } ||
+	fail "the old app is not kept where it was set aside:
+$(find "$APPS" 2>&1 | head -20)"
+[ -z "$(find "$installed" -mindepth 1 -name 'VaultSync for Mac.app' 2>/dev/null)" ] || fail "the old app was moved into the app that stayed:
+$(find "$APPS" 2>&1 | head -20)"
+grep -qF "could not be removed from $installed" "$SANDBOX/results/run.log" || fail "the setup does not say that this run's app stays:
+$(cat "$SANDBOX/results/run.log")"
+grep -qF "is not free. It is at $kept/VaultSync for Mac.app" "$SANDBOX/results/run.log" || fail "the setup does not say where the old app is:
+$(cat "$SANDBOX/results/run.log")"
+rm -rf "$installed"
+mv "$kept/VaultSync for Mac.app" "$installed" && rmdir "$kept"
+pass "an old app is never moved into the new one that stayed"
+
+# An interrupted or failed update removes only what this run put at the
+# app's place (#268). Another setup at the same time puts its app there once
+# this run has set the installed one aside, and this run is interrupted
+# (Ctrl-C): the other setup's app stays as it is, and the app this run set
+# aside is kept where it was set aside, and named.
+rm -rf "$installed"
+make_app "$APPS" eu.vaultsync.desktop installed-268-other 0.10.0
+release_with offered-268-other "" 0.10.0
+if (INT_AFTER_ASIDE=1 OTHER_AFTER_ASIDE=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an interrupted update must stop the setup"
+fi
+[ "$(cat "$installed/marker" 2>/dev/null)" = "another setup" ] || fail "an interrupted update removed the app another setup put at the app's place:
+$(find "$APPS" 2>&1 | head -20)
+$(cat "$SANDBOX/results/run.log")"
+kept=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.replaced.*')
+{ [ -n "$kept" ] && grep -q "build: vaultsync installed-268-other\$" "$kept/VaultSync for Mac.app/Contents/MacOS/vaultsync"; } ||
+	fail "the app set aside before the interrupt is not kept where it was set aside:
+$(find "$APPS" 2>&1 | head -20)"
+grep -qF "$kept/VaultSync for Mac.app" "$SANDBOX/results/run.log" || fail "the setup does not say where the app set aside is:
+$(cat "$SANDBOX/results/run.log")"
+[ -z "$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.new.*')" ] || fail "the new app was left unpacked: $(ls -A "$APPS")"
+[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "an interrupt beside another setup left temporary files: $(ls -A "$SANDBOX/tmp")"
+rm -rf "$installed" "$kept"
+pass "an interrupted update leaves the app another setup put at the place, and keeps the one it set aside"
+
+# A file put at the app's place before the new app moves there: the move
+# fails, the file stays as it is, and the app set aside is kept and named.
+make_app "$APPS" eu.vaultsync.desktop installed-268-file 0.10.0
+release_with offered-268-file "" 0.10.0
+if (FILE_AT_APP=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an update whose place was taken by a file must stop"
+fi
+{ [ -f "$installed" ] && [ "$(cat "$installed")" = "a file" ]; } || fail "a failed update removed the file put at the app's place:
+$(find "$APPS" 2>&1 | head -20)
+$(cat "$SANDBOX/results/run.log")"
+kept=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.replaced.*')
+{ [ -n "$kept" ] && grep -q "build: vaultsync installed-268-file\$" "$kept/VaultSync for Mac.app/Contents/MacOS/vaultsync"; } ||
+	fail "the app set aside is not kept beside the file:
+$(find "$APPS" 2>&1 | head -20)"
+grep -qF "$kept/VaultSync for Mac.app" "$SANDBOX/results/run.log" || fail "the setup does not say where the app set aside is:
+$(cat "$SANDBOX/results/run.log")"
+[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "a failed update beside a file left temporary files: $(ls -A "$SANDBOX/tmp")"
+rm -rf "$installed" "$kept"
+pass "a file put at the app's place stays, and the app set aside is kept"
+
+# A bundle that is not VaultSync for Mac takes the app's place after the
+# first look at it, while the downloaded agent runs, say: the setup looks
+# again right before the set-aside, so it is never set aside (and removed
+# with the set-aside folder). Nothing is changed.
+rm -rf "$SANDBOX/moved-away"
+make_app "$APPS" eu.vaultsync.desktop installed-268-foreign 0.10.0
+release_with offered-268-foreign "" 0.10.0
+if (FOREIGN_BEFORE_ASIDE="$SANDBOX/moved-away" mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an update whose place was taken by another bundle must stop"
+fi
+grep -q "com.example.other" "$installed/Contents/Info.plist" 2>/dev/null || fail "the bundle put at the app's place was set aside or removed:
+$(find "$APPS" 2>&1 | head -20)
+$(cat "$SANDBOX/results/run.log")"
+[ -z "$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.*')" ] || fail "something was set aside or left unpacked beside another bundle: $(ls -A "$APPS")"
+grep -q "is not VaultSync for Mac" "$SANDBOX/results/run.log" || fail "the refusal does not say why:
+$(cat "$SANDBOX/results/run.log")"
+grep -q "build: vaultsync installed-268-foreign\$" "$SANDBOX/moved-away/Contents/MacOS/vaultsync" || fail "the app moved away was changed"
+rm -rf "$installed" "$SANDBOX/moved-away"
+pass "a bundle that takes the app's place before the set-aside is never set aside"
+
+# One that takes the place in the instant between that look and the set-aside
+# rename is set aside — and checked there: it goes back, and nothing is
+# replaced.
+rm -rf "$SANDBOX/moved-away"
+make_app "$APPS" eu.vaultsync.desktop installed-268-at-aside 0.10.0
+release_with offered-268-at-aside "" 0.10.0
+if (FOREIGN_AT_ASIDE="$SANDBOX/moved-away" mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an update that set aside another bundle must stop"
+fi
+grep -q "com.example.other" "$installed/Contents/Info.plist" 2>/dev/null || fail "the bundle set aside in the instant before the rename is not back:
+$(find "$APPS" 2>&1 | head -20)
+$(cat "$SANDBOX/results/run.log")"
+[ -z "$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.*')" ] || fail "something was kept aside or left unpacked: $(ls -A "$APPS")"
+grep -q "Something else was put at $installed while VaultSync for Mac was being installed — it was not replaced" "$SANDBOX/results/run.log" ||
+	fail "the stop does not say why:
+$(cat "$SANDBOX/results/run.log")"
+grep -q "build: vaultsync installed-268-at-aside\$" "$SANDBOX/moved-away/Contents/MacOS/vaultsync" || fail "the app moved away was changed"
+[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "an update that set aside another bundle left temporary files: $(ls -A "$SANDBOX/tmp")"
+rm -rf "$installed" "$SANDBOX/moved-away"
+pass "a bundle set aside in the instant before the rename goes back, and nothing is replaced"
+
+# Whose the app at the place is, is told by the unpacked app's inode. When
+# that cannot be read, no app at the place could be told to be this run's:
+# the setup stops before anything moves. When the one at the place cannot be
+# read after the move, it is not known to be this run's: it is never
+# removed, and the app set aside is kept and named.
+make_app "$APPS" eu.vaultsync.desktop installed-268-noinode 0.10.0
+release_with offered-268-noinode "" 0.10.0
+before=$(tree "$APPS")
+if (FAIL_LS_INODE_UNPACKED=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an update whose download's inode cannot be read must stop"
+fi
+grep -q "Could not read the downloaded VaultSync for Mac in $APPS — nothing was changed" "$SANDBOX/results/run.log" || fail "the stop does not say why:
+$(cat "$SANDBOX/results/run.log")"
+[ "$before" = "$(tree "$APPS")" ] || fail "an update whose download's inode cannot be read changed something:
+$(find "$APPS" 2>&1 | head -20)"
+release_with offered-268-noinode-place "" 0.10.0
+if (INT_AFTER_PLACE=1 FAIL_LS_INODE_PLACE=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an interrupted update must stop the setup"
+fi
+grep -q "build: vaultsync offered-268-noinode-place\$" "$installed/Contents/MacOS/vaultsync" 2>/dev/null || fail "an app at the place not known to be this run's was removed:
+$(find "$APPS" 2>&1 | head -20)
+$(cat "$SANDBOX/results/run.log")"
+kept=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.replaced.*')
+{ [ -n "$kept" ] && grep -q "build: vaultsync installed-268-noinode\$" "$kept/VaultSync for Mac.app/Contents/MacOS/vaultsync"; } ||
+	fail "the app set aside is not kept: $(ls -A "$APPS")"
+grep -qF "cannot be told — it was left as it is" "$SANDBOX/results/run.log" || fail "the setup does not say why it left the app at the place:
+$(cat "$SANDBOX/results/run.log")"
+grep -qF "It is at $kept/VaultSync for Mac.app" "$SANDBOX/results/run.log" || fail "the setup does not say where the app set aside is:
+$(cat "$SANDBOX/results/run.log")"
+rm -rf "$installed" "$kept"
+pass "an inode that cannot be read stops the update before anything moves, or keeps everything after"
+
+# A move into place that worked goes on, also when the look at the place
+# cannot tell whose the app there is: the update finishes, the setup runs
+# from the new app, and nothing is left set aside.
+make_app "$APPS" eu.vaultsync.desktop installed-268-unread-ok 0.10.0
+release_with offered-268-unread-ok "" 0.10.0
+rm -f "$AGENT_MARK"
+(FAIL_LS_INODE_PLACE=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1 || fail "an update whose move worked stopped where the inode at the place cannot be read:
+$(cat "$SANDBOX/results/run.log")"
+[ "$(cat "$AGENT_MARK" 2>/dev/null)" = offered-268-unread-ok ] || fail "the setup did not run from the new app: $(cat "$AGENT_MARK" 2>/dev/null)"
+grep -q "build: vaultsync offered-268-unread-ok\$" "$installed/Contents/MacOS/vaultsync" || fail "the new app is not in place"
+[ "$(ls -A "$APPS")" = "VaultSync for Mac.app" ] || fail "an update with an unreadable inode at the place left more than the app: $(ls -A "$APPS")"
+[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "an update with an unreadable inode at the place left temporary files: $(ls -A "$SANDBOX/tmp")"
+if grep -q -e "Something else" -e "could not be taken back" "$SANDBOX/results/run.log"; then
+	fail "an update that worked says something went wrong:
+$(cat "$SANDBOX/results/run.log")"
+fi
+rm -rf "$installed"
+pass "a move into place that worked finishes the update, also when the inode at the place cannot be read"
+
+# Something of the app's name inside what stands at the place says the move
+# went inside something another hand put there; VaultSync for Mac holds no
+# such entry. The update stops, and the app set aside stays where it is,
+# named. Taken back out is only an app with this run's inode, so one that is
+# not this run's is never moved into the unpack folder, which the exit
+# removes. Here another hand, right after the move, puts a folder at the
+# place that holds a VaultSync for Mac.app of its own.
+rm -rf "$SANDBOX/swapped-away"
+make_app "$APPS" eu.vaultsync.desktop installed-268-swap 0.10.0
+release_with offered-268-swap "" 0.10.0
+if (SWAP_AFTER_PLACE="$SANDBOX/swapped-away" mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an update with something of the app's name at the place must stop"
+fi
+[ "$(cat "$installed/VaultSync for Mac.app/marker" 2>/dev/null)" = "another hand" ] || fail "an app nested at the place that is not this run's was moved or removed:
+$(find "$APPS" 2>&1 | head -20)
+$(cat "$SANDBOX/results/run.log")"
+grep -q "build: vaultsync offered-268-swap\$" "$SANDBOX/swapped-away/Contents/MacOS/vaultsync" || fail "this run's app moved away by the other hand was changed"
+kept=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.replaced.*')
+{ [ -n "$kept" ] && grep -q "build: vaultsync installed-268-swap\$" "$kept/VaultSync for Mac.app/Contents/MacOS/vaultsync"; } ||
+	fail "the app installed before is not kept where it was set aside:
+$(find "$APPS" 2>&1 | head -20)"
+grep -qF "The VaultSync for Mac installed before is at $kept/VaultSync for Mac.app" "$SANDBOX/results/run.log" || fail "the setup does not say where the app installed before is:
+$(cat "$SANDBOX/results/run.log")"
+grep -qF "is not known to be the VaultSync for Mac this setup was installing — it was left as it is" "$SANDBOX/results/run.log" || fail "the setup does not say why it left what is nested:
+$(cat "$SANDBOX/results/run.log")"
+[ -z "$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.new.*')" ] || fail "the unpack folder was left: $(ls -A "$APPS")"
+rm -rf "$installed" "$SANDBOX/swapped-away" "$kept"
+pass "an app nested at the place that is not this run's is never taken into the unpack folder, and the update stops"
+
+# The move went inside a folder another hand put at the place, and the inode
+# of what is nested there cannot be read: not known to be this run's, it is
+# left as it is, the update stops, and the app installed before stays in the
+# set-aside folder — nothing is removed.
+make_app "$APPS" eu.vaultsync.desktop installed-268-nested-unread 0.10.0
+release_with offered-268-nested-unread "" 0.10.0
+if (APPEAR_AT_APP=1 FAIL_LS_INODE_PLACE=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an update whose move went inside something at the place must stop"
+fi
+[ "$(cat "$installed/marker" 2>/dev/null)" = "someone else" ] || fail "what another hand put at the place was changed:
+$(find "$APPS" 2>&1 | head -20)"
+grep -q "build: vaultsync offered-268-nested-unread\$" "$installed/VaultSync for Mac.app/Contents/MacOS/vaultsync" 2>/dev/null || fail "what is nested at the place was moved or removed:
+$(find "$APPS" 2>&1 | head -20)
+$(cat "$SANDBOX/results/run.log")"
+kept=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.replaced.*')
+{ [ -n "$kept" ] && grep -q "build: vaultsync installed-268-nested-unread\$" "$kept/VaultSync for Mac.app/Contents/MacOS/vaultsync"; } ||
+	fail "the app installed before is not kept where it was set aside:
+$(find "$APPS" 2>&1 | head -20)
+$(cat "$SANDBOX/results/run.log")"
+grep -qF "The VaultSync for Mac installed before is at $kept/VaultSync for Mac.app" "$SANDBOX/results/run.log" || fail "the setup does not say where the app installed before is:
+$(cat "$SANDBOX/results/run.log")"
+rm -rf "$installed" "$kept"
+pass "a move that went inside something at the place, with an unreadable inode there, stops and removes nothing"
+
+# The take-back of this run's nested app moves it into a folder of its own
+# and removes it only once its inode there is this run's: what another hand
+# put at that name in the instant since the look is kept there, and named —
+# never removed with the unpack folder.
+rm -rf "$SANDBOX/taken-away"
+make_app "$APPS" eu.vaultsync.desktop installed-268-takeback 0.10.0
+release_with offered-268-takeback "" 0.10.0
+if (APPEAR_AT_APP=1 SWAP_AT_TAKEBACK="$SANDBOX/taken-away" mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an update whose move went inside something at the place must stop"
+fi
+held=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.held.*')
+{ [ -n "$held" ] && [ "$(cat "$held/VaultSync for Mac.app/marker" 2>/dev/null)" = "slipped in" ]; } ||
+	fail "what another hand put at the take-back's name was removed, or not kept:
+$(find "$APPS" 2>&1 | head -20)
+$(cat "$SANDBOX/results/run.log")"
+grep -qF "it was kept at $held/VaultSync for Mac.app" "$SANDBOX/results/run.log" || fail "the setup does not say where it kept it:
+$(cat "$SANDBOX/results/run.log")"
+grep -q "build: vaultsync offered-268-takeback\$" "$SANDBOX/taken-away/Contents/MacOS/vaultsync" || fail "this run's app the other hand moved away was changed"
+kept=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.replaced.*')
+{ [ -n "$kept" ] && grep -q "build: vaultsync installed-268-takeback\$" "$kept/VaultSync for Mac.app/Contents/MacOS/vaultsync"; } ||
+	fail "the app installed before is not kept where it was set aside:
+$(find "$APPS" 2>&1 | head -20)"
+rm -rf "$installed" "$held" "$kept" "$SANDBOX/taken-away"
+pass "a take-back moves this run's nested app into a folder of its own and keeps anything else there"
+
+# The set-aside rename fails, or Ctrl-C comes before it happened: what
+# stands at the place is the app installed before, as it was — the setup
+# says nothing of something else there, and leaves nothing behind.
+for how in FAIL_MV_ASIDE INT_BEFORE_ASIDE; do
+	make_app "$APPS" eu.vaultsync.desktop "installed-268-$how" 0.10.0
+	release_with "offered-268-$how" "" 0.10.0
+	before=$(tree "$APPS")
+	if (export "$how=1"; mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+		fail "$how: an update whose set-aside did not happen must stop"
+	fi
+	[ "$before" = "$(tree "$APPS")" ] || fail "$how: the app installed before was changed, or something was left:
+$(find "$APPS" 2>&1 | head -20)"
+	if grep -q -e "Something else" -e "cannot be told" -e "could not be put back" "$SANDBOX/results/run.log"; then
+		fail "$how: the setup says something untrue about the app at the place:
+$(cat "$SANDBOX/results/run.log")"
+	fi
+	if [ "$how" = FAIL_MV_ASIDE ]; then
+		grep -q "Could not move the installed VaultSync for Mac aside — nothing was changed" "$SANDBOX/results/run.log" ||
+			fail "a failed set-aside does not say so:
+$(cat "$SANDBOX/results/run.log")"
+	fi
+	[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "$how left temporary files: $(ls -A "$SANDBOX/tmp")"
+	rm -rf "$installed"
+done
+pass "a set-aside that did not happen leaves the app installed before, and says nothing untrue"
+
+# Something that is not VaultSync for Mac, set aside in the instant before
+# the rename, cannot be put back: it is named as what it is, never as the
+# VaultSync for Mac installed before.
+rm -rf "$SANDBOX/moved-away"
+make_app "$APPS" eu.vaultsync.desktop installed-268-foreign-back 0.10.0
+release_with offered-268-foreign-back "" 0.10.0
+if (FOREIGN_AT_ASIDE="$SANDBOX/moved-away" FAIL_MV_BACK=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an update that set aside another bundle must stop"
+fi
+kept=$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.replaced.*')
+{ [ -n "$kept" ] && grep -q "com.example.other" "$kept/VaultSync for Mac.app/Contents/Info.plist"; } || fail "the bundle set aside is not kept:
+$(find "$APPS" 2>&1 | head -20)"
+grep -qF "What was set aside from $installed (it is not VaultSync for Mac) could not be put back: it is at $kept/VaultSync for Mac.app" "$SANDBOX/results/run.log" ||
+	fail "the bundle that could not be put back is not named as what it is:
+$(cat "$SANDBOX/results/run.log")"
+if grep -q "The VaultSync for Mac installed before" "$SANDBOX/results/run.log"; then
+	fail "another bundle is called the VaultSync for Mac installed before:
+$(cat "$SANDBOX/results/run.log")"
+fi
+rm -rf "$installed" "$kept" "$SANDBOX/moved-away"
+pass "another bundle that cannot be put back is named as what it is"
+
+# A bundle with another identifier takes the place while the downloaded
+# agent runs: the setup looks at the place again before it asks the
+# installed agent its version, so that bundle's program never runs.
+rm -rf "$SANDBOX/moved-away"
+cat >"$SANDBOX/swap-on-version.sh" <<SWAP
+place="$APPS/VaultSync for Mac.app"
+"$REAL_MV" "\$place" "$SANDBOX/moved-away" || exit 1
+mkdir -p "\$place/Contents/MacOS"
+"$REAL_SED" -e 's/eu\\.vaultsync\\.desktop/com.example.other/' "$REPO_ROOT/desktop/macos/Info.plist" >"\$place/Contents/Info.plist"
+printf '#!/bin/sh\n: >"%s"\necho "vaultsync 9.9.9 (Syncthing 2.1.7)"\n' "$SANDBOX/results/foreign-ran" >"\$place/Contents/MacOS/vaultsync"
+chmod 755 "\$place/Contents/MacOS/vaultsync"
+SWAP
+make_app "$APPS" eu.vaultsync.desktop installed-268-on-version 0.10.0
+release_with offered-268-on-version "" 0.10.0
+rm -f "$SANDBOX/results/foreign-ran"
+if (SWAP_ON_VERSION="$SANDBOX/swap-on-version.sh" mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an update whose place was taken while the download's agent ran must stop"
+fi
+[ ! -e "$SANDBOX/results/foreign-ran" ] || fail "the program of a bundle that is not VaultSync for Mac was run"
+grep -q "is not VaultSync for Mac" "$SANDBOX/results/run.log" || fail "the refusal does not say why:
+$(cat "$SANDBOX/results/run.log")"
+grep -q "com.example.other" "$installed/Contents/Info.plist" || fail "the bundle at the place was changed"
+[ -z "$(find "$APPS" -maxdepth 1 -name '.VaultSync for Mac.app.*')" ] || fail "something was set aside or left unpacked: $(ls -A "$APPS")"
+grep -q "build: vaultsync installed-268-on-version\$" "$SANDBOX/moved-away/Contents/MacOS/vaultsync" || fail "the app moved away was changed"
+rm -rf "$installed" "$SANDBOX/moved-away" "$SANDBOX/swap-on-version.sh"
+pass "a bundle that takes the place while the download's agent runs is refused before its program runs"
 
 # A VaultSync for Mac newer than the release the link offers — from a
 # release withdrawn after it reached this Mac, say — is never replaced by
@@ -1759,55 +2746,53 @@ $(cat "$SANDBOX/results/run.log")"
 pass "a download that is not VaultSync for Mac, or does not match, installs nothing"
 
 # A first install whose move into place fails says that nothing was
-# installed — there was nothing before to stay.
+# installed — there was nothing before to stay. Interrupted right after the
+# move, this run's app goes again.
 rm -rf "$installed"
 release_with first-try
-if (FAIL_MV_PARTIAL=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+if (FAIL_MV_UNPACKED=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
 	fail "a failed first install must stop the setup"
 fi
 grep -q "nothing was installed" "$SANDBOX/results/run.log" || fail "a failed first install does not say so:
 $(cat "$SANDBOX/results/run.log")"
 [ -z "$(ls -A "$APPS")" ] || fail "a failed first install left something: $(ls -A "$APPS")"
-pass "a first install that cannot be moved into place leaves nothing and says so"
+if (INT_AFTER_PLACE=1 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
+	fail "an interrupted first install must stop the setup"
+fi
+[ -z "$(ls -A "$APPS")" ] || fail "an interrupted first install left something: $(ls -A "$APPS")"
+[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "an interrupted first install left temporary files: $(ls -A "$SANDBOX/tmp")"
+pass "a first install that cannot be moved into place, or is interrupted right after, leaves nothing"
 
 # An app another account installed (its owner another — the id stand-in
 # makes this account another one): left alone, and this account's goes into
 # ~/Applications.
-if [ "$("$REAL_ID" -u)" != 0 ]; then
-	release_with theirs
-	make_app "$APPS" eu.vaultsync.desktop another-accounts
-	chmod 555 "$installed/Contents/MacOS" "$installed/Contents" "$installed"
-	before=$(tree "$APPS")
-	(FAKE_UID=4243 mac_setup) >"$SANDBOX/results/run.log" 2>&1 || { chmod -R u+w "$APPS"; fail "the setup beside another account's app failed:
+release_with theirs
+make_app "$APPS" eu.vaultsync.desktop another-accounts
+chmod 555 "$installed/Contents/MacOS" "$installed/Contents" "$installed"
+before=$(tree "$APPS")
+(FAKE_UID=4243 mac_setup) >"$SANDBOX/results/run.log" 2>&1 || { chmod -R u+w "$APPS"; fail "the setup beside another account's app failed:
 $(cat "$SANDBOX/results/run.log")"; }
-	[ "$before" = "$(tree "$APPS")" ] || { chmod -R u+w "$APPS"; fail "another account's app was touched"; }
-	chmod -R u+w "$APPS"
-	[ "$(cat "$AGENT_SELF")" = "$HOME/Applications/VaultSync for Mac.app/Contents/MacOS/vaultsync" ] || fail "not run from ~/Applications beside another account's app: $(cat "$AGENT_SELF")"
-	rm -rf "$installed" "$HOME/Applications"
-	pass "an app this account cannot replace stays, and this account's goes into ~/Applications"
-else
-	pass "the other-account case skipped (root writes anywhere)"
-fi
+[ "$before" = "$(tree "$APPS")" ] || { chmod -R u+w "$APPS"; fail "another account's app was touched"; }
+chmod -R u+w "$APPS"
+[ "$(cat "$AGENT_SELF")" = "$HOME/Applications/VaultSync for Mac.app/Contents/MacOS/vaultsync" ] || fail "not run from ~/Applications beside another account's app: $(cat "$AGENT_SELF")"
+rm -rf "$installed" "$HOME/Applications"
+pass "an app this account cannot replace stays, and this account's goes into ~/Applications"
 
 # Applications this account may not write to: ~/Applications. An app already
 # in ~/Applications is updated there even when Applications is writable.
-if [ "$("$REAL_ID" -u)" != 0 ]; then
-	release_with fourth
-	chmod 555 "$APPS"
-	mac_setup >"$SANDBOX/results/run.log" 2>&1 || { chmod 755 "$APPS"; fail "the setup into ~/Applications failed:
+release_with fourth
+chmod 555 "$APPS"
+mac_setup >"$SANDBOX/results/run.log" 2>&1 || { chmod 755 "$APPS"; fail "the setup into ~/Applications failed:
 $(cat "$SANDBOX/results/run.log")"; }
-	chmod 755 "$APPS"
-	[ "$(cat "$AGENT_SELF")" = "$HOME/Applications/VaultSync for Mac.app/Contents/MacOS/vaultsync" ] || fail "not run from ~/Applications: $(cat "$AGENT_SELF")"
-	release_with fifth
-	mac_setup >"$SANDBOX/results/run.log" 2>&1 || fail "the update in ~/Applications failed:
+chmod 755 "$APPS"
+[ "$(cat "$AGENT_SELF")" = "$HOME/Applications/VaultSync for Mac.app/Contents/MacOS/vaultsync" ] || fail "not run from ~/Applications: $(cat "$AGENT_SELF")"
+release_with fifth
+mac_setup >"$SANDBOX/results/run.log" 2>&1 || fail "the update in ~/Applications failed:
 $(cat "$SANDBOX/results/run.log")"
-	[ "$(cat "$AGENT_MARK")" = fifth ] || fail "the app in ~/Applications was not updated: $(cat "$AGENT_MARK")"
-	[ -z "$(ls -A "$APPS")" ] || fail "the update went into Applications instead: $(ls -A "$APPS")"
-	rm -rf "$HOME/Applications"
-	pass "without write access to Applications the app goes into ~/Applications, and is updated there"
-else
-	pass "the ~/Applications case skipped (root writes anywhere)"
-fi
+[ "$(cat "$AGENT_MARK")" = fifth ] || fail "the app in ~/Applications was not updated: $(cat "$AGENT_MARK")"
+[ -z "$(ls -A "$APPS")" ] || fail "the update went into Applications instead: $(ls -A "$APPS")"
+rm -rf "$HOME/Applications"
+pass "without write access to Applications the app goes into ~/Applications, and is updated there"
 
 # The new app is unpacked beside its place, so putting it there is a rename
 # within one folder — never a copy across disks that could stop halfway —
@@ -1861,208 +2846,63 @@ pass "an unusable TMPDIR does not stop the setup"
 # VaultSync for Mac in ~/Applications that this account cannot replace
 # (locked), with Applications not writable: the setup stops and says why,
 # instead of running an app the agent passes over.
-if [ "$("$REAL_ID" -u)" != 0 ]; then
-	release_with eighth
-	mkdir -p "$HOME/Applications"
-	mv "$installed" "$HOME/Applications/VaultSync for Mac.app"
-	locked="$HOME/Applications/VaultSync for Mac.app"
-	chmod 555 "$locked/Contents/MacOS" "$locked/Contents" "$locked"
-	chmod 555 "$APPS"
-	before=$(tree "$HOME/Applications")
-	if mac_setup >"$SANDBOX/results/run.log" 2>&1; then
-		chmod 755 "$APPS"
-		chmod -R u+w "$HOME/Applications"
-		fail "a setup beside a locked app must stop"
-	fi
+release_with eighth
+mkdir -p "$HOME/Applications"
+mv "$installed" "$HOME/Applications/VaultSync for Mac.app"
+locked="$HOME/Applications/VaultSync for Mac.app"
+chmod 555 "$locked/Contents/MacOS" "$locked/Contents" "$locked"
+chmod 555 "$APPS"
+before=$(tree "$HOME/Applications")
+if mac_setup >"$SANDBOX/results/run.log" 2>&1; then
 	chmod 755 "$APPS"
-	[ "$before" = "$(tree "$HOME/Applications")" ] || { chmod -R u+w "$HOME/Applications"; fail "the locked app was touched"; }
 	chmod -R u+w "$HOME/Applications"
-	grep -q "is locked (Finder → Get Info → Locked). Unlock it" "$SANDBOX/results/run.log" || fail "the refusal does not say why:
-$(cat "$SANDBOX/results/run.log")"
-	rm -rf "$HOME/Applications"
-	pass "a locked app in ~/Applications stops the setup with the reason"
-
-	# The same app locked in an Applications folder this account may change:
-	# it stops too — never a second app in ~/Applications that would take the
-	# service away from it.
-	release_with tenth
-	make_app "$APPS" eu.vaultsync.desktop locked-own
-	chmod 555 "$installed/Contents/MacOS" "$installed/Contents" "$installed"
-	before=$(tree "$APPS")
-	if mac_setup >"$SANDBOX/results/run.log" 2>&1; then
-		chmod -R u+w "$APPS"
-		fail "a setup beside a locked app of this account's must stop"
-	fi
-	[ "$before" = "$(tree "$APPS")" ] || { chmod -R u+w "$APPS"; fail "the locked app was touched"; }
-	chmod -R u+w "$APPS"
-	grep -q "is locked (Finder → Get Info → Locked). Unlock it" "$SANDBOX/results/run.log" || fail "the refusal does not say why:
-$(cat "$SANDBOX/results/run.log")"
-	[ ! -e "$HOME/Applications/VaultSync for Mac.app" ] || fail "a second app went into ~/Applications beside a locked one"
-	rm -rf "$installed" "$HOME/Applications"
-	pass "a locked app of this account's stops the setup in either Applications folder"
-else
-	pass "the locked-app case skipped (root writes anywhere)"
+	fail "a setup beside a locked app must stop"
 fi
+chmod 755 "$APPS"
+[ "$before" = "$(tree "$HOME/Applications")" ] || { chmod -R u+w "$HOME/Applications"; fail "the locked app was touched"; }
+chmod -R u+w "$HOME/Applications"
+grep -q "is locked (Finder → Get Info → Locked). Unlock it" "$SANDBOX/results/run.log" || fail "the refusal does not say why:
+$(cat "$SANDBOX/results/run.log")"
+rm -rf "$HOME/Applications"
+pass "a locked app in ~/Applications stops the setup with the reason"
+
+# The same app locked in an Applications folder this account may change:
+# it stops too — never a second app in ~/Applications that would take the
+# service away from it.
+release_with tenth
+make_app "$APPS" eu.vaultsync.desktop locked-own
+chmod 555 "$installed/Contents/MacOS" "$installed/Contents" "$installed"
+before=$(tree "$APPS")
+if mac_setup >"$SANDBOX/results/run.log" 2>&1; then
+	chmod -R u+w "$APPS"
+	fail "a setup beside a locked app of this account's must stop"
+fi
+[ "$before" = "$(tree "$APPS")" ] || { chmod -R u+w "$APPS"; fail "the locked app was touched"; }
+chmod -R u+w "$APPS"
+grep -q "is locked (Finder → Get Info → Locked). Unlock it" "$SANDBOX/results/run.log" || fail "the refusal does not say why:
+$(cat "$SANDBOX/results/run.log")"
+[ ! -e "$HOME/Applications/VaultSync for Mac.app" ] || fail "a second app went into ~/Applications beside a locked one"
+rm -rf "$installed" "$HOME/Applications"
+pass "a locked app of this account's stops the setup in either Applications folder"
 
 # This account's app in an Applications folder only an administrator may
 # change: the setup cannot replace it there and stops with the reason —
 # never a second app in ~/Applications, which would take the service away
 # from the one the person knows.
-if [ "$("$REAL_ID" -u)" != 0 ]; then
-	release_with ninth
-	make_app "$APPS" eu.vaultsync.desktop own-in-admin-folder
-	chmod 555 "$APPS"
-	before=$(tree "$APPS")
-	if mac_setup >"$SANDBOX/results/run.log" 2>&1; then
-		chmod 755 "$APPS"
-		fail "a setup beside its own app in an admin-only folder must stop"
-	fi
+release_with ninth
+make_app "$APPS" eu.vaultsync.desktop own-in-admin-folder
+chmod 555 "$APPS"
+before=$(tree "$APPS")
+if mac_setup >"$SANDBOX/results/run.log" 2>&1; then
 	chmod 755 "$APPS"
-	grep -q "is yours, but only an administrator may change that folder" "$SANDBOX/results/run.log" || fail "the refusal does not say why:
+	fail "a setup beside its own app in an admin-only folder must stop"
+fi
+chmod 755 "$APPS"
+grep -q "is yours, but only an administrator may change that folder" "$SANDBOX/results/run.log" || fail "the refusal does not say why:
 $(cat "$SANDBOX/results/run.log")"
-	[ "$before" = "$(tree "$APPS")" ] || fail "the app in the admin-only folder was touched"
-	[ ! -e "$HOME/Applications/VaultSync for Mac.app" ] || fail "a second app went into ~/Applications"
-	rm -rf "$installed" "$HOME/Applications"
-	pass "this account's app where only an administrator may replace it stops the setup with the reason"
-else
-	pass "the admin-only-folder case skipped (root writes anywhere)"
-fi
-
-# As root (sudo) the device path stops before anything: the service is the
-# account's that uses Obsidian, and as root every check of whose an app is
-# would pass.
-for os in Darwin Linux; do
-	if (FAKE_UID=0 FAKE_OS=$os FAKE_ARCH=arm64 FAKE_RELEASE="$MAC_RELEASE" VAULTSYNC_APPLICATIONS_DIR="$APPS" TMPDIR="$SANDBOX/tmp" \
-		sh "$SETUP_SH" --device --code tulip-anchor-07) >"$SANDBOX/results/run.log" 2>&1; then
-		fail "the device path ran as root on $os"
-	fi
-	grep -q "without sudo" "$SANDBOX/results/run.log" || fail "the root refusal on $os does not say why:
-$(cat "$SANDBOX/results/run.log")"
-done
-[ -z "$(ls -A "$APPS")" ] || fail "a refused root setup installed something: $(ls -A "$APPS")"
-pass "the device path refuses to run as root"
-
-# A Mac older than macOS 12 (#269): neither VaultSync for Mac nor the bare
-# agent runs there, and macOS 11's plutil called a valid download not
-# VaultSync for Mac. The setup stops before the release lookup with the
-# reason. The sw_vers stand-in sits in a folder of its own, used only here:
-# every other case meets the real one on a Mac and none on Linux, where CI
-# runs the branch without sw_vers. With SYSTEM_VERSION_COMPAT=1 it answers
-# 10.16, as macOS does from 11 on.
-SW_VERS_BIN="$SANDBOX/sw_vers-bin"
-mkdir -p "$SW_VERS_BIN"
-cat >"$SW_VERS_BIN/sw_vers" <<'SHIM'
-#!/usr/bin/env sh
-[ "$*" = "-productVersion" ] || exit 2
-[ -z "${FAKE_MACOS_FAILS:-}" ] || exit 1
-if [ "${SYSTEM_VERSION_COMPAT:-}" = 1 ]; then
-	echo 10.16
-	exit 0
-fi
-printf '%s\n' "$FAKE_MACOS"
-SHIM
-chmod +x "$SW_VERS_BIN/sw_vers"
-for v in 11.7.10 10.15.7 11; do
-	if out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=$v mac_setup --dry-run 2>&1); then
-		fail "the setup went on on macOS $v:
-$out"
-	fi
-	printf '%s\n' "$out" | grep -q "VaultSync for Mac needs macOS 12 or newer; this Mac has macOS $v\. Nothing was installed\.\$" ||
-		fail "the refusal on macOS $v does not say why:
-$out"
-	if printf '%s\n' "$out" | grep -q -e "VaultSync for Mac and Linux" -e "would download"; then
-		fail "the setup looked up or planned a release on macOS $v:
-$out"
-	fi
-done
-rm -f "$AGENT_SELF"
-# A subshell: assignments before a shell function outlive the call in sh.
-if (PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=11.7.10 mac_setup) >"$SANDBOX/results/run.log" 2>&1; then
-	fail "a real setup went on on macOS 11"
-fi
-grep -q "needs macOS 12 or newer" "$SANDBOX/results/run.log" || fail "the real refusal on macOS 11 does not say why:
-$(cat "$SANDBOX/results/run.log")"
-[ ! -e "$AGENT_SELF" ] || fail "an agent ran on macOS 11"
-[ -z "$(ls -A "$APPS")" ] || fail "a setup on macOS 11 installed something: $(ls -A "$APPS")"
-[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "a setup on macOS 11 left temporary files: $(ls -A "$SANDBOX/tmp")"
-# An exported SYSTEM_VERSION_COMPAT=1 does not hide macOS 11 behind 10.16.
-if out=$(PATH="$SW_VERS_BIN:$PATH" SYSTEM_VERSION_COMPAT=1 FAKE_MACOS=11.7.10 mac_setup --dry-run 2>&1); then
-	fail "SYSTEM_VERSION_COMPAT=1 hid macOS 11:
-$out"
-fi
-printf '%s\n' "$out" | grep -q "this Mac has macOS 11.7.10\." || fail "SYSTEM_VERSION_COMPAT=1 changed the version named:
-$out"
-pass "on a Mac older than macOS 12 the setup stops before the release lookup and says why"
-
-# It refuses only on proof: macOS 12 and later, a version it cannot read
-# (10.16 is the compatibility answer of macOS 11 and later), a failed sw_vers, and an exported SYSTEM_VERSION_COMPAT=1 on a newer Mac all
-# go on; on Linux sw_vers is never asked.
-for v in 12.0 12 26.5 27.2.1 10.16 10.16.1 99999999999999999999.0 011.0 "" "unknown" "abc.1"; do
-	out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=$v mac_setup --dry-run 2>&1) ||
-		fail "the setup stopped on macOS '$v':
-$out"
-	printf '%s\n' "$out" | grep -q "would run: $installed/Contents/MacOS/vaultsync setup --code <code>\$" ||
-		fail "the setup on macOS '$v' does not plan the setup:
-$out"
-done
-out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS_FAILS=1 mac_setup --dry-run 2>&1) ||
-	fail "a failed sw_vers stopped the setup:
-$out"
-out=$(PATH="$SW_VERS_BIN:$PATH" SYSTEM_VERSION_COMPAT=1 FAKE_MACOS=14.6 mac_setup --dry-run 2>&1) ||
-	fail "SYSTEM_VERSION_COMPAT=1 stopped the setup on macOS 14:
-$out"
-out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=11.0 sh "$SETUP_SH" --device --dry-run 2>&1) ||
-	fail "a sw_vers saying 11 stopped the setup on Linux:
-$out"
-[ -z "$(ls -A "$APPS")" ] || fail "a dry run installed something: $(ls -A "$APPS")"
-pass "macOS 12 and later, an unreadable version, a failed sw_vers and Linux go on"
-
-# A release without the app (desktop-v0.1.0): the bare agent, as before.
-rm -f "$MAC_RELEASE/VaultSync_darwin_arm64.zip"
-if command -v sha256sum >/dev/null 2>&1; then
-	(cd "$MAC_RELEASE" && sha256sum vaultsync_darwin_arm64 >SHA256SUMS)
-else
-	(cd "$MAC_RELEASE" && shasum -a 256 vaultsync_darwin_arm64 >SHA256SUMS)
-fi
-out=$(mac_setup --dry-run 2>&1) || fail "Mac dry-run without the app exited non-zero:
-$out"
-printf '%s\n' "$out" | grep -q "would download: $release/vaultsync_darwin_arm64 " ||
-	fail "without the app the Mac dry-run does not plan the bare agent:
-$out"
-printf '%s\n' "$out" | grep -q "would run: <temporary folder>/vaultsync setup --code <code>\$" ||
-	fail "without the app the Mac dry-run does not plan the setup from the download:
-$out"
-rm -f "$AGENT_ARGS" "$AGENT_SELF"
-mac_setup >"$SANDBOX/results/run.log" 2>&1 || fail "the bare-agent Mac setup failed:
-$(cat "$SANDBOX/results/run.log")"
-[ ! -e "$(cat "$AGENT_SELF")" ] || fail "the bare installer is still there: $(cat "$AGENT_SELF")"
-[ -z "$(ls -A "$APPS")" ] || fail "an app appeared without one in the release: $(ls -A "$APPS")"
-[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "the bare-agent Mac setup left temporary files: $(ls -A "$SANDBOX/tmp")"
-pass "a release without VaultSync for Mac sets up with the bare agent"
-
-# --- 4. Embedded compose = reviewed compose ----------------------------------
-
-awk '/^\tcat >"\$compose" <<'"'"'COMPOSE'"'"'$/{flag=1; next} /^COMPOSE$/{flag=0} flag' "$SETUP_SH" >"$SANDBOX/embedded.yml"
-if ! cmp -s "$SANDBOX/embedded.yml" "$COMPOSE"; then
-	diff -u "$COMPOSE" "$SANDBOX/embedded.yml" >&2 || true
-	fail "compose embedded in setup.sh differs from hub/docker-compose.yml"
-fi
-pass "embedded compose matches hub/docker-compose.yml"
-
-# --- Menu without a terminal must not hang or guess ---------------------------
-
-# setsid detaches from the controlling terminal so `ask` cannot read /dev/tty;
-# without it (macOS) the check would block on a developer's terminal, so skip.
-if command -v setsid >/dev/null 2>&1; then
-	if out=$(setsid sh "$SETUP_SH" --dry-run </dev/null 2>&1); then
-		fail "menu without a terminal must fail instead of guessing:
-$out"
-	fi
-	printf '%s\n' "$out" | grep -q -- "--device or --hub" || fail "no-terminal case does not name the flags:
-$out"
-	pass "menu without a terminal names --device/--hub and stops"
-else
-	pass "menu-without-terminal check skipped (no setsid on this platform)"
-fi
+[ "$before" = "$(tree "$APPS")" ] || fail "the app in the admin-only folder was touched"
+[ ! -e "$HOME/Applications/VaultSync for Mac.app" ] || fail "a second app went into ~/Applications"
+rm -rf "$installed" "$HOME/Applications"
+pass "this account's app where only an administrator may replace it stops the setup with the reason"
 
 echo "setup.sh dry-run smoke test: all checks passed"

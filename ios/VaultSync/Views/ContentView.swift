@@ -26,6 +26,7 @@ extension SyncthingManager.ConflictInfo: Hashable {
             && lhs.conflictPath == rhs.conflictPath
             && lhs.conflictDate == rhs.conflictDate
             && lhs.deviceShortID == rhs.deviceShortID
+            && lhs.thisDevice == rhs.thisDevice
     }
 
     func hash(into hasher: inout Hasher) {
@@ -60,6 +61,8 @@ struct ContentView: View {
     /// Non-error notice (e.g. "you selected a single vault") — its own alert so
     /// it is not presented under the "Error" title.
     @State private var infoMessage: String?
+    /// The info alert's title when a note brings its own (#341).
+    @State private var infoTitle: String?
     @State private var showInfoAlert = false
     @State private var shareTargetPickerFolder: SyncthingManager.PendingFolderInfo?
     @State private var pendingFilterSheetFolder: SyncthingManager.FolderInfo?
@@ -136,8 +139,8 @@ struct ContentView: View {
         } message: {
             Text(alertMessage ?? "")
         }
-        .alert(L10n.tr("Note"), isPresented: $showInfoAlert) {
-            Button("OK") { }
+        .alert(infoTitle ?? L10n.tr("Note"), isPresented: $showInfoAlert) {
+            Button("OK") { infoTitle = nil }
         } message: {
             Text(infoMessage ?? "")
         }
@@ -250,7 +253,7 @@ struct ContentView: View {
             }
             Button(L10n.tr("Cancel"), role: .cancel) { vaultPendingRemoval = nil }
         } message: { target in
-            Text(L10n.fmt("“%@” will stop syncing on this iPhone. Files already on your other devices are not deleted. To sync it here again later: wait ten seconds, close VaultSync in the app switcher and open it again, and accept it under Pending Shares once it shows there.", target.label))
+            Text(L10n.fmt("“%@” will stop syncing on this iPhone. Files already on your other devices are not deleted. To sync it here again later, accept it under Pending Shares once it shows there.", target.label))
         }
         .alert(
             L10n.tr("Sync into a folder that already contains files?"),
@@ -271,7 +274,7 @@ struct ContentView: View {
         .sheet(item: $shareTargetPickerFolder) { folder in
             ShareTargetPickerView(
                 shareLabel: folder.label.isEmpty ? folder.id : folder.label,
-                defaultName: VaultManager.sanitizeDirectoryName(folder.label.isEmpty ? folder.id : folder.label),
+                defaultName: VaultManager.shareFolderName(folderID: folder.id, label: folder.label),
                 eligibleVaults: vaultManager.eligibleShareTargets(syncthingManager: syncthingManager),
                 onConfirm: { targetName in
                     shareAccept.acceptManually(folder: folder, intoTargetNamed: targetName)
@@ -297,6 +300,13 @@ struct ContentView: View {
                 shareAccept.runAutomaticPass()
             }
         }
+        .onChange(of: syncthingManager.pendingFoldersUnreadable) { _, unreadable in
+            // The offers are read again: run the pass that was held while
+            // they could not be (#464) — the list may be the same as before.
+            if !unreadable {
+                shareAccept.runAutomaticPass()
+            }
+        }
         .onChange(of: shareAccept.alertMessage) { _, message in
             // The coordinator is host-agnostic (#92): whichever view is
             // mounted routes its one-shot messages into its own alert.
@@ -305,6 +315,24 @@ struct ContentView: View {
             alertMessage = message
             showAlert = true
         }
+        .onAcceptsAwaitingConfirmation(
+            note: shareAccept.noteAlert,
+            awaiting: syncthingManager.acceptsAwaitingConfirmation,
+            showNote: { note in
+                // A note, not a failure (#341): the info alert, under its title.
+                shareAccept.noteAlert = nil
+                infoTitle = note.title
+                infoMessage = note.message
+                showInfoAlert = true
+            },
+            awaitingChanged: {
+                // An accept the engine has not confirmed was settled (#341):
+                // once refused, the share is an ordinary pending one again.
+                if syncthingManager.pathSettlement.settled {
+                    shareAccept.runAutomaticPass()
+                }
+            }
+        )
         .onChange(of: syncthingManager.lastSyncTime, initial: true) { old, new in
             maybePresentRelayUpsell()
             maybePresentNotificationPrimer()
@@ -346,6 +374,8 @@ struct ContentView: View {
                         conflict: Self.uiAuditFixtureConflict,
                         syncthingManager: syncthingManager
                     )
+                case .serverSetup:
+                    RelayServerSetupView()
                 }
             }
         }
@@ -574,7 +604,7 @@ struct ContentView: View {
             hasSyncFolders: !syncthingManager.folders.isEmpty,
             hasUnresolvedIssues: !syncthingManager.unresolvedIssues.isEmpty,
             hasUnreachableFolders: !syncthingManager.unreachableFolders.isEmpty,
-            hasPendingShares: !syncthingManager.pendingFolders.isEmpty,
+            hasPendingShares: syncthingManager.pendingSharesNeedAttention,
             isSyncing: isSyncing,
             allVaultsUpToDate: !rows.isEmpty && rows.allSatisfy {
                 vaultState($0, unreachableIDs: unreachableIDs).label == .upToDate
@@ -695,6 +725,7 @@ struct ContentView: View {
     private enum UIAuditDetailFixture: String, Identifiable {
         case deviceRemoval
         case conflictResolve
+        case serverSetup
         var id: String { rawValue }
     }
 
@@ -705,13 +736,14 @@ struct ContentView: View {
     /// see UIAuditFixture. Compiled out of release builds.
     private func applyUIAuditFixture() {
         switch UIAuditFixture.active {
-        case UIAuditFixture.mergeConsent, UIAuditFixture.mergeConsentEarlierCopy:
+        case UIAuditFixture.mergeConsent, UIAuditFixture.mergeConsentEarlierCopy, UIAuditFixture.mergeConsentChanged:
             shareAccept.pendingMergeConfirmation = ShareAcceptCoordinator.MergeConfirmationRequest(
                 folder: SyncthingManager.PendingFolderInfo(
                     id: "uiaudit-vault",
                     label: "Life Notes",
                     offeredBy: []
                 ),
+                path: "/uiaudit/Life Notes",
                 targetName: "Life Notes",
                 targetInEarlierCopy: UIAuditFixture.active == UIAuditFixture.mergeConsentEarlierCopy
             )
@@ -762,7 +794,8 @@ struct ContentView: View {
     private func openDesignPreviewScreen() {
         let notes = DesignPreviewFixture.notesID
         switch DesignPreviewFixture.screen {
-        case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .syncing, .onboarding, .onboardingShare:
+        case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .vaultGoneOthersSync, .syncing, .onboarding, .onboardingShare,
+             .copyInPlace, .folderUnchecked, .sharedFolder, .nestedVault:
             break
         case .devices:
             selectedTab = .devices
@@ -771,16 +804,21 @@ struct ContentView: View {
             devicesPath = [.device(id: DesignPreviewFixture.serverID)]
         case .vault:
             syncPath = [.vault(id: notes)]
+        case .vaultFolderMissing, .copyInPlacePage, .folderUncheckedPage:
+            syncPath = [.vault(id: DesignPreviewFixture.workID)]
         case .conflicts:
             syncPath = [.vault(id: notes), .conflicts(folderID: notes, pathPrefix: nil)]
         case .conflict:
             syncPath = [
                 .vault(id: notes),
                 .conflicts(folderID: notes, pathPrefix: nil),
-                .conflict(folderID: notes, conflict: DesignPreviewFixture.conflict),
+                .conflict(folderID: notes, conflict: DesignPreviewFixture.openedConflict),
             ]
         case .relay:
             selectedTab = .relay
+        case .serverSetup:
+            selectedTab = .relay
+            uiAuditDetailFixture = .serverSetup
         case .settings:
             showSettings = true
         case .addHub:
@@ -1151,7 +1189,9 @@ struct ContentView: View {
         // with a context-free "Accept Pending Share" (#187 review). It still
         // drives the hero through the full list (`headerState`).
         let issues = syncthingManager.unresolvedIssues.filter { $0.kind != .pendingShares }
-        let unreachable = syncthingManager.unreachableFolders
+        // The cards judge by the selected folder the folder picker will ask
+        // with: none once access to it is lost (#310).
+        let unreachable = syncthingManager.unreachableFolders(selectedFolderReadable: vaultManager.isAccessible)
         let folderErrorIDs = folderErrorCardIDs(excluding: unreachable)
         if currentSyncError != nil || !unreachable.isEmpty || !folderErrorIDs.isEmpty || !issues.isEmpty {
             VaultSectionHeader(L10n.tr("Sync Issues"))
@@ -1273,7 +1313,10 @@ struct ContentView: View {
         for id in uniqueIDs {
             if let err = syncthingManager.rescanFolder(id: id) {
                 let folderName = syncthingManager.folders.first(where: { $0.id == id })?.label ?? id
-                let userError = mappedError(err, fallbackTitle: L10n.tr("Rescan Failed"))
+                let userError = SyncUserError.forRefusedRescan(
+                    rawMessage: err,
+                    vaultCard: syncthingManager.folderUserError(folderID: id)
+                )
                 failures.append(L10n.fmt("%@: %@", folderName, userError.message))
             }
         }
@@ -1392,7 +1435,7 @@ struct ContentView: View {
     private var pendingSharesSection: some View {
         let pendingFolders = syncthingManager.actionablePendingFolders
         let ignoredFolders = syncthingManager.ignoredPendingFolders
-        if !pendingFolders.isEmpty || !ignoredFolders.isEmpty {
+        if !pendingFolders.isEmpty || !ignoredFolders.isEmpty || syncthingManager.pendingFoldersUnreadable {
             VaultSectionHeader(L10n.tr("Pending Shares"))
             PendingSharesView(
                 pendingFolders: pendingFolders,
@@ -1400,7 +1443,9 @@ struct ContentView: View {
                 failureByFolderID: shareAccept.pendingShareFailures,
                 destinationByFolderID: pendingShareDestinationLines,
                 inFlightFolderIDs: shareAccept.pendingShareInFlight,
+                awaitingFolderIDs: Set(syncthingManager.acceptsAwaitingConfirmation.keys),
                 obsidianAccessible: vaultManager.isAccessible,
+                listUnreadable: syncthingManager.pendingFoldersUnreadable,
                 onAccept: { folder in
                     shareAccept.accept(folder, source: .manual)
                 },
@@ -1436,6 +1481,7 @@ struct ContentView: View {
             + syncthingManager.actionablePendingFolders.map { "share|\($0.id)|\($0.label)" }
             + syncthingManager.folders.map { "folder|\($0.id)|\($0.path)" }
             + shareAccept.pendingShareFailures.keys.sorted().map { "parked|\($0)" }
+            + syncthingManager.acceptsAwaitingConfirmation.keys.sorted().map { "awaiting|\($0)" }
     }
 
     /// Where each pending share would arrive, by the accept's own decision
@@ -1456,7 +1502,9 @@ struct ContentView: View {
             return holds
         }
         var lines: [String: PendingShareDestination.Line] = [:]
-        for folder in folders where shareAccept.pendingShareFailures[folder.id] == nil {
+        // Nor does one whose accept is queued: it says what it waits for (#341).
+        for folder in folders where shareAccept.pendingShareFailures[folder.id] == nil
+            && syncthingManager.acceptsAwaitingConfirmation[folder.id] == nil {
             let decision = vaultManager.previewShareDestination(
                 folderID: folder.id,
                 label: folder.label,
@@ -1498,9 +1546,10 @@ struct ContentView: View {
 
     /// Detected vaults no Syncthing folder syncs yet (#79). Shown as passive
     /// rows so a connected-but-not-yet-shared setup doesn't read as "no
-    /// vaults found" — the exact misdiagnosis from the #79 report.
+    /// vaults found" — the exact misdiagnosis from the #79 report. Listed by
+    /// name like the rows above them (#345).
     private var unsyncedVaultNames: [String] {
-        UnsyncedVaultsModel.derive(
+        let names = UnsyncedVaultsModel.derive(
             detectedVaults: vaultManager.detectedVaults,
             folderPathsCanonLower: Set(syncthingManager.folders.map {
                 Self.canonicalPath($0.path).lowercased()
@@ -1510,6 +1559,7 @@ struct ContentView: View {
             },
             refusedCopyRels: syncthingManager.refusedCopyRels
         )
+        return SyncthingManager.inDisplayOrder(names, name: { $0 }, id: { $0 })
     }
 
     /// Not navigable on purpose: the missing step (sharing) happens on the
@@ -1571,7 +1621,9 @@ struct ContentView: View {
     /// Build the displayed vault list from the detected vaults inside the synced
     /// Obsidian directory, mapped onto whichever Syncthing folder actually syncs
     /// them. Falls back to the folder itself when it isn't the Obsidian root
-    /// (per-vault sync, or the root is itself a single vault).
+    /// (per-vault sync, or the root is itself a single vault). Listed by the
+    /// name each row shows (#345): the rows of a whole-directory folder carry
+    /// the names of its vaults, not the folder's label.
     private var vaultRows: [VaultRowItem] {
         let base = vaultManager.obsidianBasePath.map(Self.canonicalPath)
         var rows: [VaultRowItem] = []
@@ -1597,7 +1649,7 @@ struct ContentView: View {
                 ))
             }
         }
-        return rows
+        return SyncthingManager.inDisplayOrder(rows, name: { SyncthingManager.sortableName($0.name) ?? $0.id }, id: \.id)
     }
 
     /// Normalize a path so the Syncthing folder path (stored at accept time) and
@@ -1932,7 +1984,10 @@ struct ContentView: View {
             // scan state from the engine, not a fixed timer.
             Button {
                 if let err = syncthingManager.rescanFolder(id: folder.id) {
-                    alertMessage = mappedError(err, fallbackTitle: L10n.tr("Rescan Failed")).userVisibleDescription
+                    alertMessage = SyncUserError.forRefusedRescan(
+                        rawMessage: err,
+                        vaultCard: syncthingManager.folderUserError(folderID: folder.id)
+                    ).userVisibleDescription
                     showAlert = true
                 }
             } label: {
@@ -2129,7 +2184,7 @@ struct ContentView: View {
 
 #Preview {
     let syncthing = SyncthingManager()
-    let vault = VaultManager()
+    let vault = VaultManager(environment: .live(syncthingManager: syncthing))
     ContentView(
         syncthingManager: syncthing,
         vaultManager: vault,
@@ -2139,4 +2194,26 @@ struct ContentView: View {
         ),
         hubLinkRouter: HubLinkRouter()
     )
+}
+
+private extension View {
+    /// The shell's two observers of an accept the engine has not confirmed
+    /// (#341) as one modifier: written as two more `onChange` calls in the
+    /// shell's chain, the chain is more than the compiler type-checks in
+    /// reasonable time.
+    func onAcceptsAwaitingConfirmation(
+        note: ShareAcceptNote?,
+        awaiting: [String: SyncthingManager.WaitingAccept],
+        showNote: @escaping (ShareAcceptNote) -> Void,
+        awaitingChanged: @escaping () -> Void
+    ) -> some View {
+        self
+            .onChange(of: note) { _, note in
+                guard let note else { return }
+                showNote(note)
+            }
+            .onChange(of: awaiting) { _, _ in
+                awaitingChanged()
+            }
+    }
 }

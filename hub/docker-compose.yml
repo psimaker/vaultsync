@@ -65,7 +65,7 @@ services:
     restart: unless-stopped
 
   notify:
-    image: ghcr.io/psimaker/vaultsync-notify:2.0.2
+    image: ghcr.io/psimaker/vaultsync-notify:2.0.3
     # Distinct from the `vaultsync-notify` container the notify.sh installer
     # creates for a pre-existing Syncthing, so both can coexist on one host.
     container_name: vaultsync-hub-notify

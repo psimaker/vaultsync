@@ -9,6 +9,7 @@ import (
 
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/events"
+	"github.com/syncthing/syncthing/lib/model"
 )
 
 // EventInfo is a simplified event for the bridge.
@@ -64,6 +65,7 @@ func GetConnectionsJSON() string {
 			Paused:    dev.Paused,
 		})
 	}
+	sortDeviceInfos(conns)
 
 	data, err := json.Marshal(conns)
 	if err != nil {
@@ -388,6 +390,21 @@ func parseFolderErrorEntries(raw interface{}) []folderErrorEntry {
 func classifyFolderErrorReason(message string) string {
 	msg := strings.ToLower(message)
 	switch {
+	// The engine's own text for a folder whose index ID cannot be read, so
+	// that its changes have no name (fork patch 008, decision 087). The
+	// folder's health check asks for the name before CheckPath, so this
+	// text never carries a refusal of the directory, and no other reason's
+	// words may claim it.
+	case strings.Contains(msg, strings.ToLower(model.ErrNoVersionName.Error())):
+		return "folder_index_unreadable"
+	// The engine's refusals of a folder's directory by its record (#329,
+	// decision 084), before the words a read error inside them may carry. A
+	// read that failed is no finding about the directory and has a reason of
+	// its own.
+	case strings.Contains(msg, folderNotItsDirectory):
+		return "folder_not_its_directory"
+	case strings.Contains(msg, folderDirectoryUnchecked):
+		return "folder_directory_unchecked"
 	case strings.Contains(msg, "permission denied"),
 		strings.Contains(msg, "operation not permitted"),
 		strings.Contains(msg, "access denied"):

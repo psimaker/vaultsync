@@ -611,38 +611,83 @@ check_app_place() {
 		fail "$1 is not VaultSync for Mac (its bundle identifier is ${id:-not readable}) — it was not replaced. Move it elsewhere, then run the setup again."
 }
 
+# inode_of PATH prints the inode number of PATH itself (a link's own, not
+# what it leads to): ls -di, which BSD and GNU share (find -printf and stat
+# do not). The number leads the first line, whatever the name holds. It
+# fails, printing nothing, when that cannot be read as a number.
+inode_of() {
+	# shellcheck disable=SC2012 # ls -di is the one inode reading BSD and GNU share
+	inode=$(ls -di -- "$1" 2>/dev/null | awk 'NR == 1 { print $1 }') || return 1
+	case "$inode" in
+		"" | *[!0-9]*) return 1 ;;
+	esac
+	printf '%s\n' "$inode"
+}
+
+# own_app_at_place: what stands at APP is the app this run unpacked. Moving
+# it into place is one rename, never a copy (it is unpacked beside its
+# place), and a rename keeps the inode, which install_app reads before the
+# move (NEW_INODE). An inode that cannot be read, there or here, is not
+# this run's: such an app is never removed (#268).
+own_app_at_place() {
+	{ [ -n "$NEW_INODE" ] && [ -d "$APP" ] && [ ! -L "$APP" ]; } || return 1
+	at_place=$(inode_of "$APP") || return 1
+	[ "$at_place" = "$NEW_INODE" ]
+}
+
 # Where an update of the app stands (STAGE), set before each step: aside
 # — the installed app is being set aside as REPLACED, in a folder of its
 # own beside it (ASIDE, new for this run, so the name is free); placing —
 # the new app is being moved into its place; restoring — the set-aside app
-# is being moved back; placed — the new one is in place. A move across
-# disks copies, and a full disk, an I/O error, Ctrl-C, a closed Terminal or
-# a logout can stop any step halfway — restore_app's too, which a second
-# signal then enters again. restore_app — run by the traps and by a failed
-# move — undoes what the stage leaves, deciding from what is on disk:
-# before placed, whatever stands at the app's place came from this run, so
-# it goes and the set-aside app is put back (a first install leaves
-# nothing); restoring only finishes that move, so it never removes the app
-# it put back; once placed, the set-aside app goes. What it cannot put back
-# it says where it is. It clears STAGE, so the EXIT trap after another trap
-# undoes nothing twice. The background service and the menu-bar app never
-# lose their program to an interrupted update.
+# is being moved back; placed — the new one is in place. Each step is one
+# rename; a failed one, Ctrl-C, a closed Terminal or a logout can stop the
+# update between any two of them — restore_app too, which a second signal
+# then enters again. restore_app — run by the traps and by a failed move —
+# undoes what the stage leaves, deciding from what is on disk. Before
+# placed it removes the app at the place only when it is this run's own
+# (own_app_at_place): what another setup at the same time, or the person,
+# put there stays, and is named (decision 053 (6), #268). The set-aside app
+# goes back only into an empty place; where it cannot, it stays where it
+# was set aside, and is named. A first install leaves nothing. restoring
+# only finishes that move, so it never removes the app it put back; once
+# placed, the set-aside app goes. It clears STAGE, so the EXIT trap after
+# another trap undoes nothing twice. The background service and the
+# menu-bar app never lose their program to an interrupted update.
 STAGE=""
 ASIDE=""
 REPLACED=""
 UNPACKED=""
+NEW_INODE=""
 restore_app() {
 	case "$STAGE" in
 		aside | placing)
 			if [ -n "$REPLACED" ] && { [ -e "$REPLACED" ] || [ -L "$REPLACED" ]; }; then
-				rm -rf "$APP" 2>/dev/null || true
-				STAGE=restoring
-				put_back
-			elif [ "$STAGE" = placing ]; then
+				set_aside=1
+			else
+				set_aside=""
+			fi
+			if [ "$STAGE" = aside ] && [ -z "$set_aside" ]; then
+				# The set-aside did not happen (it failed, or the signal came
+				# first): what stands at the place is the app installed before,
+				# as it was. Nothing to undo, nothing to say.
+				:
+			elif own_app_at_place; then
 				rm -rf "$APP" 2>/dev/null || true
 				if [ -e "$APP" ] || [ -L "$APP" ]; then
-					warn "Part of a VaultSync for Mac that could not be installed stays at $APP — move it to the Trash."
+					warn "The VaultSync for Mac this setup was installing could not be removed from $APP — move it to the Trash."
 				fi
+			elif ! inode_of "$APP" >/dev/null && { [ -e "$APP" ] || [ -L "$APP" ]; }; then
+				warn "Whether what is at $APP now is the VaultSync for Mac this setup was installing cannot be told — it was left as it is."
+			elif [ -e "$APP" ] || [ -L "$APP" ]; then
+				warn "Something else is at $APP now — another setup at the same time? It was left as it is."
+				in_it=$(inode_of "$APP/$APP_NAME") || in_it=""
+				if [ -n "$NEW_INODE" ] && [ "$in_it" = "$NEW_INODE" ]; then
+					warn "The VaultSync for Mac this setup was installing is inside it, at $APP/$APP_NAME — move it to the Trash."
+				fi
+			fi
+			if [ -n "$set_aside" ]; then
+				STAGE=restoring
+				put_back
 			fi
 			;;
 		restoring)
@@ -658,15 +703,21 @@ restore_app() {
 	STAGE=""
 }
 
-# put_back moves the set-aside app back to its place — only into an empty
+# put_back moves what was set aside back to its place — only into an empty
 # one: mv would move it into a folder standing there — and says where it is
-# when it cannot.
+# when it cannot, as what it is: the VaultSync for Mac installed before, or
+# something else that took the place in the instant before the set-aside.
 put_back() {
 	{ [ -e "$REPLACED" ] || [ -L "$REPLACED" ]; } || return 0
+	if [ ! -L "$REPLACED" ] && [ "$(bundle_id "$REPLACED")" = "$APP_ID" ]; then
+		what="The VaultSync for Mac installed before"
+	else
+		what="What was set aside from $APP (it is not VaultSync for Mac)"
+	fi
 	if [ -e "$APP" ] || [ -L "$APP" ]; then
-		warn "The VaultSync for Mac installed before could not be put back: $APP could not be removed. It is at $REPLACED — move what is at $APP to the Trash, then move it there."
+		warn "$what could not be put back, because $APP is not free. It is at $REPLACED — once $APP is free, move it there."
 	elif ! mv "$REPLACED" "$APP" 2>/dev/null; then
-		warn "The VaultSync for Mac installed before could not be put back: it is at $REPLACED — move it to $APP."
+		warn "$what could not be put back: it is at $REPLACED — move it to $APP."
 	fi
 }
 
@@ -803,16 +854,36 @@ install_app() {
 		UNPACKED=""
 		return 0
 	fi
-	[ ! -e "$APP" ] || keep_newer_app "$2" "$new_line"
+	if [ -e "$APP" ] || [ -L "$APP" ]; then
+		# Again before the installed agent is asked its version: a bundle
+		# that took the place while the download's agent ran is refused
+		# before its own program runs.
+		check_app_place "$APP"
+		keep_newer_app "$2" "$new_line"
+	fi
+	# Read before anything moves: without it no app at the place is known to
+	# be this run's, and none would be removed (own_app_at_place).
+	NEW_INODE=$(inode_of "$new") ||
+		fail "Could not read the downloaded VaultSync for Mac in $2 — nothing was changed; a VaultSync already installed keeps running."
 	if [ -e "$APP" ]; then
 		ASIDE=$(mktemp -d "$2/.$APP_NAME.replaced.XXXXXXXX") ||
 			fail "Could not move the installed VaultSync for Mac aside — nothing was changed."
+		# Again: something else may have taken the place since the look
+		# above, while the installed agent ran (#268).
+		check_app_place "$APP"
 		REPLACED="$ASIDE/$APP_NAME"
 		STAGE=aside
 		mv "$APP" "$REPLACED" || {
 			restore_app
 			fail "Could not move the installed VaultSync for Mac aside — nothing was changed."
 		}
+		# And what was set aside: something else that took the place in the
+		# instant after that look goes back (only into an empty place), and
+		# is never replaced.
+		if [ -L "$REPLACED" ] || [ "$(bundle_id "$REPLACED")" != "$APP_ID" ]; then
+			restore_app
+			fail "Something else was put at $APP while VaultSync for Mac was being installed — it was not replaced. Run the setup again once that is done."
+		fi
 	fi
 	STAGE=placing
 	if ! mv "$new" "$APP"; then
@@ -827,12 +898,34 @@ install_app() {
 		fail "Could not install VaultSync for Mac into $2 — nothing was installed."
 	fi
 	if [ -e "$APP/$APP_NAME" ] || [ -L "$APP/$APP_NAME" ]; then
-		# Something took the app's place after the checks above — another
-		# setup at the same time, say — and mv put this app inside it. Taken
-		# back out; what stands there is not this run's, so nothing removes
-		# it, and the app set aside stays where it is.
-		mv "$APP/$APP_NAME" "$new" 2>/dev/null ||
-			warn "The new VaultSync for Mac could not be taken back out of $APP — it is at $APP/$APP_NAME."
+		# VaultSync for Mac holds no entry of its own name at its top, so
+		# one there says the move went inside something that took the
+		# app's place after the checks above — another setup at the same
+		# time, say. The update stops, and the app set aside stays where
+		# it is. Taken back out only when it carries this run's inode; one
+		# that cannot be told to be this run's is left as it is. Nothing at that name: the move put
+		# this app at the place, as it reported, and the update goes on —
+		# also when the look at the place cannot tell whose the app there
+		# is: one not known to be this run's is only never removed.
+		nested=$(inode_of "$APP/$APP_NAME") || nested=""
+		if [ -n "$nested" ] && [ "$nested" = "$NEW_INODE" ]; then
+			# Taken out into a folder of its own beside the place — never
+			# into the unpack folder, which the exit removes — and removed
+			# only once it carries this run's inode there: what another hand
+			# put at that name in the instant since the look stays there,
+			# and is named.
+			held=$(mktemp -d "$2/.$APP_NAME.held.XXXXXXXX") || held=""
+			if [ -z "$held" ] || ! mv "$APP/$APP_NAME" "$held/$APP_NAME" 2>/dev/null; then
+				[ -z "$held" ] || rmdir "$held" 2>/dev/null || true
+				warn "The new VaultSync for Mac could not be taken back out of $APP — it is at $APP/$APP_NAME."
+			elif [ "$(inode_of "$held/$APP_NAME" || echo none)" = "$NEW_INODE" ]; then
+				rm -rf "$held"
+			else
+				warn "What was at $APP/$APP_NAME when this setup took its app back out is not known to be that app — it was kept at $held/$APP_NAME."
+			fi
+		else
+			warn "What is at $APP/$APP_NAME is not known to be the VaultSync for Mac this setup was installing — it was left as it is."
+		fi
 		STAGE=""
 		if [ -n "$REPLACED" ] && { [ -e "$REPLACED" ] || [ -L "$REPLACED" ]; }; then
 			warn "The VaultSync for Mac installed before is at $REPLACED."
@@ -845,6 +938,7 @@ install_app() {
 	UNPACKED=""
 	ASIDE=""
 	REPLACED=""
+	NEW_INODE=""
 }
 
 # --- 2) Hub ------------------------------------------------------------------
@@ -886,6 +980,257 @@ syncthing_start_hint() {
 	info "  If the Syncthing log above says the config file version is newer than supported,"
 	info "  this Hub's Syncthing is on 2.x: set VAULTSYNC_HUB_SYNCTHING_IMAGE=$SYNCTHING_IMAGE_NEW"
 	info "  in $HUB_DIR/.env and run the setup again ($SYNCTHING_LINE_DOC)."
+}
+
+# The page section on moving a Hub to 2.x, for the messages about a
+# conversion.
+SYNCTHING_MOVE_DOC="https://github.com/psimaker/vaultsync/blob/main/docs/hub.md#move-your-hub-to-syncthing-2x"
+
+# log_clean_sed: a sed script that deletes, byte for byte under LC_ALL=C,
+# the UTF-8 forms of what acts on a terminal or reorders what it shows,
+# beyond C0 and DEL (tr removes those): the C1 controls U+0080 to U+009F,
+# the line and paragraph separators U+2028 and U+2029, and the
+# bidirectional controls U+061C, U+200E, U+200F, U+202A to U+202E and
+# U+2066 to U+2069. Literal bytes, no ranges, so BSD, GNU and busybox sed
+# agree. A lone byte 0x80 to 0x9F stays: it is part of most multi-byte
+# characters, and a UTF-8 terminal does not act on it alone.
+log_clean_sed() {
+	lc_n=128
+	while [ "$lc_n" -le 159 ]; do
+		# shellcheck disable=SC2059 # the format is the byte sequence
+		printf "s/\\302\\$(printf '%03o' "$lc_n")//g\n"
+		lc_n=$((lc_n + 1))
+	done
+	for lc_seq in '\342\200\250' '\342\200\251' '\330\234' '\342\200\216' '\342\200\217' \
+		'\342\200\252' '\342\200\253' '\342\200\254' '\342\200\255' '\342\200\256' \
+		'\342\201\246' '\342\201\247' '\342\201\250' '\342\201\251'; do
+		# shellcheck disable=SC2059 # the format is the byte sequence
+		printf "s/$lc_seq//g\n"
+	done
+}
+
+# show_log SERVICE: the last 30 lines a container of the stack wrote, on
+# stderr, without the characters that act on a terminal or reorder what it
+# shows (log_clean_sed): a log line holds names people chose. Tabs and line
+# ends stay.
+show_log() {
+	$DOCKER compose --project-directory "$HUB_DIR" logs --no-color --tail 30 "$1" 2>&1 |
+		LC_ALL=C tr -d '\000-\010\013-\037\177' |
+		LC_ALL=C sed -e "$(log_clean_sed)" >&2 || true
+}
+
+# syncthing_health: the first line of the Hub's Syncthing's answer to its
+# health endpoint, in HEALTH_FIRST; fails when it cannot be asked (stopped,
+# restarting, an image without curl). Asked inside the container with the
+# curl its healthcheck uses. While Syncthing 2.x converts a 1.x database it
+# answers every request with HTTP 200 and a body whose first line is
+# SYNCTHING_CONVERTING, its log after it; 1.30.0 has no such state, and both
+# lines answer with JSON otherwise (decision 090). Nothing else of the
+# answer is kept.
+SYNCTHING_CONVERTING="*** Database migration in progress ***"
+syncthing_health() {
+	HEALTH_FIRST=""
+	health=$($DOCKER compose --project-directory "$HUB_DIR" exec -T syncthing \
+		curl -fsS -m 10 http://127.0.0.1:8384/rest/noauth/health 2>/dev/null) || return 1
+	HEALTH_FIRST=$(printf '%s\n' "$health" | sed -n 1p)
+}
+
+# syncthing_look: one look at the Hub's Syncthing container. Docker is asked
+# up to three times, a second apart; it fails only when it could not be
+# asked at all. It leaves in SYNCTHING_STATE whether the container runs and
+# since when ("gone" when there is none), and from the container's log since
+# that start: in SYNCTHING_TRIES how many times a conversion began, failed
+# or its engine exited, and in CONVERSION_FILES the file count of the latest
+# progress line, digits only. Syncthing's monitor starts an engine that
+# ended again inside the same container, which the start time does not
+# show: measured with 2.1.7, an engine killed with SIGKILL logs "Syncthing
+# exited", and the next one a second "Migrating old-style database".
+syncthing_look() {
+	sl_try=1
+	while :; do
+		if sl_id=$($DOCKER compose --project-directory "$HUB_DIR" ps -a -q syncthing 2>/dev/null); then
+			if [ -z "$sl_id" ]; then
+				SYNCTHING_STATE=gone
+				SYNCTHING_TRIES=0
+				CONVERSION_FILES=""
+				return 0
+			fi
+			if SYNCTHING_STATE=$($DOCKER inspect -f '{{.State.Running}} {{.State.StartedAt}}' "$sl_id" 2>/dev/null) &&
+				sl_log=$($DOCKER compose --project-directory "$HUB_DIR" logs --no-color --since "${SYNCTHING_STATE#* }" syncthing 2>/dev/null); then
+				SYNCTHING_TRIES=$(printf '%s\n' "$sl_log" | grep -c -e 'Migrating old-style database' -e 'Failed to migrate' -e 'Syncthing exited' || true)
+				CONVERSION_FILES=$(printf '%s\n' "$sl_log" | sed -n 's/.*Still migrating folder (.* files=\([0-9][0-9]*\) .*/\1/p' | tail -1)
+				return 0
+			fi
+		fi
+		[ "$sl_try" -lt 3 ] || return 1
+		sl_try=$((sl_try + 1))
+		sleep 1
+	done
+}
+
+# epoch_now: seconds since 1970, or nothing where date cannot say.
+epoch_now() {
+	epoch=$(date +%s 2>/dev/null) || epoch=""
+	case "$epoch" in "" | *[!0-9]*) epoch="" ;; esac
+	printf '%s' "$epoch"
+}
+
+# How long the wait follows a conversion: an hour. The slowest conversions
+# measured took 11 to 12 1/2 minutes (about 50,000 files, Syncthing held to
+# a fiftieth of a CPU); an hour is about five times that, and still an end
+# for a run nobody watches (a script, a dropped session). A look during a
+# conversion sleeps CONVERSION_LOOK_SLEEP, so CONVERSION_LOOKS_MAX looks
+# take an hour at least and, with what Docker takes to answer, about two at
+# most: the end without a usable clock. The clock ends the wait at the hour
+# where it moved as looks can (60 s each at most), so a clock that jumps
+# ahead ends nothing at once, and one that stands or goes back leaves the
+# end to the count.
+CONVERSION_WAIT_LIMIT=3600
+CONVERSION_LOOK_SLEEP=10
+CONVERSION_LOOKS_MAX=360
+
+# The ways a wait during a conversion ends without the Hub answering. None
+# names the 1.x-on-2.x hint: Syncthing runs 2.x here. Syncthing's log is
+# shown where Syncthing ended on the way, because it says why (decision 090
+# point 7), and nowhere else: not after the hour, on Ctrl-C or when Docker
+# cannot be asked.
+conversion_stopped() { # container | engine
+	trap - HUP INT TERM
+	show_log syncthing
+	if [ "$1" = engine ]; then
+		info "Syncthing's engine ended inside its container while it converted this Hub's database to 2.x, and the conversion starts over from the beginning. The log above says why: a full disk reads \"database or disk is full\", an engine killed for want of memory \"signal: killed\"."
+	else
+		info "Syncthing's container stopped or started again while Syncthing converted this Hub's database to 2.x. The log above says why; a full disk reads \"database or disk is full\"."
+	fi
+	info "  Syncthing keeps the 1.x database until a conversion is complete: once the cause is fixed, run the setup again."
+	info "  What else you can do, going back to 1.x among it: $SYNCTHING_MOVE_DOC"
+	fail "The Hub did not become ready."
+}
+
+# The command to see where a conversion stands, and what to do after it.
+conversion_where() {
+	info "  Where it stands:  cd $(sh_quote "$HUB_DIR") && $DOCKER compose logs --tail 3 syncthing"
+	info "  Run the setup again later: it waits for a conversion again, or finds the Hub ready and prints a pairing code."
+}
+
+conversion_wait_ended() {
+	trap - HUP INT TERM
+	info "Syncthing had not finished converting this Hub's database after $((CONVERSION_WAIT_LIMIT / 60)) minutes."
+	conversion_where
+	fail "Setup stopped waiting for the conversion."
+}
+
+conversion_docker_unasked() {
+	trap - HUP INT TERM
+	info "Docker could not be asked about Syncthing's container, three times in a row, while Syncthing converted this Hub's database."
+	conversion_where
+	fail "Setup stopped waiting for the conversion."
+}
+
+conversion_wait_interrupted() {
+	trap - HUP INT TERM
+	printf '%s\n' \
+		"Setup stopped waiting. That does not stop Syncthing: it goes on converting this Hub's database in its container." \
+		"  Where it stands:  cd $(sh_quote "$HUB_DIR") && $DOCKER compose logs --tail 3 syncthing" \
+		"  Run the setup again later for a pairing code." >&2 || true
+	exit "$1"
+}
+
+# wait_for_hub: until the Hub answers `vaultsync-hub status`, 45 tries, 2 s
+# apart. While Syncthing converts a 1.x database (decision 090) the Hub
+# cannot answer, for minutes on a slow machine; those looks are not tries.
+# The conversion begins with the first answer that is SYNCTHING_CONVERTING
+# and lasts until an answer that is not (one that cannot be asked meanwhile
+# changes nothing). Meanwhile each look also looks at Syncthing's container
+# (syncthing_look), setup says what happens, shows how far it is every
+# second look, and stops waiting when the container stops or starts again,
+# when an engine ended inside it, when Docker cannot be asked, or after the
+# hour; Ctrl-C ends the wait, not the conversion. Any other answer, or
+# none, is a try as before. A Hub that never answers is explained by the
+# hub's own log: Syncthing passed its healthcheck before the hub started,
+# and the 1.x-on-2.x hint belongs to a failed start (#364).
+wait_for_hub() {
+	tries=0
+	conv_looks=0 # looks since this conversion was seen; 0: none going on
+	conv_seen=""
+	conv_started="" # the container's state when the conversion was first seen
+	conv_tries=0
+	conv_t0=""
+	until $DOCKER compose --project-directory "$HUB_DIR" exec -T hub vaultsync-hub status >/dev/null 2>&1; do
+		if [ "$conv_looks" -gt 0 ]; then
+			syncthing_look || conversion_docker_unasked
+			if [ -z "$conv_started" ]; then
+				# The first look could not be read: this one is the base.
+				conv_started="$SYNCTHING_STATE"
+				conv_tries="$SYNCTHING_TRIES"
+			elif [ "$SYNCTHING_STATE" != "$conv_started" ]; then
+				conversion_stopped container
+			elif [ "$SYNCTHING_TRIES" -gt "$conv_tries" ]; then
+				conversion_stopped engine
+			fi
+		fi
+		if syncthing_health; then
+			answered=1
+		else
+			answered=""
+		fi
+		if [ "$HEALTH_FIRST" = "$SYNCTHING_CONVERTING" ] || { [ "$conv_looks" -gt 0 ] && [ -z "$answered" ]; }; then
+			conv_looks=$((conv_looks + 1))
+			if [ "$conv_looks" = 1 ]; then
+				conv_seen=1
+				conv_started=""
+				if syncthing_look; then
+					conv_started="$SYNCTHING_STATE"
+					conv_tries="$SYNCTHING_TRIES"
+				fi
+				conv_t0=$(epoch_now)
+				trap 'conversion_wait_interrupted 129' HUP
+				trap 'conversion_wait_interrupted 130' INT
+				trap 'conversion_wait_interrupted 143' TERM
+				info "Syncthing 2.x is converting this Hub's database from 1.x. The Hub answers once that is done, and setup waits for it."
+				info "  On a large vault or a slow machine this takes minutes. Ctrl-C ends the wait, not the conversion."
+			else
+				[ "$conv_looks" -lt "$CONVERSION_LOOKS_MAX" ] || conversion_wait_ended
+				conv_now=$(epoch_now)
+				if [ -n "$conv_t0" ] && [ -n "$conv_now" ] &&
+					[ $((conv_now - conv_t0)) -ge "$CONVERSION_WAIT_LIMIT" ] &&
+					[ $((conv_now - conv_t0)) -le $((conv_looks * 60)) ]; then
+					conversion_wait_ended
+				fi
+				if [ $((conv_looks % 2)) = 0 ]; then
+					info "  Still converting${CONVERSION_FILES:+: $CONVERSION_FILES files so far in the vault it is on}."
+				fi
+			fi
+			sleep "$CONVERSION_LOOK_SLEEP"
+		else
+			if [ "$conv_looks" -gt 0 ]; then
+				conv_looks=0
+				conv_started=""
+				trap - HUP INT TERM
+			fi
+			tries=$((tries + 1))
+			if [ "$tries" -ge 45 ]; then
+				show_log hub
+				fail "The Hub did not become ready. The log above explains why; fix it and re-run."
+			fi
+			sleep 2
+		fi
+	done
+	trap - HUP INT TERM
+	# The Hub answers only once Syncthing's own API does, so the conversion
+	# is over.
+	[ -z "$conv_seen" ] || info "Syncthing has finished converting."
+}
+
+# hub_ready_lines: what a Hub setup ends with once the Hub answers.
+hub_ready_lines() {
+	info ""
+	info "✓ Hub is running."
+	$DOCKER compose --project-directory "$HUB_DIR" exec -T hub vaultsync-hub status | sed -n '2p'
+	$DOCKER compose --project-directory "$HUB_DIR" exec -T hub vaultsync-hub code
+	info "  Web UI (advanced):  ssh -L $GUI_PORT:127.0.0.1:$GUI_PORT <this host>, then http://127.0.0.1:$GUI_PORT"
+	info "  New code any time:  cd $HUB_DIR && docker compose exec hub vaultsync-hub code"
+	info ""
 }
 
 write_hub_files() {
@@ -988,7 +1333,7 @@ services:
     restart: unless-stopped
 
   notify:
-    image: ghcr.io/psimaker/vaultsync-notify:2.0.2
+    image: ghcr.io/psimaker/vaultsync-notify:2.0.3
     # Distinct from the `vaultsync-notify` container the notify.sh installer
     # creates for a pre-existing Syncthing, so both can coexist on one host.
     container_name: vaultsync-hub-notify
@@ -1100,6 +1445,16 @@ setup_hub() {
 		existing_gui=$(sed -n 's/^GUI_PORT=//p' "$HUB_DIR/.env" | tail -1)
 		[ -z "$existing_sync" ] || SYNC_PORT="$existing_sync"
 		[ -z "$existing_gui" ] || GUI_PORT="$existing_gui"
+		# A run during a conversion changes nothing on the stack: a new image
+		# or a changed service would have up -d recreate Syncthing's
+		# container and start the conversion over (decision 090). It waits
+		# for the conversion instead, as a setup run ends.
+		if [ "$DRY_RUN" = 0 ] && syncthing_health && [ "$HEALTH_FIRST" = "$SYNCTHING_CONVERTING" ]; then
+			info "Setup changes nothing on this Hub while its Syncthing converts the database: a new start of its container would begin the conversion again."
+			wait_for_hub
+			hub_ready_lines
+			return 0
+		fi
 		offer_newer_hub_image "$HUB_DIR/.env"
 		if ! grep -qs '^VAULTSYNC_HUB_SYNCTHING_IMAGE=' "$HUB_DIR/.env"; then
 			info "Your Hub's Syncthing follows the 1.x line, which gets no more fixes. Setup leaves it there:"
@@ -1158,29 +1513,12 @@ setup_hub() {
 	install_staged_hub_files
 	end_hub_edits
 	if ! $DOCKER compose --project-directory "$HUB_DIR" up -d; then
-		$DOCKER compose --project-directory "$HUB_DIR" logs --tail 30 syncthing >&2 || true
+		show_log syncthing
 		syncthing_start_hint
 		fail "The Hub did not start. The log above explains why; fix it and re-run."
 	fi
-
-	i=0
-	until $DOCKER compose --project-directory "$HUB_DIR" exec -T hub vaultsync-hub status >/dev/null 2>&1; do
-		i=$((i + 1))
-		[ "$i" -lt 45 ] || {
-			$DOCKER compose --project-directory "$HUB_DIR" logs --tail 30 syncthing hub >&2 || true
-			syncthing_start_hint
-			fail "The Hub did not become ready. The log above explains why; fix it and re-run."
-		}
-		sleep 2
-	done
-
-	info ""
-	info "✓ Hub is running."
-	$DOCKER compose --project-directory "$HUB_DIR" exec -T hub vaultsync-hub status | sed -n '2p'
-	$DOCKER compose --project-directory "$HUB_DIR" exec -T hub vaultsync-hub code
-	info "  Web UI (advanced):  ssh -L $GUI_PORT:127.0.0.1:$GUI_PORT <this host>, then http://127.0.0.1:$GUI_PORT"
-	info "  New code any time:  cd $HUB_DIR && docker compose exec hub vaultsync-hub code"
-	info ""
+	wait_for_hub
+	hub_ready_lines
 }
 
 # --- 1) Obsidian device ------------------------------------------------------

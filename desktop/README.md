@@ -29,6 +29,7 @@ service and the menu-bar app's start at login from VaultSync for Mac).
 | `cloud.go` | the cloud-folder block (iCloud Drive, OneDrive, Dropbox, Google Drive, Nextcloud) |
 | `overlap.go` | overlap on disk (symlinks, case, file identity) and the read-only look at the user's own Syncthing |
 | `service.go` | LaunchAgent / systemd user unit, install, stop/start, uninstall; on a Mac the menu-bar app's start at login (`eu.vaultsync.tray`) |
+| `startlock.go` | `start.lock`: one `start`, `stop` or removal of the background service at a time, each for its look and act on the service manager (decision 098) |
 | `appbundle.go`, `appbundle_*.go` | whether this program runs from VaultSync for Mac installed in Applications, this account's — then the service runs from the app and ends when the app goes to the Trash (decision 053) |
 | `status.go` | `status`: service, engine, Hub connection, each vault's state on both sides — as text and as the report the socket serves |
 | `control.go` | the control socket (`agent.sock`, decision 049): the running agent answers status, pause, resume and pair for the terminal and the menu-bar app |
@@ -49,6 +50,24 @@ The pairing protocol, the Syncthing REST client and the device-side accept
 guard come from the Hub's module (`hub/pairing`, `hub/syncthing`, `hub/join`)
 through `replace github.com/psimaker/vaultsync/hub => ../hub`.
 
+## Where VaultSync's folder is
+
+The agent and the menu-bar app find VaultSync's folder the same way
+(`internal/layout`): `~/Library/Application Support/VaultSync` on a Mac; on
+Linux `$XDG_STATE_HOME/vaultsync`, or `~/.local/state/vaultsync` when that
+variable is not set or not an absolute path, each from its own
+environment. `setup` writes the folder it used into the background service
+(`run --state-dir`, in the LaunchAgent or the systemd unit), so the service
+never reads the variable. The menu-bar app does, unless it is started with
+`--state-dir` and an absolute path, as VaultSync for Mac's start at login
+does. On Linux you start it yourself, and a desktop session without the
+`XDG_STATE_HOME` setup ran with makes it read another folder: the menu then
+says that VaultSync is not set up, while `vaultsync status` in setup's shell
+answers. `systemctl --user cat vaultsync` names the folder after
+`--state-dir`; start the menu-bar app with it, from a terminal or an
+autostart entry, as
+[`docs/hub.md`](../docs/hub.md#desktop-agent-macos-and-linux) shows.
+
 ## Run the tests
 
 ```sh
@@ -65,7 +84,7 @@ k=$(sed -n 's/^const keepEngineFrom = "\(v[0-9.]*\)"$/\1/p' pins.go)
 curl -fsSLO "https://github.com/syncthing/syncthing/releases/download/$k/syncthing-linux-amd64-$k.tar.gz"
 VAULTSYNC_DESKTOP_SYNCTHING_ARCHIVE=$PWD/syncthing-linux-amd64-$v.tar.gz \
 VAULTSYNC_DESKTOP_SYNCTHING_KEPT_ARCHIVE=$PWD/syncthing-linux-amd64-$k.tar.gz \
-  go test . -run '^TestIssue175_(E2E|RealArchive)|^TestIssue267_E2E|^TestIssue413_E2E' -count=1 -v
+  go test . -run '^TestIssue175_(E2E|RealArchive)|^TestIssue267_E2E|^TestIssue413_E2E|^TestIssue419_E2E' -count=1 -v
 ```
 
 On a Mac, use `syncthing-macos-arm64-$v.zip` (or `-amd64`).
@@ -74,8 +93,7 @@ On a Mac, use `syncthing-macos-arm64-$v.zip` (or `-amd64`).
 
 What a person meets of this agent goes into [CHANGELOG.md](CHANGELOG.md), one
 `## [X.Y.Z] — YYYY-MM-DD` section per release, and so does what the setup
-link's **1) Obsidian device** changes, with the note that it is live once
-merged: the setup link serves `main`. The repository's root changelog is the
+link's **1) Obsidian device** changes. The repository's root changelog is the
 iOS app's, the helper's and that of the setup link's **2) Hub**, and
 [hub/CHANGELOG.md](../hub/CHANGELOG.md) that of the Hub's releases. A change
 that spans every component goes into the root changelog, with one line here

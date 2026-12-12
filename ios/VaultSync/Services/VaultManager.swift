@@ -57,7 +57,25 @@ final class VaultManager {
         var hasBookmark: @MainActor () -> Bool
         var scanVaults: @MainActor (URL) -> [String]?
         var cleanupLegacyBookmarks: @MainActor () -> Void
+        /// Which other vaults sync in the selected folder (#310, decision
+        /// 060), asked by the grant before it takes a folder other than the
+        /// selected one. The argument is the selected folder's path, nil
+        /// when none is selected or it cannot be read.
+        var selectedFolderVaults: @MainActor (String?) -> SyncthingManager.SelectedFolderVaults
 
+        /// The environment the app runs with: the rule asked of the manager
+        /// that runs the engine. `VaultSyncApp` builds its `VaultManager`
+        /// with this one.
+        @MainActor
+        static func live(syncthingManager: SyncthingManager) -> Self {
+            var environment = live
+            environment.selectedFolderVaults = { syncthingManager.vaultsSyncingInSelectedFolder(selectedRoot: $0) }
+            return environment
+        }
+
+        /// Without a manager that runs the engine the rule answers as for an
+        /// engine that is not running: nothing selected, nothing is cut off;
+        /// a selected folder, and nothing can be told.
         @MainActor
         static var live: Self {
             Self(
@@ -100,6 +118,15 @@ final class VaultManager {
                         BookmarkService.deleteBookmark(identifier: id)
                         logger.info("Cleaned up legacy bookmark")
                     }
+                },
+                selectedFolderVaults: { root in
+                    SyncthingManager.vaultsSyncing(
+                        inSelectedFolder: root,
+                        engineRunning: false,
+                        pathsSettled: false,
+                        folderListPending: false,
+                        folders: []
+                    )
                 }
             )
         }
@@ -123,6 +150,9 @@ final class VaultManager {
     /// the folder they live in can be granted again after its permission was
     /// lost or the device was restored.
     func grantAccess(url: URL, engineHasFolders: Bool = false) -> String? {
+        if let refusal = anotherFolderRefusal(for: url) {
+            return refusal
+        }
         let priorLease = foregroundLease
         let reusesPriorLease = priorLease.map {
             $0.isActive && environment.sameResource($0.url, url)
@@ -181,6 +211,46 @@ final class VaultManager {
 
         logger.info("Obsidian directory access granted (selectedFolderIsVault=\(advisory.pickedFolderIsVault))")
         return nil
+    }
+
+    /// Every folder picker ends in `grantAccess`, and the grant asks here
+    /// before it touches anything: a folder other than the selected one is
+    /// taken only while no other vault syncs in the selected one (#310,
+    /// decision 060). A new selection replaces the one grant those vaults
+    /// are read through and cuts them off from the folder they live in. The
+    /// selected folder itself is always taken again — that renews the
+    /// grant and cuts nothing off — and so is any folder while none is
+    /// selected or the selected one cannot be read.
+    private func anotherFolderRefusal(for url: URL) -> String? {
+        let selected = isAccessible ? obsidianDirectoryURL : nil
+        if let selected, Self.isSameFolder(selected, url, sameResource: environment.sameResource) {
+            return nil
+        }
+        switch environment.selectedFolderVaults(selected?.path) {
+        case .known(let vaults) where vaults.isEmpty:
+            return nil
+        case .known:
+            logger.info("Refused another folder while vaults are set up in the selected one")
+            return L10n.tr("Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first.")
+        case .unknown:
+            // Not only while VaultSync starts: also while a path reconcile
+            // runs, as on a return to the app.
+            logger.info("Refused another folder while it cannot be told which vaults are set up in the selected one")
+            return L10n.tr("VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment.")
+        }
+    }
+
+    /// The folder picker hands out a path the stored selection may spell
+    /// otherwise (`/var` and `/private/var`); the data volume is
+    /// case-folding.
+    static func isSameFolder(
+        _ selected: URL,
+        _ picked: URL,
+        sameResource: @MainActor (URL, URL) -> Bool
+    ) -> Bool {
+        sameResource(selected, picked)
+            || FolderPathReconciler.canonical(selected.path).lowercased()
+                == FolderPathReconciler.canonical(picked.path).lowercased()
     }
 
     // MARK: - Restore on Launch
@@ -489,22 +559,33 @@ final class VaultManager {
     /// two shares can never be merged into one directory and pushed back to both
     /// peers (issue #45). See `resolveSharePath` for the exact mapping rule.
     ///
-    /// `mergeConfirmed` must be false unless the user explicitly confirmed
-    /// syncing into an existing directory that already holds content: without
-    /// it, a target holding anything beyond `.obsidian` yields
-    /// `.needsMergeConfirmation` instead of an accept (#54) — the engine would
-    /// otherwise merge two content sets and push the mix to every peer.
+    /// A target holding anything beyond `.obsidian` yields `.needsMergeConfirmation`
+    /// (#54) unless it is `confirmedPath`, the path a merge question named and the
+    /// user said yes to; a share now placed elsewhere is `.placementChanged` (#552).
     func acceptPendingShare(
         folder: SyncthingManager.PendingFolderInfo,
         syncthingManager: SyncthingManager,
-        mergeConfirmed: Bool
+        confirmedPath: String? = nil
     ) -> PendingShareAcceptOutcome {
+        // An accept of this share the engine has not confirmed yet is
+        // settled before anything is decided (#341): one that landed
+        // meanwhile is this accept having worked, and one still queued
+        // would only get the same answer — and its folder, holding the
+        // engine's marker by now, would read as one with files.
+        switch syncthingManager.settleAwaitedAccept(folder.id) {
+        case .landed:
+            return .accepted
+        case .stillQueued:
+            return .notConfirmed(note: SyncthingManager.acceptNotConfirmedNote)
+        case .notAwaited, .gone:
+            break
+        }
         let placement: SharePlacement
         switch sharePlacement(
             folderID: folder.id,
             label: folder.label,
             syncthingManager: syncthingManager,
-            mergeConfirmed: mergeConfirmed
+            confirmedPath: confirmedPath
         ) {
         case .refused(let message):
             return .refused(message: message)
@@ -512,6 +593,17 @@ final class VaultManager {
             placement = decided
         }
         let decision = placement.decision
+        if let confirmedPath,
+           case .changed(let targetName, let holdsFiles) = Self.placementAfterConfirmation(
+               confirmedPath: confirmedPath,
+               decision: decision
+           ) {
+            // Placed again on the inputs of this moment, the share goes
+            // elsewhere than the question named: the yes is not consent for
+            // that folder, and nothing is accepted (#552).
+            logger.info("Share not accepted: its folder changed while the merge question was open (holdsFiles=\(holdsFiles))")
+            return .placementChanged(targetName: targetName, holdsFiles: holdsFiles)
+        }
         let folderName = placement.folderName
         let manualTarget = placement.manualTarget
         let manualTargetConsented = placement.manualTargetConsented
@@ -528,12 +620,12 @@ final class VaultManager {
             // pending until the user acts.
             logger.error("Refusing share because no safe location exists (manual=\(manualTarget != nil), rootIsVault=\(rootIsVault), occupiedCount=\(occupied.count))")
             return .refused(message: message)
-        case .requiresMergeConfirmation(_, let targetName):
+        case .requiresMergeConfirmation(let targetPath, let targetName):
             // The label-derived target already holds content the engine would
             // merge with the share and push to every peer (#54). Only an
             // explicit, informed accept may do that — hand the decision back.
             logger.info("Share needs merge confirmation")
-            return .needsMergeConfirmation(targetName: targetName)
+            return .needsMergeConfirmation(path: targetPath, targetName: targetName)
         case .path(let resolved):
             path = resolved
         }
@@ -541,18 +633,28 @@ final class VaultManager {
         // The local vault keeps the user's chosen name when one exists; the
         // share label on the offering devices is untouched either way (#52).
         let label = manualTarget ?? folderName
-        logger.info("Accepting share (manual=\(manualTarget != nil), rootIsVault=\(rootIsVault), occupiedCount=\(occupied.count), mergeConfirmed=\(mergeConfirmed))")
+        logger.info("Accepting share (manual=\(manualTarget != nil), rootIsVault=\(rootIsVault), occupiedCount=\(occupied.count), confirmed=\(confirmedPath != nil))")
 
-        // A manual target recorded under this selected folder is recorded
-        // consent (#52/006); otherwise only the user's fresh confirmation may
-        // open the Go hard floor.
         if let err = syncthingManager.acceptPendingFolder(
             folderID: folder.id,
             label: label,
             path: path,
             root: basePath,
-            allowNonEmpty: manualTargetConsented || mergeConfirmed
+            consentedPath: Self.bridgeConsent(
+                path: path,
+                manualTargetConsented: manualTargetConsented,
+                confirmedPath: confirmedPath
+            )
         ) {
+            if let note = SyncthingManager.acceptNotConfirmedNote(forAnswer: err) {
+                // Not a refusal: the accept may still land (#341). What
+                // follows any confirmed accept runs in the manager once it
+                // lands. The chosen name is recorded only below, for an
+                // accept answered in time: it is consent for later accepts
+                // into that directory (#52), and a late landing is not
+                // checked again when it lands (#517).
+                return .notConfirmed(note: note)
+            }
             return .refused(message: Self.presentable(engineRefusal: err))
         }
 
@@ -566,21 +668,9 @@ final class VaultManager {
             )
         }
 
-        // Record where this folder lives relative to the Obsidian root so its
-        // absolute path can be re-derived after an iOS container change (#25).
-        // Derive from the resolved path, not the share name, so the whole-dir
-        // and subdirectory cases are both captured correctly. If the resolved
-        // path unexpectedly isn't under the root, leave the mapping unset and
-        // let the next launch's reconcile backfill it, rather than mislabeling a
-        // subdirectory as the whole directory.
-        if let rel = FolderPathReconciler.relativeIfUnder(
-            FolderPathReconciler.canonical(path),
-            root: FolderPathReconciler.canonical(basePath)
-        ) {
-            FolderPathReconciler.setRel(rel, forFolder: folder.id)
-        }
-
-        scanForVaults()
+        // The path mapping (#25), the vault scan and the rest of what follows
+        // a confirmed accept ran in the manager's accept, the same steps a
+        // late landing gets (#341).
         logger.info("Auto-accepted pending share")
         return .accepted
     }
@@ -611,22 +701,16 @@ final class VaultManager {
         folderID: String,
         label: String,
         syncthingManager: SyncthingManager,
-        mergeConfirmed: Bool
+        confirmedPath: String?
     ) -> SharePlacementResult {
-        let rawName = label.isEmpty ? folderID : label
-        let folderName = Self.sanitizeDirectoryName(rawName)
+        // The label as decision 089 point 8 cleans and cuts it, the ID where
+        // nothing is left (#320).
+        let ruleName = Self.shareFolderName(folderID: folderID, label: label)
 
         // A manually chosen target (#52) wins over the label-derived mapping.
         // The record survives folder removal, so remove + re-accept lands the
         // share back where the user put it, never silently at the label default.
         let manualTarget = ManualShareTargetStore.target(forFolder: folderID)
-
-        // The label has to name a folder only when the target is derived
-        // from it: a recorded target keeps its place whatever the offering
-        // device calls the share now.
-        guard manualTarget != nil || Self.isUsableDirectoryName(folderName) else {
-            return .refused(L10n.fmt("Invalid folder name: '%@'", rawName))
-        }
 
         guard let basePath = obsidianBasePath,
               let baseURL = obsidianDirectoryURL else {
@@ -649,6 +733,29 @@ final class VaultManager {
             FolderPathReconciler.canonical($0.path).lowercased()
         })
 
+        // A vault an earlier VaultSync accepted goes back to its folder
+        // (#320), before the rule's name is checked: a folder that lies
+        // there is a name that works.
+        let folderName = Self.placedShareFolderName(
+            ruleName: ruleName,
+            earlierName: Self.shareFolderNameBefore320(folderID: folderID, label: label),
+            rawRoot: basePath,
+            occupiedCanonLower: occupied,
+            canonicalize: FolderPathReconciler.canonical,
+            directoryExists: { path in
+                var isDirectory: ObjCBool = false
+                return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+                    && isDirectory.boolValue
+            }
+        )
+
+        // The label has to name a folder only when the target is derived
+        // from it: a recorded target keeps its place whatever the offering
+        // device calls the share now.
+        guard manualTarget != nil || Self.isUsableDirectoryName(folderName) else {
+            return .refused(L10n.fmt("Invalid folder name: '%@'", folderName))
+        }
+
         let decision = Self.resolveAcceptPath(
             manualTarget: manualTarget,
             manualTargetConsented: manualTargetConsented,
@@ -656,7 +763,7 @@ final class VaultManager {
             rootIsVault: rootIsVault,
             folderName: folderName,
             occupiedCanonLower: occupied,
-            mergeConfirmed: mergeConfirmed,
+            confirmedPath: confirmedPath,
             canonicalize: FolderPathReconciler.canonical,
             // Full listing, hidden entries included — a `.stfolder` marker or
             // hidden leftover is exactly what must disqualify a target (#54).
@@ -686,7 +793,7 @@ final class VaultManager {
         syncthingManager: SyncthingManager
     ) -> ShareTargetDecision? {
         guard isAccessible, obsidianBasePath != nil else { return nil }
-        switch sharePlacement(folderID: folderID, label: label, syncthingManager: syncthingManager, mergeConfirmed: false) {
+        switch sharePlacement(folderID: folderID, label: label, syncthingManager: syncthingManager, confirmedPath: nil) {
         case .refused(let message):
             return .refused(message: message)
         case .decided(let placement):
@@ -810,8 +917,8 @@ final class VaultManager {
     /// the resolved directory (label default or numeric-suffix
     /// disambiguation alike) already holds anything beyond `.obsidian`,
     /// accepting would merge two content sets and push the mix to every peer
-    /// (#54). Unless `mergeConfirmed` says the user explicitly approved that,
-    /// the decision is handed back as `.requiresMergeConfirmation` — never
+    /// (#54). Unless `confirmedPath` is that directory's path, which the user
+    /// said yes to, the decision is handed back as `.requiresMergeConfirmation` — never
     /// silently diverted to a different location (006's rejected fallback) and
     /// never silently merged. `listingFor` returns a directory's full listing
     /// (hidden entries included) or nil when it does not exist — injected so
@@ -829,10 +936,13 @@ final class VaultManager {
         rootIsVault: Bool,
         folderName: String,
         occupiedCanonLower: Set<String>,
-        mergeConfirmed: Bool,
+        confirmedPath: String?,
         canonicalize: (String) -> String,
         listingFor: (String) -> [String]?
     ) -> ShareTargetDecision {
+        func confirmed(_ candidate: String) -> Bool {
+            confirmedPath.map { samePath($0, candidate) } ?? false
+        }
         if let target = manualTarget {
             let candidate = (rawRoot as NSString).appendingPathComponent(target)
             if rootIsCompromised(rawRoot, occupiedCanonLower: occupiedCanonLower, canonicalize: canonicalize)
@@ -843,7 +953,7 @@ final class VaultManager {
                 ))
             }
             if !manualTargetConsented,
-               !mergeConfirmed,
+               !confirmed(candidate),
                let entries = listingFor(candidate),
                !isEmptyVaultListing(entries) {
                 return .requiresMergeConfirmation(path: candidate, targetName: target)
@@ -864,7 +974,7 @@ final class VaultManager {
             ))
         }
 
-        if !mergeConfirmed,
+        if !confirmed(path),
            let entries = listingFor(path),
            !isEmptyVaultListing(entries) {
             return .requiresMergeConfirmation(
@@ -873,6 +983,39 @@ final class VaultManager {
             )
         }
         return .path(path)
+    }
+
+    /// Two paths are the same only byte for byte, as Go's `==` compares them
+    /// in the bridge: Swift's `==` takes NFC and NFD for equal, and a yes for
+    /// one spelling is no yes for another (#552).
+    nonisolated static func samePath(_ a: String, _ b: String) -> Bool {
+        a.utf8.elementsEqual(b.utf8)
+    }
+
+    /// The path the bridge may combine with the share: the one the merge
+    /// question named once the user said yes to it, else a target recorded
+    /// under this selected folder (#52/006); the bridge refuses any other (#552).
+    nonisolated static func bridgeConsent(path: String, manualTargetConsented: Bool, confirmedPath: String?) -> String? {
+        if let confirmedPath { return confirmedPath }
+        return manualTargetConsented ? path : nil
+    }
+
+    /// What a yes to the merge question finds when the share is placed again
+    /// on the inputs of the yes (#552).
+    nonisolated static func placementAfterConfirmation(
+        confirmedPath: String,
+        decision: ShareTargetDecision
+    ) -> ConfirmedPlacement {
+        switch decision {
+        case .path(let path):
+            return samePath(path, confirmedPath)
+                ? .holds
+                : .changed(targetName: (path as NSString).lastPathComponent, holdsFiles: false)
+        case .requiresMergeConfirmation(let path, let targetName):
+            return samePath(path, confirmedPath) ? .holds : .changed(targetName: targetName, holdsFiles: true)
+        case .refused:
+            return .refused
+        }
     }
 
     /// Why a share has no folder of its own to go to, with the way out that
@@ -886,7 +1029,7 @@ final class VaultManager {
         canonicalize: (String) -> String
     ) -> String {
         if isAppDocumentsRoot(rawRoot), occupiedCanonLower.contains(canonicalize(rawRoot).lowercased()) {
-            return L10n.tr("A vault already syncs straight into the folder you selected, so no other vault can get a folder of its own there. Remove that vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, then accept that vault again under Pending Shares once it shows there — it gets its own folder. Accept this share after that.")
+            return L10n.tr("A vault already syncs straight into the folder you selected, so no other vault can get a folder of its own there. Remove that vault on this iPhone, then accept that vault again under Pending Shares once it shows there — it gets its own folder. Accept this share after that.")
         }
         return L10n.tr("This share needs its own folder, but the folder selected for VaultSync is itself a vault, so everything inside it belongs to that vault. Re-select the folder that contains your vaults (\"On My iPhone\" → \"Obsidian\") — new vaults then sync side by side instead of inside each other.")
     }
@@ -963,6 +1106,17 @@ final class VaultManager {
         intoTargetNamed targetName: String,
         syncthingManager: SyncthingManager
     ) -> String? {
+        // The same settling as the default path's (#341): a landed accept is
+        // done, one still queued gets its note, and no second folder is
+        // chosen for it.
+        switch syncthingManager.settleAwaitedAccept(folder.id) {
+        case .landed:
+            return nil
+        case .stillQueued:
+            return SyncthingManager.acceptNotConfirmedNote
+        case .notAwaited, .gone:
+            break
+        }
         guard let basePath = obsidianBasePath,
               let baseURL = obsidianDirectoryURL else {
             return L10n.tr("Obsidian directory not accessible.")
@@ -1006,9 +1160,15 @@ final class VaultManager {
                 label: sanitized,
                 path: path,
                 root: basePath,
-                allowNonEmpty: false
+                consentedPath: nil
             ) {
-                return Self.presentable(engineRefusal: err)
+                // Shown in the picker as it is, a note and not a refusal
+                // (#341). The choice is not recorded, also not once the
+                // accept lands: it is consent for later accepts into that
+                // directory (#52), and a late landing is not checked again
+                // when it lands (#517).
+                return SyncthingManager.acceptNotConfirmedNote(forAnswer: err)
+                    ?? Self.presentable(engineRefusal: err)
             }
             // Only a successful accept records the choice — a failed one must
             // not pin future auto-accepts to a target that never materialized.
@@ -1017,13 +1177,8 @@ final class VaultManager {
                 forFolder: folder.id,
                 underRoot: ManualShareTargetStore.rootKey(basePath)
             )
-            if let rel = FolderPathReconciler.relativeIfUnder(
-                FolderPathReconciler.canonical(path),
-                root: FolderPathReconciler.canonical(basePath)
-            ) {
-                FolderPathReconciler.setRel(rel, forFolder: folder.id)
-            }
-            scanForVaults()
+            // The path mapping and the vault scan ran in the manager's
+            // accept, as for a late landing (#341).
             logger.info("Accepted pending share into manual target")
             return nil
         }
@@ -1082,6 +1237,98 @@ final class VaultManager {
     /// turn guidance into "unexpected error" (#270).
     nonisolated static func presentable(engineRefusal raw: String) -> String {
         SyncUserError.from(rawMessage: raw, fallbackTitle: L10n.tr("Could Not Accept Share")).userVisibleDescription
+    }
+
+    /// The name of the folder a share's label gives (decision 089 point 8,
+    /// #320): the label without what hides (`CleanLabel`, the rule of the
+    /// Hub, the desktop agent and the pairing client), with the separators
+    /// every folder name loses (`sanitizeDirectoryName`), cut to at most
+    /// 143 bytes between two characters (`CutFolderName`, the cut decision
+    /// 089 gives every folder made from a label; each device keeps its own
+    /// rules before it, so the names need not match across devices). Where
+    /// nothing is left, the vault's ID takes the same steps. A label that
+    /// begins with a dot keeps it, and its folder is hidden in Files and
+    /// Obsidian, as before. On this iPhone the name is also the vault's
+    /// label (`acceptPendingShare`). `clean` and `cut` are the bridge's,
+    /// injected for tests.
+    nonisolated static func shareFolderName(
+        folderID: String,
+        label: String,
+        clean: (String) -> String = SyncBridgeService.cleanLabel,
+        cut: (String) -> String = SyncBridgeService.cutFolderName
+    ) -> String {
+        func named(_ text: String) -> String {
+            cut(sanitizeDirectoryName(clean(text)))
+        }
+        let fromLabel = named(label)
+        return fromLabel.isEmpty ? named(folderID) : fromLabel
+    }
+
+    /// The name the rule before #320 gave a share's folder: the label as
+    /// the offering device sent it, or the ID for no label, with `/`, `:`
+    /// and NUL replaced and whitespace trimmed. Frozen as it was, for one
+    /// use: a vault an earlier VaultSync accepted lies under this name, and
+    /// `placedShareFolderName` leads it back there when it is accepted
+    /// again. Do not remove it: installs from before keep such folders for
+    /// as long as their vaults exist. Do not call `sanitizeDirectoryName`
+    /// from it either: that is the live rule for a typed name, and a change
+    /// there would move this name with it — the vault would then land in a
+    /// new, empty folder beside its own.
+    nonisolated static func shareFolderNameBefore320(folderID: String, label: String) -> String {
+        let invalid = CharacterSet(charactersIn: "/:\0")
+        return (label.isEmpty ? folderID : label)
+            .components(separatedBy: invalid)
+            .joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Which name a share's folder takes under the selected folder: the
+    /// rule's (`shareFolderName(folderID:label:)`), or the earlier rule's
+    /// where the vault still lies under it (#320).
+    ///
+    /// A vault removed on this iPhone and accepted again, the way the app's
+    /// own texts lead (#316), goes back to its folder, and the merge
+    /// question asks before anything is combined (#54, decision 007). A
+    /// vault accepted before #320 lies under the earlier rule's name; for a
+    /// label with something that hides, or one past 143 bytes, that is
+    /// another name than the rule's. Without this the vault would start in
+    /// a new, empty folder beside its own, under a name that looks the
+    /// same, and download everything again.
+    ///
+    /// The earlier name is taken wherever its folder lies on disk, where
+    /// the share would go (`resolveSharePath`), also when a folder under the
+    /// rule's name lies there too: the earlier name is the label exactly as
+    /// sent, while the rule's name is shared by every label that looks the
+    /// same, so a folder under it is more likely another vault's, or one
+    /// made by hand — and the person cannot tell the two names apart at the
+    /// merge question. A vault whose rule name another vault already syncs
+    /// under so goes back to its own folder, not to a numbered new one. The
+    /// rule's name applies only where the earlier rule's folder is not on
+    /// disk. It is checked after this, so a vault from before always finds
+    /// its way back to a folder that exists.
+    nonisolated static func placedShareFolderName(
+        ruleName: String,
+        earlierName: String,
+        rawRoot: String,
+        occupiedCanonLower: Set<String>,
+        canonicalize: (String) -> String,
+        directoryExists: (String) -> Bool
+    ) -> String {
+        guard earlierName != ruleName, isUsableDirectoryName(earlierName) else {
+            return ruleName
+        }
+        func target(_ name: String) -> String? {
+            resolveSharePath(
+                rawRoot: rawRoot,
+                folderName: name,
+                occupiedCanonLower: occupiedCanonLower,
+                canonicalize: canonicalize
+            )
+        }
+        guard let earlierTarget = target(earlierName), directoryExists(earlierTarget) else {
+            return ruleName
+        }
+        return earlierName
     }
 
     /// Replace characters that are invalid in iOS directory names.
@@ -1256,14 +1503,29 @@ enum ShareTargetDecision: Equatable, Sendable {
     case requiresMergeConfirmation(path: String, targetName: String)
 }
 
+/// What a yes to the merge question finds when the share is placed again: the
+/// folder the question named, or another one (#552).
+enum ConfirmedPlacement: Equatable, Sendable {
+    case holds
+    case changed(targetName: String, holdsFiles: Bool)
+    /// The placement refuses; its refusal is the answer.
+    case refused
+}
+
 /// Outcome of an accept attempt: accepted, refused with a user-facing
 /// message, or blocked on the user's explicit merge decision (#54) — the
-/// caller presents the confirmation and re-runs the accept with
-/// `mergeConfirmed: true`, which re-validates everything at confirm time.
+/// caller presents the confirmation and re-runs the accept with the question's
+/// `path` as `confirmedPath`, which re-validates everything at confirm time.
 enum PendingShareAcceptOutcome: Equatable, Sendable {
     case accepted
     case refused(message: String)
-    case needsMergeConfirmation(targetName: String)
+    case needsMergeConfirmation(path: String, targetName: String)
+    /// The yes to the merge question arrived for a folder the share is no
+    /// longer placed in: nothing was accepted (#552).
+    case placementChanged(targetName: String, holdsFiles: Bool)
+    /// Handed to the engine and not confirmed within the bridge's wait: it
+    /// may still land, and is not sent again meanwhile (#341).
+    case notConfirmed(note: String)
 }
 
 /// Sidecar: the local folder name the user manually picked for a share

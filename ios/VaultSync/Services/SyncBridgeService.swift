@@ -196,6 +196,22 @@ struct SyncBridgeService {
         BridgeFolderRemovalNotConfirmedError()
     }
 
+    /// What `acceptPendingFolder` answers for an accept the engine has not
+    /// confirmed within the bridge's wait, and for every further accept of
+    /// that share until it has: it may still land, and no second accept of
+    /// it is queued (#341). Read from the bridge, so the two cannot drift
+    /// apart.
+    static var folderAcceptNotConfirmedError: String {
+        BridgeFolderAcceptNotConfirmedError()
+    }
+
+    /// Whether an accept of the share answered with
+    /// `folderAcceptNotConfirmedError` is still queued in the engine (#341).
+    /// Takes no engine lock and never waits, so the poll asks it freely.
+    static func acceptInFlight(folderID: String) -> Bool {
+        BridgeAcceptInFlight(folderID)
+    }
+
     /// What `removeFolder` answers for a folder that is not configured —
     /// also once a removal the engine had not confirmed has landed (#343).
     /// Read from the bridge, so the two cannot drift apart.
@@ -394,15 +410,27 @@ struct SyncBridgeService {
     }
 
     /// Accept a pending folder offer by creating it locally and sharing with offering devices.
-    /// `allowNonEmpty` carries the user's explicit merge confirmation through to
-    /// the Go hard floor, which otherwise refuses a target directory that
-    /// already holds content (#54) — pass false unless the user confirmed.
+    /// `consentedPath`: after a yes to the merge question, that question's path; else a
+    /// recorded target's own path; else nil. Without it the check in the bridge refuses
+    /// a target that holds content (#54), and with it any other path (#552).
     /// `root` is the selected Obsidian folder; the floor accepts only into a
     /// direct subfolder of it (#270).
     /// - Returns: nil on success, error message on failure.
-    static func acceptPendingFolder(folderID: String, label: String, path: String, root: String, allowNonEmpty: Bool) -> String? {
-        let result = BridgeAcceptPendingFolder(folderID, label, path, root, allowNonEmpty)
+    static func acceptPendingFolder(folderID: String, label: String, path: String, root: String, consentedPath: String?) -> String? {
+        let result = BridgeAcceptPendingFolder(folderID, label, path, root, consentedPath ?? "")
         return result.isEmpty ? nil : result
+    }
+
+    /// A vault's label without what hides: the rule of the Hub, the desktop
+    /// agent and the pairing client (#320, decision 089).
+    static func cleanLabel(_ label: String) -> String {
+        BridgeCleanLabel(label)
+    }
+
+    /// The name of a folder made from a cleaned label, cut to at most 143
+    /// bytes between two characters (#320, decision 089 point 8).
+    static func cutFolderName(_ name: String) -> String {
+        BridgeCutFolderName(name)
     }
 
     // MARK: - Hub pairing (#174, decision 045)

@@ -1,8 +1,8 @@
 # vaultsync-notify
 
-Small sidecar that watches your Syncthing instance and sends a **wake-up signal** to the VaultSync Cloud Relay when your server changes. The relay forwards a silent APNs push, so VaultSync syncs promptly instead of waiting for the next background refresh. No file content or metadata leaves your server — only a Device ID.
+The notification helper for VaultSync Plus. It watches your Syncthing instance and, when your server changes, asks the relay to send a **wake-up** to your iPhone or iPad as a silent APNs push. VaultSync syncs in the background once iOS delivers it, usually within moments; iOS decides when. No file content or metadata leaves your server, only a Device ID.
 
-> Cloud Relay accelerates **server → iPhone** only. For **iPhone → server**, open VaultSync (see **Product scope** below).
+> Background Sync covers **server → iPhone** only. For **iPhone → server**, open VaultSync (see **Product scope** below).
 
 ---
 
@@ -64,18 +64,20 @@ docker compose up -d
 
 Syncthing running **natively on the host** (not in Compose)? Use either path — both auto-detect the key from `config.xml`.
 
-**A. Paste-and-go `docker run`** (the manual alternative VaultSync shows after you subscribe):
+**A. Paste-and-go `docker run`**:
 
 ```bash
+ST=/PATH/TO/syncthing   # the folder that holds config.xml
 docker run -d --name vaultsync-notify --restart unless-stopped \
   --network host \
-  -v /PATH/TO/syncthing:/config:ro \
+  -u "$(stat -c %u:%g "$ST/config.xml")" \
+  -v "$ST":/config:ro \
   -e SYNCTHING_CONFIG=/config/config.xml \
   -e RELAY_URL=https://relay.vaultsync.eu \
-  ghcr.io/psimaker/vaultsync-notify:2.0.2
+  ghcr.io/psimaker/vaultsync-notify:2.0.3
 ```
 
-Replace `/PATH/TO/syncthing` with your Syncthing config folder (often `~/.local/state/syncthing` or `~/.config/syncthing`). Permission error? Add `-u <uid>:<gid>` for the user that owns `config.xml`.
+Set `ST` to your Syncthing config folder (often `~/.local/state/syncthing` or `~/.config/syncthing`). Syncthing writes `config.xml` with mode 0600, and the image runs as uid 65534 unless `-u` names the file's owner. Use a version tag: releases do not update `latest`.
 
 **B. Guided `bootstrap.sh`** — detects `config.xml`, validates Syncthing + relay connectivity, writes a Compose-safe `notify/.env`, and runs `--doctor`. It does **not** start the Compose stack.
 
@@ -107,7 +109,7 @@ RELAY_URL=https://relay.vaultsync.eu ./vaultsync-notify
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `RELAY_URL` | **Yes** | — (binary) | Relay endpoint. No built-in default on purpose, so the helper never wakes a relay you didn't choose. `docker-compose.yml` and the in-app command set it to `https://relay.vaultsync.eu`. |
+| `RELAY_URL` | **Yes** | — (binary) | Relay endpoint. No built-in default on purpose, so the helper never wakes a relay you didn't choose. `docker-compose.yml` and the installer set it to `https://relay.vaultsync.eu`. |
 | `SYNCTHING_API_KEY` | No | auto-detected | Read from `config.xml` (`<gui><apikey>`) when unset — no need to copy it from the Web UI. Set to override. |
 | `SYNCTHING_API_URL` | No | auto / `http://localhost:8384` | Read from `config.xml` (`<gui><address>`) when unset. Set when Syncthing is a sibling container (e.g. `http://syncthing:8384`). |
 | `SYNCTHING_CONFIG` | No | standard locations | Explicit path to `config.xml`. When unset, standard per-platform, container and NAS host paths are probed (incl. `/var/syncthing/config/config.xml`, `/config/config.xml`, `/var/packages/syncthing/…` on Synology, `/share/*/.qpkg/…` on QNAP, `/mnt/user/appdata/syncthing/…` on Unraid). |
@@ -210,9 +212,7 @@ This is helper readiness, not app evidence. The released app does not call these
 paths. No app-authored runtime request has established product upload evidence,
 no response has passed a fresh post-authorization iPhone `ItemFinished`, and no
 same-chain roundtrip exists. Upload, download, and roundtrip therefore remain
-unset; cleanup remains separate from evidence. See
-[`../docs/helper-runtime-packaging-readiness.md`](../docs/helper-runtime-packaging-readiness.md)
-for the exact support, privacy, compatibility, and rollback boundary.
+unset; cleanup remains separate from evidence.
 
 **Doctor mode** — preflight checks with actionable failures (Compose reads `.env` for you):
 
@@ -224,7 +224,7 @@ Validates: Syncthing API reachable · API key valid · Device ID readable · rel
 
 **Runtime healthcheck** — the image's `HEALTHCHECK` runs `vaultsync-notify --healthcheck`, validating real readiness (Syncthing API, credentials, Device ID, relay health), not just process liveness. Peer state is deliberately excluded here: a legitimately offline peer must never flip the container to unhealthy.
 
-**Version** — `vaultsync-notify --version` prints the installed helper version (needs no configuration). The installer shows old → new on upgrades. Docker installs pull the reviewed `2.0.2` tag and run only its resolved local content ID; failed pulls do not fall back to a stale tag. Binary installs select the newest published `notify-v*` release, require its `SHA256SUMS`, replace the binary, and restart the service. Future Docker upgrades require another reviewed version tag or an explicit `VAULTSYNC_NOTIFY_IMAGE` override.
+**Version** — `vaultsync-notify --version` prints the installed helper version (needs no configuration). The installer shows old → new on upgrades. Docker installs pull the reviewed `2.0.3` tag and run only its resolved local content ID; failed pulls do not fall back to a stale tag. Binary installs select the newest published `notify-v*` release, require its `SHA256SUMS`, replace the binary, and restart the service. Future Docker upgrades require another reviewed version tag or an explicit `VAULTSYNC_NOTIFY_IMAGE` override.
 
 **Diagnostics pairing comparison** — after the app has authenticated the
 pending helper acceptance, run `diagnostics-docker.sh list` locally. The
@@ -248,12 +248,12 @@ rows omit it.
 
 ## 📡 Product scope
 
-Cloud Relay accelerates `server → iPhone` by waking VaultSync when the homeserver has outgoing changes. The container watches two Syncthing event types and ignores everything else:
+Background Sync speeds up `server → iPhone`: the helper asks the relay to wake VaultSync when the homeserver has outgoing changes. The container watches two Syncthing event types and ignores everything else:
 
 - **`LocalIndexUpdated`** — a direct change on the homeserver itself.
 - **`FolderCompletion`** with `needItems > 0` or `needBytes > 0` — a remote peer is behind and should be woken.
 
-`iPhone → server` stays foreground-first on iOS: open VaultSync to push local edits back. Background refresh may help opportunistically. The released product has no controlled helper upload path: the optional, unpublished diagnostics endpoints above have no released app caller and set no upload evidence. See the [Cloud Relay spec](../docs/relay-spec.md) for the protocol.
+`iPhone → server` stays foreground-first on iOS: open VaultSync to push local edits back. Background refresh may help opportunistically. The released product has no controlled helper upload path: the optional, unpublished diagnostics endpoints above have no released app caller and set no upload evidence. See the [relay specification](../docs/relay-spec.md) for the protocol.
 
 ---
 
@@ -271,6 +271,6 @@ docker build -t vaultsync-notify .  # Docker image
 
 Only the Syncthing Device ID is sent to the relay, as a routing identifier. No file names, folder names, file sizes, or other metadata leave your server.
 
-Operational logs contain fixed states, error categories, status codes, bounded counts, and durations. They do not contain Device IDs, folder IDs, event markers, local or Relay endpoint URLs, config paths, Syncthing API keys, pairing/namespace values, or raw request/response bodies. The default Trigger-v1 helper keeps the API key and watched-folder selection in process memory. Only the explicitly configured diagnostics runtime creates its separate protected credential and namespace-mapping state described above; that state is never synchronized or sent to Cloud Relay.
+Operational logs contain fixed states, error categories, status codes, bounded counts, and durations. They do not contain Device IDs, folder IDs, event markers, local or Relay endpoint URLs, config paths, Syncthing API keys, pairing/namespace values, or raw request/response bodies. The default Trigger-v1 helper keeps the API key and watched-folder selection in process memory. Only the explicitly configured diagnostics runtime creates its separate protected credential and namespace-mapping state described above; that state is never synchronized or sent to the relay.
 
 Licensed [MPL-2.0](../LICENSE).

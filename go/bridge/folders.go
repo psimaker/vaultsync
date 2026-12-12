@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/protocol"
@@ -44,19 +46,32 @@ func AddFolder(id, label, path string) string {
 		return "folder ID is required"
 	}
 
-	// Check if folder already exists.
+	// Check if folder already exists — or is on its way, an accept of it
+	// still queued in the engine (#341). The queued accepts are copied
+	// before the configuration is read, so none is missed by both reads
+	// (copyQueuedAccepts).
+	queued := copyQueuedAccepts()
+	queuedAcceptsCopied()
 	folders := stCfg.Folders()
 	if _, exists := folders[id]; exists {
+		return "folder already exists"
+	}
+	if _, ok := queued[id]; ok {
 		return "folder already exists"
 	}
 
 	// Same hard floor as AcceptPendingFolder: never let two folders overlap on
 	// disk — equal paths merge two vaults into one directory (issue #45), and
 	// nested paths make the outer folder sync the inner one's files as its own.
+	// An accept still queued in the engine counts as a folder (#341).
+	candidate := newPlace(path)
 	for _, f := range folders {
-		if msg := folderPathOverlapError(f.Path, path); msg != "" {
+		if msg := candidate.overlapWith(f.Path); msg != "" {
 			return msg
 		}
+	}
+	if msg := queued.overlapError(candidate, ""); msg != "" {
+		return msg
 	}
 
 	// Ensure folder path exists.
@@ -80,6 +95,9 @@ func AddFolder(id, label, path string) string {
 		},
 	}
 
+	// A folder removed and added again is not held to its record from before
+	// the removal (#329, decision 084).
+	forgetEarlierIndexLocked(id)
 	if err := commitConfigLocked(func(cfg *config.Configuration) {
 		cfg.Folders = append(cfg.Folders, newFolder)
 	}); err != nil {
@@ -119,9 +137,10 @@ func FolderRemovalNotConfirmedError() string {
 // Returns empty string once the folder is gone from the engine's
 // configuration in memory, folderRemovalNotConfirmed while the removal is
 // still on its way, folderNotFound for a folder that is not configured, or
-// the reason the engine refused it (#343). The configuration reaches
-// config.xml only once the engine's services are through with the change
-// (the wrapper's save timer, #151).
+// the reason the engine refused it (#343). config.xml is written without the
+// folder as soon as the engine has taken the removal, before the bridge
+// waits for the model to stop the folder and drop its database (#465,
+// decision 096).
 func RemoveFolder(id string) string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -151,8 +170,14 @@ func RemoveFolder(id string) string {
 	// The engine takes a change into its configuration first and then waits
 	// for its services: the model stops the folder and drops its database.
 	// When that outlasts the wait, the folder is already gone from the
-	// configuration, and the removal the user asked for has happened.
+	// configuration, and the removal the user asked for has happened. It can
+	// also have landed after the wait ended, and then nothing has written it
+	// yet: write it before answering that it is done (#465). When the change
+	// was taken within the wait and only the services outlasted it, this
+	// writes a file that already holds the removal: one more save under the
+	// lock, after a wait of 30 seconds, and nothing else.
 	if _, still := stCfg.Folder(id); !still {
+		_ = stConfigWrites.write()
 		return ""
 	}
 	if errors.Is(err, errWaitTimedOut) {
@@ -199,6 +224,10 @@ func SetFolderPath(folderID, newPath string) string {
 		return "syncthing not running"
 	}
 
+	// The queued accepts are copied before the configuration is read, so
+	// none is missed by both reads (copyQueuedAccepts).
+	queued := copyQueuedAccepts()
+	queuedAcceptsCopied()
 	folders := stCfg.Folders()
 	folder, exists := folders[folderID]
 	if !exists {
@@ -253,10 +282,16 @@ func SetFolderPath(folderID, newPath string) string {
 	// sees only where the other folders are now, not where a repair in the
 	// same pass is about to put them: the app's reconcile holds both folders
 	// of such a pair back before it asks for either.
+	candidate := newPlace(newPath)
 	for id, other := range folders {
-		if id != folderID && folderPathOverlapError(other.Path, newPath) != "" {
+		if id != folderID && candidate.overlapWith(other.Path) != "" {
 			return folderPathOverlap
 		}
+	}
+	// An accept still queued in the engine counts as a folder: once it lands
+	// it syncs its path (#341).
+	if queued.overlapError(candidate, folderID) != "" {
+		return folderPathOverlap
 	}
 
 	if err := commitConfigLocked(func(cfg *config.Configuration) {
@@ -393,12 +428,26 @@ func GetFoldersJSON() string {
 			DeviceIDs: deviceIDs,
 		})
 	}
+	sortFolderInfos(infos)
 
 	data, err := json.Marshal(infos)
 	if err != nil {
 		return "[]"
 	}
 	return string(data)
+}
+
+// sortFolderInfos puts the folders in the order of their IDs. The engine
+// hands them out as a map, whose order differs from one call to the next;
+// unsorted, the app's vault rows could swap places between two polls (#345).
+// A folder's own device list is a slice in the configuration and keeps its
+// order. The app lists the folders by name in the user's language
+// (SyncthingManager.foldersInDisplayOrder), which Go cannot sort by without
+// a collation library.
+func sortFolderInfos(infos []FolderInfo) {
+	slices.SortFunc(infos, func(a, b FolderInfo) int {
+		return strings.Compare(a.ID, b.ID)
+	})
 }
 
 // ShareFolderWithDevice shares an existing folder with a peer device.

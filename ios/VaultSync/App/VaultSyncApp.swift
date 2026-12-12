@@ -24,12 +24,22 @@ struct VaultSyncApp: App {
 
     init() {
         let syncthing = SyncthingManager()
-        let vault = VaultManager()
+        // The grant asks the engine's manager which vaults sync in the
+        // selected folder before it takes another one (#310, decision 060).
+        let vault = VaultManager(environment: .live(syncthingManager: syncthing))
+        // Every confirmed accept reads the vaults in the selected folder
+        // again, also one the engine took after the bridge stopped waiting
+        // (#341).
+        syncthing.onAcceptConfirmed = { [weak vault] in vault?.scanForVaults() }
         _syncthingManager = State(initialValue: syncthing)
         _vaultManager = State(initialValue: vault)
-        _shareAccept = State(initialValue: ShareAcceptCoordinator(
-            environment: .live(syncthingManager: syncthing, vaultManager: vault)
-        ))
+        let liveAcceptEnvironment = ShareAcceptCoordinator.Environment.live(syncthingManager: syncthing, vaultManager: vault)
+        #if DEBUG
+        let acceptEnvironment = UIAuditFixture.shareAcceptEnvironment(liveAcceptEnvironment)
+        #else
+        let acceptEnvironment = liveAcceptEnvironment
+        #endif
+        _shareAccept = State(initialValue: ShareAcceptCoordinator(environment: acceptEnvironment))
         // Conflict banners default ON. Registered defaults are per-process and
         // not persisted, so the background handler still relies on its own
         // `?? true` fallback — this only keeps foreground `bool(forKey:)` reads
@@ -39,6 +49,10 @@ struct VaultSyncApp: App {
         )
         BackgroundSyncService.registerTasks()
         logger.info("VaultSync starting")
+        #if DEBUG && targetEnvironment(simulator)
+        // Writes the widget snapshot a widget-preview run names (#510).
+        WidgetPreviewFixture.applyIfRequested()
+        #endif
         #if DEBUG
         // LAB: make the effective relay target visible/verifiable. Production
         // unless RELAY_BASE_URL_OVERRIDE is set (DEBUG only). Compiled out of release.

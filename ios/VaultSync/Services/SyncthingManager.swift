@@ -143,12 +143,22 @@ final class SyncthingManager {
     private(set) var foldersOverlappingAnotherFolder: Set<String> = []
     private(set) var conflictFiles: [String: [ConflictInfo]] = [:]
     private(set) var pendingFolders: [PendingFolderInfo] = []
+    /// Shares whose accept the engine had not confirmed when the bridge's
+    /// wait ended, with the path and selected folder each accept asked for
+    /// (#341). Such an accept is still queued in the engine; the poll settles
+    /// it once the engine has taken it. Kept in memory only: a new engine has
+    /// an empty queue.
+    private(set) var acceptsAwaitingConfirmation: [String: WaitingAccept] = [:]
+    /// Counts the accepts that were left waiting, never reset: a share whose
+    /// waiting accept was settled and that was accepted again gets an entry
+    /// that differs from the earlier one, also at the same path.
+    private var waitingAcceptsQueued = 0
     private(set) var ignoredPendingFolderIDs: Set<String> = []
     /// Folder IDs the user removed on this iPhone. While a peer still shares
-    /// such a folder, its offer reappears as pending once the peer announces
-    /// the folder again — when a connection to it is set up or the peer's
-    /// own configuration changes, not upon the removal (#316) — and
-    /// auto-accepting it would silently undo the removal. Re-adding is an explicit user
+    /// such a folder, its offer is pending again the moment the removal
+    /// lands (#341, decision 088), and at the next connection to a peer
+    /// that was not connected then — and auto-accepting it would silently
+    /// undo the removal. Re-adding is an explicit user
     /// decision (doctrine 002 / #52). Deliberately never pruned: the set
     /// stays tiny and an entry is only lifted by an explicit accept.
     private(set) var userRemovedFolderIDs: Set<String> = []
@@ -166,6 +176,13 @@ final class SyncthingManager {
     /// seconds; the findings are read again when either changes.
     private var obsidianVisibilityInputs: [String] = []
     private(set) var hasSeenPendingFolderOffer = false
+    /// The last read of the offered shares failed while the engine ran and
+    /// this manager polls it (#464, decision 039): the list and the shares
+    /// set aside stay as they were, nothing is accepted from the rows last
+    /// read, and every place that shows the list says it could not be read
+    /// and that the poll reads it again. Cleared by the next list, and by a
+    /// stop or a reset — an engine known not to run has its own card.
+    private(set) var pendingFoldersUnreadable = false
     private(set) var lastSyncTime: Date?
     private(set) var lastSyncTimeByFolder: [String: Date] = [:]
     private(set) var syncActivity: [SyncEventItem] = []
@@ -195,7 +212,29 @@ final class SyncthingManager {
     }
 
     private var pollTask: Task<Void, Never>?
+    /// Raised by every stop and every reset of this manager's engine: a
+    /// poll's read of the offered shares that began before one is not
+    /// applied after it (#464). The manager's own count, so the poll's apply
+    /// on the main actor compares without asking the bridge.
+    private var engineAttachment = 0
+    /// Raised by every `refreshPendingFolders` that read the list: a poll's
+    /// read of the offered shares that began before one is older than what
+    /// the refresh read, and is not applied after it (#341) — a removal's
+    /// refresh lists the share that is back at once, and a poll that read
+    /// the list before the removal would take it away again until its next
+    /// read. A refresh that read no list leaves the poll's read standing.
+    private var pendingFolderRefreshes = 0
+    /// Raised by every removal the engine answered as done: a poll's folder
+    /// list read before one still shows the removed vault, and is not
+    /// applied after it (#341). Shown again until the next poll, the vault
+    /// keeps its folder's name taken, and a tap on its share, which is back
+    /// at once, would place the share beside it under another name.
+    private var folderRemovals = 0
     private var rescanTask: Task<Void, Never>?
+    /// Runs once an accept is confirmed, wherever: the app reads the vaults
+    /// in the selected folder again (`VaultManager.scanForVaults`). Set where
+    /// the app builds both managers.
+    @ObservationIgnored var onAcceptConfirmed: (@MainActor () -> Void)?
     /// True once this externally initiated engine generation has used its one
     /// automatic restart after a detected engine death (#61). Reset by every
     /// external lifecycle transition (`stop`, `resetForRestart`,
@@ -352,8 +391,29 @@ final class SyncthingManager {
         let conflictPath: String
         let conflictDate: String
         let deviceShortID: String
+        /// The bridge reports that `deviceShortID` is one of this iPhone's
+        /// names: its short ID or the folder's index ID (decision 087).
+        let thisDevice: Bool
 
         var id: String { conflictPath }
+
+        init(originalPath: String, conflictPath: String, conflictDate: String, deviceShortID: String, thisDevice: Bool = false) {
+            self.originalPath = originalPath
+            self.conflictPath = conflictPath
+            self.conflictDate = conflictDate
+            self.deviceShortID = deviceShortID
+            self.thisDevice = thisDevice
+        }
+
+        /// A list without `thisDevice` still decodes; none of its copies is shown as this iPhone's.
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            originalPath = try container.decode(String.self, forKey: .originalPath)
+            conflictPath = try container.decode(String.self, forKey: .conflictPath)
+            conflictDate = try container.decode(String.self, forKey: .conflictDate)
+            deviceShortID = try container.decode(String.self, forKey: .deviceShortID)
+            thisDevice = try container.decodeIfPresent(Bool.self, forKey: .thisDevice) ?? false
+        }
     }
 
     struct PendingFolderInfo: Codable, Identifiable, Hashable, Sendable {
@@ -434,39 +494,108 @@ final class SyncthingManager {
         actionable.filter { !userRemoved.contains($0.id) }
     }
 
+    /// A share waits for a decision — one set aside too — or whether one
+    /// does is not known, because the offers could not be read (#464): the
+    /// rating prompt waits either way (decision 067).
+    var pendingSharesNeedAttention: Bool {
+        !pendingFolders.isEmpty || pendingFoldersUnreadable
+    }
+
     var ignoredPendingFolders: [PendingFolderInfo] {
         pendingFolders.filter { ignoredPendingFolderIDs.contains($0.id) }
     }
 
-    /// Pending shares in the order the lists show them (#342): by the name a
-    /// row shows — the label, or the folder ID without one (`PendingSharesView`)
-    /// — compared the way Finder sorts names in the user's language, then by
-    /// folder ID, which is unique, so no two shares tie. Every poll then puts
-    /// the same shares in the same places: in the order they came, rows
-    /// swapped under a tap meant for another share, and each new order counted
-    /// as a change of `pendingFolders` and ran the automatic accept pass
-    /// again. The bridge answers sorted by ID; only here is the user's
-    /// language known. The comparison is the one `localizedStandardCompare`
-    /// makes, with the locale passed in so that tests can pin it: where a
-    /// letter with an accent goes depends on the language (Swedish puts Ä
-    /// after Z).
+    /// The order every list of shares, vaults and devices is shown in (#342,
+    /// #345): by the name a row shows, compared the way Finder sorts names in
+    /// the user's language, then by the row's ID, which is unique, so no two
+    /// rows tie. A row without a name (`name` returns nil) comes after every
+    /// row with one, by its ID: its row shows no name it could sort by.
+    /// Every poll then puts the same rows in the same places: in the order
+    /// the engine handed them out, rows swapped places between two polls,
+    /// under a tap meant for another row. The bridge answers sorted by ID;
+    /// only here is the user's language known. The comparison is the one
+    /// `localizedStandardCompare` makes, with the locale passed in so that
+    /// tests can pin it: where a letter with an accent goes depends on the
+    /// language (Swedish puts Ä after Z).
+    nonisolated static func inDisplayOrder<Row>(
+        _ rows: [Row],
+        name: (Row) -> String?,
+        id: (Row) -> String,
+        locale: Locale = .current
+    ) -> [Row] {
+        rows.sorted { lhs, rhs in
+            switch (name(lhs), name(rhs)) {
+            case (nil, nil):
+                return id(lhs) < id(rhs)
+            case (nil, _?):
+                return false
+            case (_?, nil):
+                return true
+            case let (lhsName?, rhsName?):
+                switch lhsName.compare(
+                    rhsName,
+                    options: [.caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering],
+                    locale: locale
+                ) {
+                case .orderedAscending: return true
+                case .orderedDescending: return false
+                case .orderedSame: return id(lhs) < id(rhs)
+                }
+            }
+        }
+    }
+
+    /// Pending shares in the order the lists show them (#342): by the label,
+    /// or the folder ID without one, which is what the row shows
+    /// (`PendingSharesView`). In the order they came, each new order also
+    /// counted as a change of `pendingFolders` and ran the automatic accept
+    /// pass again.
     nonisolated static func pendingFoldersInDisplayOrder(
         _ folders: [PendingFolderInfo],
         locale: Locale = .current
     ) -> [PendingFolderInfo] {
-        folders.sorted { lhs, rhs in
-            let lhsName = lhs.label.isEmpty ? lhs.id : lhs.label
-            let rhsName = rhs.label.isEmpty ? rhs.id : rhs.label
-            switch lhsName.compare(
-                rhsName,
-                options: [.caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering],
-                locale: locale
-            ) {
-            case .orderedAscending: return true
-            case .orderedDescending: return false
-            case .orderedSame: return lhs.id < rhs.id
+        inDisplayOrder(folders, name: { $0.label.isEmpty ? $0.id : $0.label }, id: \.id, locale: locale)
+    }
+
+    /// A name as the lists sort by it (#345): nil when it shows nothing —
+    /// empty, only spaces, or only characters that draw nothing, such as a
+    /// zero-width space. Sorted as it is, such a name would come before every
+    /// letter, a blank row at the top. A device with it goes with the
+    /// unnamed ones, a vault by its folder ID.
+    nonisolated static func sortableName(_ name: String) -> String? {
+        let showsSomething = name.unicodeScalars.contains { scalar in
+            let properties = scalar.properties
+            if properties.isWhitespace || properties.isDefaultIgnorableCodePoint { return false }
+            switch properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .spaceSeparator:
+                return false
+            default:
+                return true
             }
         }
+        return showsSomething ? name : nil
+    }
+
+    /// The vaults in the order the lists show them (#345): by the label, or
+    /// the folder ID without one, which is what a row without a label shows.
+    /// Everything that reads `folders` gets this order — the vault rows, the
+    /// cards of vaults that cannot be reached, the pickers.
+    nonisolated static func foldersInDisplayOrder(
+        _ folders: [FolderInfo],
+        locale: Locale = .current
+    ) -> [FolderInfo] {
+        inDisplayOrder(folders, name: { sortableName($0.label) ?? $0.id }, id: \.id, locale: locale)
+    }
+
+    /// The devices in the order the lists show them (#345): by name, then by
+    /// device ID; a device without a name after every named one, by device
+    /// ID — the Devices tab shows it as "Unnamed", and its ID among the names
+    /// would put it in a place nobody can tell from the row.
+    nonisolated static func devicesInDisplayOrder(
+        _ devices: [DeviceInfo],
+        locale: Locale = .current
+    ) -> [DeviceInfo] {
+        inDisplayOrder(devices, name: { sortableName($0.name) }, id: \.deviceID, locale: locale)
     }
 
     var staleSyncWarning: String? {
@@ -590,7 +719,7 @@ final class SyncthingManager {
                     kind: .pathCollision,
                     title: L10n.tr("Two Vaults Are Sharing One Folder"),
                     message: L10n.tr("Two or more vaults sync into the same local folder, so their contents are being mixed together. The affected vaults have been paused to stop further damage."),
-                    remediation: L10n.tr("Remove an affected vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, then accept the vault again under Pending Shares once it shows there — it moves into its own folder. If the files are already mixed, restore the clean copy on your computer first."),
+                    remediation: L10n.tr("Read all the steps first: this message is shown only while vaults share a folder.\n1. If the files are already mixed, first copy to a folder outside your vaults every note written or changed since the clean copy on your computer was made. Do this on this iPhone too, in the Files app. Then restore the clean copy on your computer.\n2. Remove an affected vault on this iPhone, then accept the vault again under Pending Shares once it shows there — it moves into its own folder.\n3. If you made that folder in step 1, wait until the vault's notes have arrived in its new folder. Then copy the notes you set aside back into the vaults they belong to, keeping both versions of every note whose text differs."),
                     severity: .critical,
                     count: affectedCount,
                     folderID: collisionGroups.flatMap { $0 }.min(),
@@ -615,7 +744,7 @@ final class SyncthingManager {
                     kind: .nestedFolders,
                     title: L10n.tr("One Vault Is Nested Inside Another"),
                     message: L10n.tr("A vault's folder is inside another vault's folder, so the outer vault syncs the inner vault's notes to its own devices. The affected vaults have been paused to stop further mixing."),
-                    remediation: L10n.tr("Select the folder that contains your vaults (\"On My iPhone\" → \"Obsidian\") as VaultSync's Obsidian directory, then remove the inner vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the inner vault again under Pending Shares once it shows there — it gets its own folder. Only afterwards, delete the leftover copy inside the outer vault on your other devices."),
+                    remediation: L10n.tr("Read all the steps first: this message is shown only while one vault's folder is inside another's.\n1. Select the folder that contains your vaults (\"On My iPhone\" → \"Obsidian\") as VaultSync's Obsidian directory.\n2. Remove the inner vault on this iPhone and accept the inner vault again under Pending Shares once it shows there — it gets its own folder.\n3. Keep the leftover copy inside the outer vault until the inner vault's notes have arrived in its new folder.\n4. Then copy from the leftover copy into the inner vault every note the inner vault does not have and every note whose text differs, keeping both versions. Do this on this iPhone in the Files app, and on each device where you will delete the leftover copy.\n5. Only afterwards, delete the leftover copy inside the outer vault on your other devices."),
                     severity: .critical,
                     count: nestedIDs.count,
                     folderID: nestedIDs.min(),
@@ -628,8 +757,7 @@ final class SyncthingManager {
         // guided "remove / reconnect" card, so exclude them here to avoid
         // double-listing them with the generic (and, for them, useless)
         // "rescan failed vaults" remediation.
-        let unreachableIDs = Set(unreachableFolders.map(\.id))
-        let erroredFolderIDs = folderIDsWithErrors.filter { !unreachableIDs.contains($0) }
+        let erroredFolderIDs = folderIDsOnTheErrorsCard
         if !erroredFolderIDs.isEmpty {
             let count = erroredFolderIDs.count
             issues.append(
@@ -656,7 +784,12 @@ final class SyncthingManager {
             labels: Dictionary(
                 folders.map { ($0.id, $0.label.isEmpty ? $0.id : $0.label) },
                 uniquingKeysWith: { first, _ in first }
-            )
+            ),
+            // Its text follows the rule its folder picker follows (#310);
+            // asked only when there is such a notice, since it looks at disk.
+            selectedFolderVaults: obsidianVisibilityFindings.contains { $0.kind == .selectedFolderNotAnAppFolder }
+                ? selectedFolderVaults
+                : nil
         ))
 
         if !disconnectedRequiredDeviceIDs.isEmpty {
@@ -742,9 +875,13 @@ final class SyncthingManager {
     /// peer has what was changed here. And it never asks for the earlier
     /// copy to be deleted — that copy may hold the only version of a note.
     /// Pure, so the copy and the tier are unit-testable.
+    ///
+    /// `selectedFolderVaults` is the rule's answer for the selected folder
+    /// (#310); without it, the finding's own vaults stand for it.
     nonisolated static func obsidianVisibilityIssues(
         findings: [ObsidianVisibility.Finding],
-        labels: [String: String]
+        labels: [String: String],
+        selectedFolderVaults: SelectedFolderVaults? = nil
     ) -> [SyncIssueItem] {
         findings.map { finding in
             let names = finding.folderIDs.map { labels[$0] ?? $0 }
@@ -757,28 +894,40 @@ final class SyncthingManager {
                         "“%@” syncs straight into the folder you selected instead of into a folder of its own. Obsidian shows only the folders inside its folder as vaults, so the notes arrive, but the vault never appears in Obsidian.",
                         names.joined(separator: ", ")
                     ),
-                    remediation: L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see the vault in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vault here.\n2. Wait ten seconds, then close VaultSync in the app switcher and open it again. Only then is the vault offered again, as soon as the device that shares it is connected.\n3. Accept the vault again under Pending Shares — it gets a folder of its own.\nThe copy that already arrived stays where it is."),
+                    remediation: L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see the vault in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vault here.\n2. The vault is offered again as soon as the device that shares it is connected.\n3. Accept the vault again under Pending Shares — it gets a folder of its own.\nThe copy that already arrived stays where it is."),
                     severity: .warning,
                     count: finding.folderIDs.count,
                     folderID: finding.folderIDs.first,
                     deviceID: nil
                 )
             case .selectedFolderNotAnAppFolder:
+                // What the notice says follows the rule its folder picker
+                // follows (#310, decision 060): while another folder may be
+                // selected — no vault there whose directory is there — it
+                // names that step; while vaults are set up there, removing
+                // them first; while that cannot be told, that it waits.
+                let answer = selectedFolderVaults ?? .known(finding.folderIDs)
+                let remediation: String
+                if answer.allowAnotherFolder {
+                    remediation = Self.selectObsidiansFolderStep
+                } else if answer == .unknown {
+                    remediation = L10n.tr("VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do.")
+                } else {
+                    remediation = Self.removeTheVaultsFirstSteps
+                }
                 return SyncIssueItem(
                     kind: .selectedFolderNotObsidiansOwn,
                     title: L10n.tr("Obsidian Cannot Show Vaults From This Folder"),
-                    message: names.isEmpty
+                    message: names.isEmpty || answer.allowAnotherFolder
                         ? L10n.tr("The folder VaultSync is connected to is not Obsidian's own folder. Obsidian lists only the folders directly inside its own folder as vaults, so a vault that syncs here never appears there as a vault.")
                         : L10n.fmt(
                             "The folder VaultSync is connected to is not Obsidian's own folder. Obsidian lists only the folders directly inside its own folder as vaults, so what syncs here never appears there as a vault: %@.",
                             names.joined(separator: ", ")
                         ),
-                    // Another folder is offered only once nothing syncs
-                    // here: selecting one earlier would cut the vaults off
-                    // from the folder they live in.
-                    remediation: names.isEmpty
-                        ? L10n.tr("Tap Select Obsidian's Folder. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first. Vaults you stopped syncing here are offered again after that: wait ten seconds, close VaultSync in the app switcher and open it again, and accept them under Pending Shares once they show there.")
-                        : L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see your vaults in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vaults here.\n2. This notice then offers Select Obsidian's Folder. Tap it. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first.\n3. Wait ten seconds, then close VaultSync in the app switcher and open it again. Only then are the vaults offered again, as soon as the devices that share them are connected.\n4. Accept the shares again under Pending Shares.\nThe copies that already arrived stay where they are."),
+                    // Another folder is offered only once nothing is set
+                    // up here: selecting one earlier would cut the vaults
+                    // off from the folder they live in.
+                    remediation: remediation,
                     severity: .warning,
                     count: finding.folderIDs.count,
                     folderID: finding.folderIDs.first,
@@ -788,22 +937,157 @@ final class SyncthingManager {
         }
     }
 
+    /// The notice's step while another folder may be selected.
+    private nonisolated static var selectObsidiansFolderStep: String {
+        L10n.tr("Tap Select Obsidian's Folder. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first. After that, accept the vaults you stopped syncing here under Pending Shares once they show there.")
+    }
+
+    /// The notice's steps while vaults are set up in the selected folder.
+    private nonisolated static var removeTheVaultsFirstSteps: String {
+        L10n.tr("Syncing continues, and VaultSync moves nothing on its own. To see your vaults in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vaults here.\n2. This notice then offers Select Obsidian's Folder. Tap it. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first.\n3. Accept the shares again under Pending Shares once they show there, which they do while the devices that share them are connected.\nThe copies that already arrived stay where they are.")
+    }
+
     /// Whether a notice may open the folder picker: only the one about the
-    /// selected folder, and only while nothing syncs in that folder. A new
-    /// selected folder replaces the one grant the vaults are read through;
-    /// the container-move repair would then take each of them for a folder
-    /// whose storage is gone and could re-point it (decision 003). Pure, so
-    /// the rule is pinned by a test instead of living in a view.
-    nonisolated static func noticeOffersFolderPicker(_ issue: SyncIssueItem) -> Bool {
-        issue.kind == .selectedFolderNotObsidiansOwn && issue.count == 0
+    /// selected folder, and only while no vault is set up in that folder —
+    /// the rule every place that offers the picker holds (decision 060). A
+    /// new selected folder replaces the one grant the vaults are read
+    /// through; the container-move repair would then take each of them for
+    /// a folder whose storage is gone and could re-point it (decision 003).
+    /// Pure, so the rule is pinned by a test instead of living in a view.
+    nonisolated static func noticeOffersFolderPicker(
+        _ issue: SyncIssueItem,
+        selectedFolderVaults: SelectedFolderVaults
+    ) -> Bool {
+        issue.kind == .selectedFolderNotObsidiansOwn && selectedFolderVaults.allowAnotherFolder
+    }
+
+    /// The vaults set up in the selected folder, as far as can be told
+    /// (#310, decision 060). The folder picker is offered, and a folder other
+    /// than the selected one is taken, only while there are none: a new
+    /// selection replaces the one grant those vaults are read through and
+    /// cuts them off from the folder they live in.
+    enum SelectedFolderVaults: Equatable, Sendable {
+        /// The other vaults whose folder is the selected folder or lies in
+        /// it; empty when none.
+        case known([String])
+        /// Not to be told yet: no engine, paths not settled, or the engine's
+        /// folder list not in. Counts as vaults that are set up there.
+        case unknown
+
+        var allowAnotherFolder: Bool { self == .known([]) }
+
+        /// The same answer for one vault's own card: that vault is not one
+        /// of the others.
+        func excluding(_ id: String) -> Self {
+            if case .known(let ids) = self { return .known(ids.filter { $0 != id }) }
+            return self
+        }
+    }
+
+    /// What a look at a vault's directory on disk found, at the moment of
+    /// asking (#310).
+    enum DirectoryLook: Equatable, Sendable {
+        /// A directory is at the path.
+        case there
+        /// The path does not exist, a part of it is not a directory, or a
+        /// file is in its place: the vault's directory is not there.
+        case notThere
+        /// The look failed for another reason — the folder cannot be read,
+        /// for one — so it cannot tell.
+        case cannotTell
+    }
+
+    /// The look the rule takes: `stat` the path. Only a failure that says
+    /// the path does not exist, or what is there is no directory, counts as
+    /// not there; any other failure cannot tell.
+    nonisolated static func lookAtDirectory(_ path: String) -> DirectoryLook {
+        var info = stat()
+        guard stat(path, &info) == 0 else {
+            switch errno {
+            case ENOENT, ENOTDIR: return .notThere
+            default: return .cannotTell
+            }
+        }
+        return (info.st_mode & S_IFMT) == S_IFDIR ? .there : .notThere
+    }
+
+    /// The rule, pure. Nothing is selected, or the selected folder cannot be
+    /// read (access lost): no vault syncs through it, so nothing is cut off.
+    /// Otherwise the engine has to run, the paths have to be settled (008)
+    /// and its folder list to be in — an empty list reads as "nothing syncs
+    /// here" — or the answer is `unknown`. Then every folder other than
+    /// `excluding` whose path is the selected folder or lies in it counts —
+    /// paused, stopped in its place or in any error — unless a look at the
+    /// disk, made now, finds its directory not there: then a new selection
+    /// takes nothing from it. Not the folder's last polled status: a reason
+    /// the bridge takes from the engine's message is not checked on disk,
+    /// and the engine keeps an error until its next scan, so a vault whose
+    /// directory is there — one that cannot be read, or can be read again —
+    /// would drop out. A look that cannot tell counts. Paths compare
+    /// canonical and without regard to case, as `ObsidianVisibility` does.
+    nonisolated static func vaultsSyncing(
+        inSelectedFolder selectedRoot: String?,
+        engineRunning: Bool,
+        pathsSettled: Bool,
+        folderListPending: Bool,
+        folders: [(id: String, path: String)],
+        excluding: String? = nil,
+        lookAtDirectory: (String) -> DirectoryLook = SyncthingManager.lookAtDirectory,
+        canonicalize: (String) -> String = FolderPathReconciler.canonical
+    ) -> SelectedFolderVaults {
+        guard let selectedRoot else { return .known([]) }
+        guard engineRunning, pathsSettled, !folderListPending else { return .unknown }
+        let rootKey = canonicalize(selectedRoot).lowercased()
+        return .known(folders.filter { folder in
+            guard folder.id != excluding else { return false }
+            let key = canonicalize(folder.path).lowercased()
+            guard key == rootKey || key.hasPrefix(rootKey + "/") else { return false }
+            return lookAtDirectory(folder.path) != .notThere
+        }.map(\.id).sorted())
+    }
+
+    /// The rule over this manager's state. `selectedRoot` is the selected
+    /// folder as the caller holds it, nil when none is selected or it cannot
+    /// be read.
+    func vaultsSyncingInSelectedFolder(selectedRoot: String?) -> SelectedFolderVaults {
+        Self.vaultsSyncing(
+            inSelectedFolder: selectedRoot,
+            engineRunning: isRunning,
+            pathsSettled: pathSettlement.settled,
+            folderListPending: Self.folderListIsPending(
+                engineFolderCount: folders.count,
+                recordedFolderCount: FolderPathReconciler.loadRel().count
+            ),
+            folders: folders.map { (id: $0.id, path: $0.path) },
+            lookAtDirectory: directoryLook
+        )
+    }
+
+    /// How the rule looks at a vault's directory; tests put in their own.
+    @ObservationIgnored var directoryLook: (String) -> DirectoryLook = SyncthingManager.lookAtDirectory
+
+    /// The selected folder as the last path reconcile was given it — the
+    /// one the cards and the notice judge by.
+    var selectedFolderVaults: SelectedFolderVaults {
+        #if DEBUG
+        if let _previewSelectedFolderVaults { return _previewSelectedFolderVaults }
+        #endif
+        return vaultsSyncingInSelectedFolder(selectedRoot: lastReconcileObsidianRoot)
     }
 
     /// Whether a notice can be put away: there has to be a vault that is
-    /// being kept where it is.
-    nonisolated static func noticeOffersKeeping(_ issue: SyncIssueItem) -> Bool {
+    /// being kept where it is. For the notice about the selected folder, by
+    /// the rule its folder picker follows (#310): while another folder may be
+    /// selected, no vault there is kept from it.
+    nonisolated static func noticeOffersKeeping(
+        _ issue: SyncIssueItem,
+        selectedFolderVaults: SelectedFolderVaults = .unknown
+    ) -> Bool {
         switch issue.kind {
-        case .vaultInSelectedFolderItself, .selectedFolderNotObsidiansOwn:
+        case .vaultInSelectedFolderItself:
             return issue.count > 0
+        case .selectedFolderNotObsidiansOwn:
+            return issue.count > 0 && !selectedFolderVaults.allowAnotherFolder
         default:
             return false
         }
@@ -1117,6 +1401,7 @@ final class SyncthingManager {
     /// Stop the running Syncthing instance.
     func stop() {
         stopPolling()
+        engineAttachment += 1
         if let stopError = SyncBridgeService.stopSyncthing() {
             // The engine finishes stopping in the background and the bridge
             // refuses a new start until it has (#181). Bridge-constant text,
@@ -1133,6 +1418,8 @@ final class SyncthingManager {
         folderStatuses = [:]
         conflictFiles = [:]
         pendingFolders = []
+        acceptsAwaitingConfirmation = [:]
+        pendingFoldersUnreadable = false
         // New generation: accepts hold until the next start's reconcile
         // completes, and a still-running reconcile's late outcome is ignored
         // (#56).
@@ -1188,17 +1475,14 @@ final class SyncthingManager {
     /// Remove a folder by ID.
     func removeFolder(id: String) -> String? {
         // Never auto-re-accept a share the user just removed: while a peer
-        // still shares the folder, its offer comes back once the peer
-        // announces the folder again, and silently pulling it back in
-        // would undo the removal (doctrine 002 / #52). The removal sends
-        // our configuration without the folder and discards its pending
-        // offer, but gives the peer no cause to send its own: the offer
-        // returns when a connection to the peer is set up or its own
-        // configuration changes — in practice once VaultSync was closed
-        // and opened again, which is why the texts that say to accept it
-        // again say to reopen VaultSync first (#316). The share then
-        // stays under Pending Shares until the user explicitly accepts
-        // it — which honours a manually chosen target.
+        // still shares the folder, its offer is back the moment the removal
+        // lands, and silently pulling it back in would undo the removal
+        // (doctrine 002 / #52). The engine writes that offer itself, inside
+        // the commit that removes the folder, from what each connected
+        // device announced on the connection that is up (#341, decision
+        // 088): no reconnect and no restart. The share then stays under
+        // Pending Shares until the user explicitly accepts it — which
+        // honours a manually chosen target.
         //
         // Recorded before the engine is asked, and kept whatever it answers
         // (#343, decision 006): a removal can go ahead after a failed
@@ -1210,6 +1494,11 @@ final class SyncthingManager {
         // a new share.
         userRemovedFolderIDs.insert(id)
         persistUserRemovedFolderIDs()
+        // A waiting accept of the share is settled by nothing after this: a
+        // poll that read the folder list before the removal would find it
+        // landed and lift the record just written, and the automatic pass
+        // would take the share the person removed (#341).
+        acceptsAwaitingConfirmation.removeValue(forKey: id)
         // If a copy was found in the folder's place, a folder name
         // remembered for its share stops standing for consent: the
         // directory of that name is the copy, and accepting the share into
@@ -1218,11 +1507,16 @@ final class SyncthingManager {
         // question too many costs less than a copy combined unasked. So it
         // goes for a vault refused for an overlap (#330): another vault
         // synced in its folder or around it, and what the folder holds by
-        // the time the share is accepted again is not known. Before the
-        // engine is asked too, since it only adds a question.
+        // the time the share is accepted again is not known. So it goes,
+        // too, when the engine refused the folder in the vault's place, or
+        // could not check it (#329, decision 084), and when nothing is
+        // known of the folder's state at the removal: see
+        // `removalForgetsConsent(status:)`. Before the engine is asked too,
+        // since it only adds a question.
         if foldersWithoutTheirStorage.contains(id)
             || foldersOverlappingAnotherFolder.contains(id)
-            || !pathSettlement.settled {
+            || !pathSettlement.settled
+            || Self.removalForgetsConsent(status: folderStatuses[id]) {
             ManualShareTargetStore.forgetConsent(forFolder: id)
         }
 
@@ -1234,7 +1528,12 @@ final class SyncthingManager {
         // stays (#343).
         guard result == nil || result == SyncBridgeService.folderNotFoundError else { return result }
 
+        folderRemovals += 1
         refreshFolders()
+        // The share is pending again by now while a device that shares it
+        // is connected (#341): list it at once, not at the next poll. The
+        // record above keeps the automatic pass away from it.
+        refreshPendingFolders()
         folderStatuses.removeValue(forKey: id)
         // Drop the path mapping so a future folder reusing this ID does not
         // inherit a stale relative path.
@@ -1254,12 +1553,95 @@ final class SyncthingManager {
         return nil
     }
 
+    /// Whether removing a vault in this state drops the consent a folder
+    /// name remembered for its share stood for (decision 007). The engine's
+    /// refusal of the folder in the vault's place, or of a check it could
+    /// not make, says that the folder there is not, or not known to be, the
+    /// one the vault synced in (#329, decision 084): a remembered name would
+    /// send the share into it unasked, and the copy would be combined with
+    /// the vault on every device (#331). Without any status for the folder,
+    /// what lies there is not known either. A question too many costs less
+    /// than a copy combined unasked; a vault whose state is known and is not
+    /// such a refusal keeps its consent (#52).
+    nonisolated static func removalForgetsConsent(status: FolderStatusInfo?) -> Bool {
+        guard let status else { return true }
+        return status.errorReason == "folder_not_its_directory"
+            || status.errorReason == "folder_directory_unchecked"
+    }
+
+    /// What every place that lists the offered shares says while they could
+    /// not be read (#464) — never that nothing is offered.
+    static var pendingFoldersUnreadableNote: String {
+        L10n.tr("VaultSync could not read the shares offered to this iPhone just now. It tries again in a moment.")
+    }
+
+    /// What a tap on a share gets while the offers cannot be read (#464):
+    /// nothing is accepted from the rows last read, and it is no failure.
+    static var pendingFoldersUnreadableTapNote: String {
+        L10n.tr("VaultSync could not read the shares offered to this iPhone just now. Try again in a moment.")
+    }
+
     /// The note shown for a removal the engine has not confirmed yet, or nil
     /// for every other answer of `removeFolder` (#343). It is no failure: the
     /// removal may still land, and the vault is already recorded as removed.
     static func removalNotConfirmedNote(forAnswer answer: String) -> String? {
         guard answer == SyncBridgeService.folderRemovalNotConfirmedError else { return nil }
         return L10n.tr("VaultSync has asked the sync engine to stop syncing this vault on this iPhone, and the engine has not confirmed it yet. If the vault is still listed in a minute, remove it again. If its share is offered again, VaultSync does not accept it by itself.")
+    }
+
+    /// The note shown for an accept the engine has not confirmed yet, or nil
+    /// for every other answer of `acceptPendingFolder` (#341). It is no
+    /// failure: the accept may still land, and the bridge queues no second
+    /// accept of the share meanwhile.
+    static func acceptNotConfirmedNote(forAnswer answer: String) -> String? {
+        guard answer == SyncBridgeService.folderAcceptNotConfirmedError else { return nil }
+        return acceptNotConfirmedNote
+    }
+
+    /// The note a share whose accept the engine has not confirmed shows, on
+    /// its row and in the alert a tap opens, under `acceptNotConfirmedTitle`.
+    static var acceptNotConfirmedNote: String {
+        L10n.tr("VaultSync has asked the sync engine to sync this vault on this iPhone, and the engine has not confirmed it yet. The vault shows in the list once it has; accepting it again meanwhile changes nothing. If it still waits after a minute, close VaultSync in the app switcher and open it again: the vault is then listed, or it shows again under Pending Shares, where you can accept it.")
+    }
+
+    static var acceptNotConfirmedTitle: String {
+        L10n.tr("Accept Not Confirmed Yet")
+    }
+
+    /// The poll's read whether the bridge still holds an accept in the
+    /// engine's queue, off the main actor, or what a test put in its place
+    /// (#341).
+    nonisolated private static func pollAcceptInFlight(_ folderID: String) -> Bool {
+        #if DEBUG
+        if let reads = _testPollReads.withLock({ $0 }) { return reads.acceptInFlight(folderID) }
+        #endif
+        return SyncBridgeService.acceptInFlight(folderID: folderID)
+    }
+
+    /// The poll's read of the folder list, off the main actor, or what a
+    /// test put in its place (#341).
+    nonisolated private static func pollFoldersJSON() -> String {
+        #if DEBUG
+        if let reads = _testPollReads.withLock({ $0 }) { return reads.foldersJSON() }
+        #endif
+        return SyncBridgeService.getFoldersJSON()
+    }
+
+    /// Whether the bridge still holds an accept of the share in the engine's
+    /// queue, or what a test put in its place (#341).
+    private func bridgeAcceptInFlight(_ folderID: String) -> Bool {
+        #if DEBUG
+        if let inFlight = _testAcceptInFlight { return inFlight(folderID) }
+        #endif
+        return SyncBridgeService.acceptInFlight(folderID: folderID)
+    }
+
+    /// The bridge's accept, or what a test put in its place (#341).
+    private func bridgeAcceptPendingFolder(_ folderID: String, _ label: String, _ path: String, _ root: String, _ consentedPath: String?) -> String? {
+        #if DEBUG
+        if let accept = _testAccept { return accept(folderID) }
+        #endif
+        return SyncBridgeService.acceptPendingFolder(folderID: folderID, label: label, path: path, root: root, consentedPath: consentedPath)
     }
 
     /// The bridge's removal, or what a test put in its place (#343).
@@ -1270,8 +1652,20 @@ final class SyncthingManager {
         return SyncBridgeService.removeFolder(id: id)
     }
 
+    /// The bridge's list of offered shares for `refreshPendingFolders`, which
+    /// runs after an accept (#464) and after a removal (#341), or what a test
+    /// put in its place.
+    private func bridgePendingFoldersJSON() -> String {
+        #if DEBUG
+        if let read = _testPendingRead { return read() }
+        #endif
+        return SyncBridgeService.getPendingFoldersJSON()
+    }
+
     /// Where the record of removed folders is kept: the standard defaults,
-    /// or a test's own (#343).
+    /// or a test's own (#343). A test's own also take the note that a
+    /// pending share was seen, which a removal's refresh writes (#341), so
+    /// that no other suite reads it from the standard defaults.
     private var userRemovedRecordDefaults: UserDefaults {
         #if DEBUG
         if let removal = _testRemoval { return removal.defaults }
@@ -1358,35 +1752,157 @@ final class SyncthingManager {
     // MARK: - Pending folder shares
 
     /// Accept a pending folder offer. Creates the folder locally and shares with offering devices.
-    /// `allowNonEmpty` carries the user's explicit merge confirmation (or a
-    /// recorded manual target, #52) through to the Go hard floor (#54).
-    /// `root` is the selected Obsidian folder: the Go hard floor accepts only
-    /// into a direct subfolder of it (#270).
-    func acceptPendingFolder(folderID: String, label: String, path: String, root: String, allowNonEmpty: Bool) -> String? {
-        let result = SyncBridgeService.acceptPendingFolder(folderID: folderID, label: label, path: path, root: root, allowNonEmpty: allowNonEmpty)
-        if result == nil {
-            // An explicit accept supersedes an earlier removal — lift the
-            // auto-accept suppression for this folder ID (#52).
-            if userRemovedFolderIDs.contains(folderID) {
-                userRemovedFolderIDs.remove(folderID)
-                persistUserRemovedFolderIDs()
-            }
+    /// `consentedPath` is the one path the user agreed to combine with the
+    /// share (#54, #552); the check in the bridge refuses a target that holds
+    /// files without it, and any other path with it.
+    /// `root` is the selected Obsidian folder: the check in the bridge accepts
+    /// only into a direct subfolder of it (#270).
+    func acceptPendingFolder(folderID: String, label: String, path: String, root: String, consentedPath: String?) -> String? {
+        let result = bridgeAcceptPendingFolder(folderID, label, path, root, consentedPath)
+        if result == SyncBridgeService.folderAcceptNotConfirmedError {
+            // Still queued in the engine (#341). It lands once the change
+            // before it is through, or the engine refuses it; the engine
+            // works through its queue while it stops, so it may also be
+            // there at the next start. Nothing that only follows a confirmed
+            // accept runs until it lands — the record of a removal stays, so
+            // the automatic pass leaves the share alone — and the share waits
+            // as one whose accept is on its way, which the poll settles.
+            // Every caller settles a waiting accept of the share before it
+            // asks the bridge, so this entry is a new one.
+            waitingAcceptsQueued += 1
+            acceptsAwaitingConfirmation[folderID] = WaitingAccept(path: path, root: root, queued: waitingAcceptsQueued)
             refreshFolders()
-            refreshObsidianVisibility()
             refreshPendingFolders()
-            // Trigger a rescan after a short delay to kick-start initial sync.
-            // The delay gives Syncthing time to initialize the folder model
-            // before we request the scan.
-            let id = folderID
-            rescanTask?.cancel()
-            rescanTask = Task.detached {
-                try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled else { return }
-                Self.applyDefaultIgnoresIfNeeded(folderID: id)
-                _ = SyncBridgeService.rescanFolder(folderID: id)
-            }
+            return result
+        }
+        if result == nil {
+            acceptsAwaitingConfirmation.removeValue(forKey: folderID)
+            finishConfirmedAccept(folderID, path: path, root: root)
         }
         return result
+    }
+
+    /// An accept the engine had not confirmed when the bridge's wait ended
+    /// (#341): where it is headed, under which selected folder, and which of
+    /// the accepts left waiting it is.
+    struct WaitingAccept: Equatable, Sendable {
+        let path: String
+        let root: String
+        let queued: Int
+    }
+
+    /// What follows a confirmed accept, wherever it was confirmed: by the
+    /// bridge's answer, by a tap that finds the accept landed, or by the poll
+    /// (#341). One list, so an accept that lands late gets everything an
+    /// accept answered in time gets. What the person chose at the tap — a
+    /// folder name, recorded as consent for later accepts into that
+    /// directory (#52) — is recorded by the in-time path only: a late
+    /// landing is not checked again when it lands (#517), and consent
+    /// recorded from it would carry that unchecked state into later accepts.
+    private func finishConfirmedAccept(_ folderID: String, path: String, root: String) {
+        // An explicit accept supersedes an earlier removal — lift the
+        // auto-accept suppression for this folder ID (#52).
+        if userRemovedFolderIDs.contains(folderID) {
+            userRemovedFolderIDs.remove(folderID)
+            persistUserRemovedFolderIDs()
+        }
+        // Record where this folder lives relative to the Obsidian root so its
+        // absolute path can be re-derived after an iOS container change (#25).
+        // Derived from the accept's path, not the share name, so the
+        // whole-dir and subdirectory cases are both captured correctly. A
+        // path that unexpectedly isn't under the root leaves the mapping
+        // unset for the next launch's reconcile to backfill, rather than
+        // mislabel a subdirectory as the whole directory.
+        if let rel = FolderPathReconciler.relativeIfUnder(
+            FolderPathReconciler.canonical(path),
+            root: FolderPathReconciler.canonical(root)
+        ) {
+            FolderPathReconciler.setRel(rel, forFolder: folderID)
+        }
+        // An accepted share is no longer set aside, and a refusal after it
+        // is a new situation that may alert again (#95).
+        unignorePendingFolder(id: folderID)
+        ShareRefusalAlertStore.clear(folderID: folderID)
+        refreshFolders()
+        refreshObsidianVisibility()
+        refreshPendingFolders()
+        onAcceptConfirmed?()
+        // Trigger a rescan after a short delay to kick-start initial sync.
+        // The delay gives Syncthing time to initialize the folder model
+        // before we request the scan.
+        let id = folderID
+        rescanTask?.cancel()
+        rescanTask = Task.detached {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            Self.applyDefaultIgnoresIfNeeded(folderID: id)
+            _ = SyncBridgeService.rescanFolder(folderID: id)
+        }
+    }
+
+    /// Where an accept the engine had not confirmed stands now (#341).
+    enum AwaitedAccept: Equatable {
+        /// No accept of the share is waiting.
+        case notAwaited
+        /// Still queued in the engine: another accept would only get the
+        /// same answer.
+        case stillQueued
+        /// It landed; what follows a confirmed accept has run.
+        case landed
+        /// The engine took it and refused it, or a stop lost it: the share
+        /// is an ordinary pending one again.
+        case gone
+    }
+
+    /// Settles a waiting accept of one share before another accept of it
+    /// runs: a tap on a share whose accept landed meanwhile is that accept
+    /// having worked, and one still queued is told so again (#341).
+    func settleAwaitedAccept(_ folderID: String) -> AwaitedAccept {
+        guard let waiting = acceptsAwaitingConfirmation[folderID] else { return .notAwaited }
+        if bridgeAcceptInFlight(folderID) { return .stillQueued }
+        // Nothing suspends between these reads and the settling, so the
+        // entry read above is the one settled. A folder list that could not
+        // be read decides nothing: the share goes on waiting.
+        guard refreshFolders() else { return .stillQueued }
+        return settleAcceptsAwaitingConfirmation(
+            stillQueued: [],
+            captured: [folderID: waiting],
+            folderReadApplied: true
+        )[folderID] ?? .stillQueued
+    }
+
+    /// Settles the waiting accepts in `captured`, whose state in the engine
+    /// was read before the folder list: one no longer queued landed if the
+    /// folder is configured at the path the accept asked for, and is gone
+    /// otherwise. Reading the queue first means a landing between the two
+    /// reads is seen as a landing, never as a refusal. Only what still holds
+    /// is settled: the folder list read after the queue must have been
+    /// applied, and each entry must be the one captured before the reads —
+    /// a share settled and accepted again meanwhile waits for an accept this
+    /// pass knows nothing of, and a later pass settles it.
+    @discardableResult
+    func settleAcceptsAwaitingConfirmation(
+        stillQueued: Set<String>,
+        captured: [String: WaitingAccept],
+        folderReadApplied: Bool
+    ) -> [String: AwaitedAccept] {
+        guard folderReadApplied else { return [:] }
+        var outcome: [String: AwaitedAccept] = [:]
+        for (id, waiting) in captured where !stillQueued.contains(id) {
+            guard acceptsAwaitingConfirmation[id] == waiting else { continue }
+            acceptsAwaitingConfirmation.removeValue(forKey: id)
+            if folders.contains(where: { $0.id == id && Self.samePath($0.path, waiting.path) }) {
+                finishConfirmedAccept(id, path: waiting.path, root: waiting.root)
+                outcome[id] = .landed
+            } else {
+                outcome[id] = .gone
+            }
+        }
+        return outcome
+    }
+
+    nonisolated static func samePath(_ a: String, _ b: String) -> Bool {
+        URL(fileURLWithPath: a).standardizedFileURL.path == URL(fileURLWithPath: b).standardizedFileURL.path
     }
 
     // MARK: - Device rename
@@ -1404,6 +1920,7 @@ final class SyncthingManager {
     /// (e.g., by a BGTask expiration handler). Does NOT call the bridge.
     func resetForRestart() {
         stopPolling()
+        engineAttachment += 1
         BackgroundSyncService.lifecycleLock.withLock { $0.releaseForeground() }
         isRunning = false
         deviceID = ""
@@ -1414,6 +1931,8 @@ final class SyncthingManager {
         folderStatuses = [:]
         conflictFiles = [:]
         pendingFolders = []
+        acceptsAwaitingConfirmation = [:]
+        pendingFoldersUnreadable = false
         // New generation, same as stop(): the restarted engine's paths count
         // as unsettled until its own reconcile completes (#56).
         pathSettlement.reset()
@@ -1531,7 +2050,16 @@ final class SyncthingManager {
     /// Run bridge calls off the main thread, then update @MainActor properties.
     private func pollBridgeState() async {
         let currentEventCursor = lastBridgeEventID
-        let snapshot: (String, String, String, String, FolderRead)? = await Task.detached {
+        // Captured before the reads: what this poll settles is what it read
+        // about (#341).
+        let awaitedAccepts = acceptsAwaitingConfirmation
+        let attachment = engineAttachment
+        let refreshesBeforeRead = pendingFolderRefreshes
+        let removalsBeforeRead = folderRemovals
+        // The sixth element is the generation of the engine that answered
+        // the whole folder read, zero when no one engine did (#477); the
+        // seventh the waiting accepts that engine still held (#341).
+        let snapshot: (String, String, PendingFolderRead, String, FolderRead, Int64, Set<String>)? = await Task.detached { () -> (String, String, PendingFolderRead, String, FolderRead, Int64, Set<String>)? in
             // Taken before anything is read: a background outcome seen
             // after this moment is not answered by this poll (#210).
             let readStartedAt = SyncthingManager.monotonicNow()
@@ -1541,11 +2069,26 @@ final class SyncthingManager {
             // never poll empty JSON into a healthy-looking "Ready" display
             // (#61). Detect it here, before decoding.
             guard SyncBridgeService.isRunning() else { return nil }
-            let devicesJSON = SyncBridgeService.getDevicesJSON()
+            #if DEBUG
+            SyncthingManager._testAfterPollCheck.withLock { $0 }?()
+            #endif
+            // The bracket holds the device list too: it is applied only
+            // with the folder list (#477). And the queue: read before the
+            // folder list (#341), an accept the engine takes between the two
+            // reads then shows as landed, never as refused.
             let generationBeforeFolders = SyncBridgeService.eventStreamGeneration()
-            let foldersJSON = SyncBridgeService.getFoldersJSON()
+            let stillQueued = Set(awaitedAccepts.keys.filter { SyncthingManager.pollAcceptInFlight($0) })
+            let devicesJSON = SyncBridgeService.getDevicesJSON()
+            let foldersJSON = SyncthingManager.pollFoldersJSON()
             let generationAfterFolders = SyncBridgeService.eventStreamGeneration()
+            // The engine can stop between the check above and this read —
+            // a background run ends, or the engine exits (#464).
             let pendingJSON = SyncBridgeService.getPendingFoldersJSON()
+            let pendingRead = SyncthingManager.pendingFolderRead(
+                generationBefore: generationAfterFolders,
+                json: pendingJSON,
+                generationAfter: SyncBridgeService.eventStreamGeneration()
+            )
             let eventsJSON = SyncBridgeService.getEventsSince(lastID: currentEventCursor)
             let folderRead = FolderRead(
                 startedAt: readStartedAt,
@@ -1554,7 +2097,11 @@ final class SyncthingManager {
                 engineRunningAcrossRead: generationBeforeFolders != 0
                     && generationBeforeFolders == generationAfterFolders
             )
-            return (devicesJSON, foldersJSON, pendingJSON, eventsJSON, folderRead)
+            return (
+                devicesJSON, foldersJSON, pendingRead, eventsJSON, folderRead,
+                folderRead.engineRunningAcrossRead ? generationBeforeFolders : 0,
+                stillQueued
+            )
         }.value
 
         guard let snapshot else {
@@ -1564,18 +2111,29 @@ final class SyncthingManager {
             handleEngineDeath(exitReason: exitReason)
             return
         }
+        // A stop or a reset since this poll began cleared what the manager
+        // shows; what the poll read describes the engine before it and
+        // applies nothing (#477, decision 039).
+        guard attachment == engineAttachment else { return }
 
         // Decode on main — lightweight after the bridge calls are done.
         // Folders must be applied before devices so applyDeviceList sees the
         // current required-device set when reconciling disconnectedSince.
-        if applyFolderRead(
+        // A removal since the poll began read the list again once the
+        // vault was gone: this older list is not applied (#341).
+        let folderReadApplied = removalsBeforeRead == folderRemovals && applyFolderRead(
             json: snapshot.1,
             readStartedAt: snapshot.4.startedAt,
             engineRunningAcrossRead: snapshot.4.engineRunningAcrossRead
-        ) {
+        )
+        if folderReadApplied {
             refreshObsidianVisibilityIfInputsChanged()
         }
-        if let data = snapshot.0.data(using: .utf8),
+        // A stopped engine lists no devices; beside the vaults kept above,
+        // every device they sync with would read as gone from the
+        // configuration (`disconnectedRequiredDeviceIDs`) (#477).
+        if snapshot.4.engineRunningAcrossRead,
+           let data = snapshot.0.data(using: .utf8),
            let decoded = try? JSONDecoder().decode([DeviceInfo].self, from: data) {
             applyDeviceList(decoded)
         }
@@ -1592,14 +2150,14 @@ final class SyncthingManager {
             }
         }
 
-        if let data = snapshot.2.data(using: .utf8),
-           let decoded = try? JSONDecoder().decode([PendingFolderInfo].self, from: data) {
-            pendingFolders = Self.pendingFoldersInDisplayOrder(decoded)
-            if !decoded.isEmpty {
-                markPendingShareSeen()
-            }
-            pruneIgnoredPendingFolders(availableFolderIDs: Set(decoded.map(\.id)))
-        }
+        applyPolledPendingFolderRead(snapshot.2, attachment: attachment, refreshesBeforeRead: refreshesBeforeRead)
+        settleAcceptsAwaitingConfirmation(
+            stillQueued: snapshot.6,
+            captured: awaitedAccepts,
+            // One engine answered the folder list this poll applied, the one
+            // that held the accepts read just before it.
+            folderReadApplied: folderReadApplied && snapshot.4.engineRunningAcrossRead
+        )
 
         let bridgeEvents = decodeBridgeEvents(snapshot.3)
         if let latestEventID = bridgeEvents.map(\.id).max() {
@@ -1624,9 +2182,19 @@ final class SyncthingManager {
             deviceNamesByID: deviceNameByID
         )
 
-        // Folder statuses + conflicts need the current folder list.
+        // Folder statuses + conflicts need the current folder list. They
+        // count only when the engine that answered the folder list answered
+        // them too, start to end: a stopped engine answers no status and no
+        // conflicts, and the saved last sync of each vault, the conflict
+        // baseline and the widget would follow that (#477, decision 039).
         let currentFolders = folders
-        let statusSnapshot = await Task.detached {
+        let folderGeneration = snapshot.5
+        let statusSnapshot: ([String: FolderStatusInfo], [String: Data])? = await Task.detached {
+            let generationBefore = SyncBridgeService.eventStreamGeneration()
+            guard generationBefore != 0, generationBefore == folderGeneration else { return nil }
+            #if DEBUG
+            SyncthingManager._testInPollStatusRead.withLock { $0 }?()
+            #endif
             var statuses: [String: FolderStatusInfo] = [:]
             var conflicts: [String: Data] = [:]
             for folder in currentFolders {
@@ -1638,8 +2206,18 @@ final class SyncthingManager {
                     conflicts[folder.id] = d
                 }
             }
+            guard SyncBridgeService.eventStreamGeneration() == generationBefore else { return nil }
             return (statuses, conflicts)
         }.value
+        guard attachment == engineAttachment else { return }
+        guard let statusSnapshot else {
+            // The folder list applied above may have retired the background
+            // warning (#210): the widget follows it in this pass, beside the
+            // states and conflicts last read, which the app shows too
+            // (decision 012).
+            writeWidgetSnapshotIfNeeded()
+            return
+        }
 
         let previousStatuses = folderStatuses
         let newStatuses = statusSnapshot.0
@@ -1734,7 +2312,7 @@ final class SyncthingManager {
     /// dictionary. Single entry point for both `pollBridgeState` and
     /// `refreshDevices` so the timestamp accounting can't drift.
     private func applyDeviceList(_ newDevices: [DeviceInfo]) {
-        devices = newDevices
+        devices = Self.devicesInDisplayOrder(newDevices)
 
         let nowDate = now()
 
@@ -1800,17 +2378,23 @@ final class SyncthingManager {
     }
 
     /// Apply a folder list just read from the bridge — by the poll or by
-    /// `refreshFolders`. An unreadable list changes nothing, neither the
-    /// folders nor the background warning; returns whether the list was
-    /// applied. In the poll it runs before the widget write, so the widget
-    /// follows a retired warning in the same pass (decision 012).
+    /// `refreshFolders`. A list that no one engine answered for the whole
+    /// read changes nothing: a stopped engine answers `[]`, and the poll
+    /// would cut every vault's saved last sync to it (#477, decision 039).
+    /// Nor does an unreadable list — neither the folders nor the background
+    /// warning; returns whether the list was applied. In the poll it runs
+    /// before the widget write, so the widget follows a retired warning in
+    /// the same pass (decision 012) — also when the poll's read of the
+    /// states and conflicts is not applied, which writes the widget from
+    /// the states last read.
     @discardableResult
     private func applyFolderRead(json: String, readStartedAt: TimeInterval, engineRunningAcrossRead: Bool) -> Bool {
-        guard let data = json.data(using: .utf8),
+        guard engineRunningAcrossRead,
+              let data = json.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([FolderInfo].self, from: data) else {
             return false
         }
-        folders = decoded
+        folders = Self.foldersInDisplayOrder(decoded)
 
         // The `!=` keeps the log to the one read that retires the outcome,
         // not one line every poll after it.
@@ -1829,12 +2413,21 @@ final class SyncthingManager {
         return true
     }
 
-    private func refreshFolders() {
+    /// Reads the folder list and applies it; false when it could not be
+    /// decoded and the earlier list stands.
+    @discardableResult
+    private func refreshFolders() -> Bool {
         let readStartedAt = Self.monotonicNow()
+        #if DEBUG
+        // A test's folder list stands for one engine's whole answer (#341).
+        if let read = _testFolderRead {
+            return applyFolderRead(json: read(), readStartedAt: readStartedAt, engineRunningAcrossRead: true)
+        }
+        #endif
         let generationBefore = SyncBridgeService.eventStreamGeneration()
         let json = SyncBridgeService.getFoldersJSON()
         let generationAfter = SyncBridgeService.eventStreamGeneration()
-        applyFolderRead(
+        return applyFolderRead(
             json: json,
             readStartedAt: readStartedAt,
             engineRunningAcrossRead: generationBefore != 0 && generationBefore == generationAfter
@@ -1846,8 +2439,15 @@ final class SyncthingManager {
     }
 
     /// The conflict cache for the given folders, read through the bridge.
-    /// Pure bridge work, callable off the main actor (#184).
-    private nonisolated static func conflictSnapshot(folderIDs: [String]) -> [String: [ConflictInfo]] {
+    /// Pure bridge work, callable off the main actor (#184). Nil unless one
+    /// engine ran for the whole read: a stopped engine answers every folder
+    /// with no conflicts (#477, decision 039).
+    private nonisolated static func conflictSnapshot(folderIDs: [String]) -> [String: [ConflictInfo]]? {
+        let generationBefore = SyncBridgeService.eventStreamGeneration()
+        guard generationBefore != 0 else { return nil }
+        #if DEBUG
+        SyncthingManager._testInConflictRead.withLock { $0 }?()
+        #endif
         var allConflicts: [String: [ConflictInfo]] = [:]
         for folderID in folderIDs {
             let json = SyncBridgeService.getConflictFilesJSON(folderID: folderID)
@@ -1859,25 +2459,103 @@ final class SyncthingManager {
                 allConflicts[folderID] = decoded
             }
         }
+        guard SyncBridgeService.eventStreamGeneration() == generationBefore else { return nil }
         return allConflicts
     }
 
-    private func applyConflictSnapshot(_ snapshot: [String: [ConflictInfo]]) {
+    /// A read no one engine answered changes neither the cache nor the
+    /// conflict baseline (#477).
+    private func applyConflictSnapshot(_ snapshot: [String: [ConflictInfo]]?) {
+        guard let snapshot else { return }
         conflictFiles = snapshot
         BackgroundSyncService.reconcileConflictNotificationBaseline(currentCount: unresolvedConflictCount)
     }
 
     private func refreshPendingFolders() {
-        let json = SyncBridgeService.getPendingFoldersJSON()
+        let generationBefore = SyncBridgeService.eventStreamGeneration()
+        let json = bridgePendingFoldersJSON()
+        let generationAfter = SyncBridgeService.eventStreamGeneration()
+        let read = Self.pendingFolderRead(generationBefore: generationBefore, json: json, generationAfter: generationAfter)
+        // Only a list is newer than what a poll under way read: a read no
+        // one engine answered, or one it could not read, changes nothing
+        // the poll's read could undo (#341).
+        if case .list = read {
+            pendingFolderRefreshes += 1
+        }
+        applyPendingFolderRead(read, attachment: engineAttachment)
+    }
+
+    /// What one read of the offered shares found (#464, decision 039).
+    enum PendingFolderRead: Equatable, Sendable {
+        /// The list, read in full by one engine that ran for the whole read.
+        case list([PendingFolderInfo])
+        /// That engine could not read its offers.
+        case unreadable
+        /// No one engine ran for the whole read: nothing is known.
+        case noEngine
+    }
+
+    /// What a read of the offered shares found, from the engine's
+    /// generation read before and after it (#464). Only an answer of one
+    /// engine that ran for the whole read counts — the same generation, not
+    /// zero, on both sides — and of that only a list is the list: the bridge
+    /// answers a stopped engine and a failed read with an error. The check
+    /// also holds an empty list apart that was read while an engine stopped
+    /// or started. Pure, so the rule is pinned by tests.
+    nonisolated static func pendingFolderRead(
+        generationBefore: Int64,
+        json: String,
+        generationAfter: Int64
+    ) -> PendingFolderRead {
+        guard generationBefore != 0, generationBefore == generationAfter else { return .noEngine }
         guard let data = json.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([PendingFolderInfo].self, from: data) else {
-            return
+            return .unreadable
         }
-        pendingFolders = Self.pendingFoldersInDisplayOrder(decoded)
-        if !decoded.isEmpty {
-            markPendingShareSeen()
+        return .list(decoded)
+    }
+
+    /// Apply the poll's read of the offered shares, unless
+    /// `refreshPendingFolders` read them since the poll began: that read is
+    /// the newer one (#341). The next poll reads again.
+    private func applyPolledPendingFolderRead(_ read: PendingFolderRead, attachment: Int, refreshesBeforeRead: Int) {
+        guard refreshesBeforeRead == pendingFolderRefreshes else { return }
+        applyPendingFolderRead(read, attachment: attachment)
+    }
+
+    /// Apply a read of the offered shares — the poll's or
+    /// `refreshPendingFolders` — taken while `attachment` was this manager's
+    /// engine attachment (#464, decision 039). Only a list changes the list,
+    /// and only a list cuts the record of shares set aside with "Ignore for
+    /// Now": a share no longer in it is taken by the automatic accept once
+    /// it is listed again. An unreadable list keeps both and says so; a read
+    /// no one engine answered changes nothing; and a poll's read that began
+    /// before a stop or a reset is not applied after it, whatever it found.
+    /// The refresh reads and applies in one step on the main actor, so no
+    /// stop or reset comes between.
+    private func applyPendingFolderRead(_ read: PendingFolderRead, attachment: Int) {
+        guard attachment == engineAttachment else { return }
+        switch read {
+        case .list(let decoded):
+            if pendingFoldersUnreadable {
+                pendingFoldersUnreadable = false
+                logger.info("The offered shares can be read again (#464)")
+            }
+            pendingFolders = Self.pendingFoldersInDisplayOrder(decoded)
+            if !decoded.isEmpty {
+                markPendingShareSeen()
+            }
+            pruneIgnoredPendingFolders(availableFolderIDs: Set(decoded.map(\.id)))
+        case .unreadable:
+            // Said only while the poll runs and reads again: a manager that
+            // does not poll has nothing that would end the notice.
+            if isRunning, !pendingFoldersUnreadable {
+                pendingFoldersUnreadable = true
+                logger.warning("The offered shares could not be read: the list and the shares set aside stay as they were (#464)")
+            }
+        case .noEngine:
+            break
         }
-        pruneIgnoredPendingFolders(availableFolderIDs: Set(decoded.map(\.id)))
     }
 
     private func decodeBridgeEvents(_ json: String) -> [BridgeEventInfo] {
@@ -2336,10 +3014,21 @@ final class SyncthingManager {
         let normalizedFolderID = folderID?.trimmingCharacters(in: .whitespacesAndNewlines)
         let availableFolders = await waitForFoldersForSyncRequest(maxWait: 3)
 
+        // The engine refuses to scan a paused vault ("folder is paused"),
+        // and that refusal became an app-wide "unexpected error" whenever
+        // no other vault was asked (#473). The app has no control to pause
+        // a vault: one is paused by the launch shield for vaults that
+        // overlap (safety rule 1), or was by an earlier version, and its row
+        // says so. Asking it to rescan cannot help, so a sync request leaves
+        // paused vaults alone.
         let targetFolderIDs: [String]
         if let normalizedFolderID, !normalizedFolderID.isEmpty {
-            guard availableFolders.contains(where: { $0.id == normalizedFolderID }) else {
+            guard let folder = availableFolders.first(where: { $0.id == normalizedFolderID }) else {
                 logger.warning("Ignoring sync request for an unknown folder")
+                return
+            }
+            guard !folder.paused else {
+                logger.info("Ignoring sync request for a paused folder")
                 return
             }
             targetFolderIDs = [normalizedFolderID]
@@ -2348,7 +3037,12 @@ final class SyncthingManager {
                 logger.info("Ignoring sync request because no folders are configured")
                 return
             }
-            targetFolderIDs = availableFolders.map(\.id)
+            let unpaused = availableFolders.filter { !$0.paused }
+            guard !unpaused.isEmpty else {
+                logger.info("Ignoring sync request because every folder is paused")
+                return
+            }
+            targetFolderIDs = unpaused.map(\.id)
         }
 
         guard !isAnySyncing else {
@@ -2360,52 +3054,139 @@ final class SyncthingManager {
 
         // Rescans block on the bridge lock — off the main actor (#184).
         let requestedIDs = Array(Set(targetFolderIDs)).sorted()
-        let trigger = await Task.detached(priority: .userInitiated) { () -> (didTriggerSync: Bool, lastTriggerError: String?) in
+        let trigger = await Task.detached(priority: .userInitiated) { () -> (didTriggerSync: Bool, refusals: [ForegroundSyncRefusal]) in
             var didTriggerSync = false
-            var lastTriggerError: String?
+            var refusals: [ForegroundSyncRefusal] = []
             for id in requestedIDs {
                 if let err = SyncBridgeService.rescanFolder(folderID: id) {
-                    lastTriggerError = err
+                    refusals.append(ForegroundSyncRefusal(folderID: id, message: err, folderErrorReason: nil))
                     logger.error("Foreground sync trigger failed")
                 } else {
                     didTriggerSync = true
                 }
             }
-            return (didTriggerSync, lastTriggerError)
+            // Only a request that every rescan failed raises anything, so
+            // only then is each refused vault's own state read.
+            if !didTriggerSync {
+                for index in refusals.indices {
+                    refusals[index].folderErrorReason = await SyncthingManager.folderErrorReason(
+                        afterRefusalOf: refusals[index].folderID
+                    )
+                }
+            }
+            return (didTriggerSync, refusals)
         }.value
-        let didTriggerSync = trigger.didTriggerSync
-        let lastTriggerError = trigger.lastTriggerError
 
-        if didTriggerSync {
+        if trigger.didTriggerSync {
             error = nil
             userError = nil
             writeWidgetSnapshotIfNeeded(statusOverride: .syncing)
             return
         }
 
-        if let lastTriggerError {
-            error = lastTriggerError
+        if let raised = Self.foregroundSyncError(refusals: trigger.refusals) {
+            error = raised
             userError = SyncUserError.from(
-                rawMessage: lastTriggerError,
+                rawMessage: raised,
                 fallbackTitle: L10n.tr("Could Not Start Sync")
             )
+        } else if !trigger.refusals.isEmpty {
+            // The request reached the engine, and every vault it asked
+            // answered for itself: its own card says what is wrong with its
+            // folder and the way on. Nothing app-wide is wrong, and an error
+            // an earlier request raised is out of date (#374).
+            error = nil
+            userError = nil
         }
         completeWidgetSyncSession(status: .error, completedAt: Date())
     }
 
+    /// One rescan the engine refused during a foreground sync, with the
+    /// reason the folder's own status gave for it right after.
+    struct ForegroundSyncRefusal: Equatable, Sendable {
+        let folderID: String
+        let message: String
+        var folderErrorReason: String?
+    }
+
+    /// What a foreground sync whose every rescan was refused raises as the
+    /// app's error, nil when nothing (#374). A rescan the engine refused
+    /// for a vault whose status gives a reason of
+    /// `reasonsLeftToTheVaultsCard` is that vault's state, and the vault's
+    /// own card says it with the way on. Raised app-wide, the engine's "folder
+    /// path missing" read as "Configuration Error" beside that card, and it
+    /// stayed after the vault was reconnected and synced again. Any other
+    /// refusal is raised as before, the last one asked.
+    nonisolated static func foregroundSyncError(refusals: [ForegroundSyncRefusal]) -> String? {
+        refusals.last { refusal in
+            guard let reason = refusal.folderErrorReason else { return true }
+            return !reasonsLeftToTheVaultsCard.contains(reason)
+        }?.message
+    }
+
+    /// The folder errors whose vault has a card of its own under Sync Issues
+    /// that says what happened and the way on, so a foreground sync leaves a
+    /// refused rescan of that vault to the card (#374): the dead-path errors
+    /// of `pathErrorReasons`, and the engine's two refusals of a folder's
+    /// directory (#329, decision 084) — a directory that is not the one the
+    /// folder synced in, and a check that could not be made. Both go on by
+    /// themselves once the folder is right, so an error raised app-wide for
+    /// them would outlive its cause. A new reason goes into this set when its
+    /// vault's own card speaks for it; into `pathErrorReasons` only when the
+    /// vault's directory cannot be reached, because that set also gives the
+    /// "storage no longer exists" card with Reconnect, the #315 and #330
+    /// overrides and the widget's floor.
+    nonisolated static let reasonsLeftToTheVaultsCard: Set<String> = pathErrorReasons.union([
+        "folder_not_its_directory",
+        "folder_directory_unchecked",
+    ])
+
+    /// The reason a folder's status gives right after the engine refused to
+    /// rescan it; nil without one. The engine answers the request before it
+    /// records the refusal as the folder's error, so a status without an
+    /// error is read again, `attempts` times `pause` apart — about a quarter
+    /// of a second in the app. One that never shows an error, or no status at
+    /// all (no engine), gives nil, and the refusal is raised app-wide as
+    /// before #374. The reads are injectable so the loop is tested.
+    nonisolated static func folderErrorReason(
+        afterRefusalOf folderID: String,
+        attempts: Int = 25,
+        pause: Duration = .milliseconds(10),
+        readStatus: (String) -> SyncBridgeService.FolderStatusPayload? = {
+            SyncBridgeService.getFolderStatus(folderID: $0)
+        }
+    ) async -> String? {
+        for attempt in 0..<attempts {
+            guard let status = readStatus(folderID) else { return nil }
+            if status.state == "error" {
+                return status.errorReason
+            }
+            if attempt < attempts - 1 {
+                try? await Task.sleep(for: pause)
+            }
+        }
+        return nil
+    }
+
+    /// The vaults a sync request asks the engine to rescan; none while no
+    /// engine runs. The vaults shown stay through a read a stopped engine
+    /// answered (#477), but a request has nothing to ask of a stopped
+    /// engine: it ends before any rescan, error or widget write, as it did
+    /// when that answer emptied the list.
     private func waitForFoldersForSyncRequest(maxWait: TimeInterval) async -> [FolderInfo] {
         let deadline = Date(timeIntervalSinceNow: maxWait)
 
         while Date() < deadline {
             refreshFolders()
-            if !folders.isEmpty || !SyncBridgeService.isRunning() {
+            guard SyncBridgeService.isRunning() else { return [] }
+            if !folders.isEmpty {
                 return folders
             }
             try? await Task.sleep(for: .milliseconds(250))
         }
 
         refreshFolders()
-        return folders
+        return SyncBridgeService.isRunning() ? folders : []
     }
 
     private func updateWidgetSyncMetrics(
@@ -2552,20 +3333,52 @@ final class SyncthingManager {
         }
         return SyncUserError.fromFolderStatus(
             reason: status.errorReason,
-            message: status.errorMessage,
-            path: status.errorPath
+            message: status.errorMessage
         )
     }
 
-    /// True when at least one errored folder could plausibly be helped by a
-    /// rescan. A folder whose sync marker is gone cannot — Syncthing refuses
-    /// to scan without the marker, by design — so when marker loss is the
-    /// only error, the rescan CTA is hidden and the doctrine-002 prose is the
-    /// guidance (#65).
+    /// The vaults the "Vaults Have Sync Errors" card lists: every vault in
+    /// error but those on a dead path, whose own recovery card speaks for
+    /// them. Its rescan offer and its link are decided over the same vaults,
+    /// so a vault the card does not list cannot bring them back (#329).
+    var folderIDsOnTheErrorsCard: [String] {
+        let unreachableIDs = Set(unreachableFolders.map(\.id))
+        return folderIDsWithErrors.filter { !unreachableIDs.contains($0) }
+    }
+
+    /// True when at least one vault on the errors card could plausibly be
+    /// helped by a rescan. A folder whose sync marker is gone cannot —
+    /// Syncthing refuses to scan without the marker, by design — so when
+    /// marker loss is the only error, the rescan CTA is hidden and the
+    /// doctrine-002 prose is the guidance (#65). Nor can a vault with a copy
+    /// in its place (#315) or another folder in its place (#329): a rescan
+    /// asks the engine the same question and is refused again.
     var hasRescanableFolderErrors: Bool {
-        folderIDsWithErrors.contains { id in
-            folderUserError(folderID: id)?.category != .folderMarkerMissing
+        folderIDsOnTheErrorsCard.contains { id in
+            let category = folderUserError(folderID: id)?.category
+            return category != .folderMarkerMissing
+                && category != .folderIsACopy
+                && category != .folderNotItsDirectory
         }
+    }
+
+    /// Where the errors card's "Learn how to fix" goes; nil for no link.
+    /// The section on reconnecting and rescanning is right only while no
+    /// vault on the card has a section of its own whose advice differs: for
+    /// a copy or another folder in a vault's place a reconnect or a rescan
+    /// is refused again, and a vault whose folder could not be checked is to
+    /// be left as it is (#329). When every vault on the card is such an
+    /// unchecked one, the card links to that section; otherwise each vault's
+    /// own card links to its section.
+    var folderErrorsTroubleshootingURL: URL? {
+        let categories = folderIDsOnTheErrorsCard.map { folderUserError(folderID: $0)?.category }
+        if !categories.isEmpty, categories.allSatisfy({ $0 == .folderUnchecked }) {
+            return SyncUserError.troubleshootingURL(anchor: SyncUserError.folderUncheckedAnchor)
+        }
+        let ownSections: Set<SyncUserErrorCategory> = [.folderIsACopy, .folderNotItsDirectory, .folderUnchecked]
+        guard !categories.contains(where: { $0.map(ownSections.contains) ?? false }),
+              hasRescanableFolderErrors else { return nil }
+        return SyncUserError.troubleshootingURL(anchor: "bookmark-access-expired")
     }
 
     /// A folder stuck in a path-related error that the launch-time path
@@ -2594,26 +3407,82 @@ final class SyncthingManager {
         /// folder and refused because another vault syncs it, a folder
         /// inside it or one around it (#330).
         var foundDirectoryOverlapsAnotherFolder = false
+        /// The other vaults set up in the selected folder (#310).
+        var selectedFolderVaults: SelectedFolderVaults = .unknown
 
         /// Whether the card offers to select the Obsidian folder again. Not
         /// for an overlap: the vault's own folder was found, so no other
         /// selection holds it, and a reconnect only repeats the refusal. The
-        /// card's way on is the one its text names (#330).
+        /// card's way on is the one its text names (#330). Not while another
+        /// vault is set up in the selected folder, or while that cannot be
+        /// told yet: another selection would cut it off (#310, decision 060).
         var offersReconnect: Bool {
             hasObsidianMapping && !foundDirectoryOverlapsAnotherFolder
+                && selectedFolderVaults.allowAnotherFolder
+        }
+
+        /// Whether the card says that other vaults keep it from offering
+        /// another folder: only when it knows that they do. While that
+        /// cannot be told yet, the card says what it says without them.
+        private var otherVaultsSetUpThere: Bool {
+            if case .known(let ids) = selectedFolderVaults { return !ids.isEmpty }
+            return false
         }
 
         /// What the vault's card says is wrong. A directory that was found
         /// and refused gets its own text: "storage no longer exists" would
-        /// send the user looking for a folder they can see.
+        /// send the user looking for a folder they can see. A card that does
+        /// not offer another folder names no step that selects one (#310).
         var explanation: String {
             if foundDirectoryIsNotItsStorage {
-                return Self.copyExplanation(syncsSelectedFolderItself: syncsSelectedFolderItself)
+                if offersReconnect {
+                    return Self.copyExplanation(syncsSelectedFolderItself: syncsSelectedFolderItself)
+                }
+                return Self.copyExplanationWithoutAnotherFolder(
+                    syncsSelectedFolderItself: syncsSelectedFolderItself,
+                    otherVaultsSetUpThere: otherVaultsSetUpThere
+                )
             }
             if foundDirectoryOverlapsAnotherFolder {
                 return Self.overlapExplanation
             }
+            if otherVaultsSetUpThere, hasObsidianMapping {
+                return Self.goneExplanationWhileOtherVaultsAreSetUp
+            }
             return L10n.tr("This vault points to storage that no longer exists on this iPhone, so it can no longer sync.")
+        }
+
+        /// A vault whose folder is gone while other vaults are still set up
+        /// in the selected folder (#310) — syncing, or stopped in their
+        /// place: no other folder can be selected now, so the ways on are
+        /// moving the folder back and accepting the vault again.
+        static var goneExplanationWhileOtherVaultsAreSetUp: String {
+            L10n.tr("This vault points to storage that no longer exists on this iPhone, so it can no longer sync. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. If you moved this vault's folder, move it back to its place, shown under Location on the vault's page. Otherwise remove this vault and accept the vault again under Pending Shares once it shows there.")
+        }
+
+        /// A copy found while the card offers no other folder (#310): the
+        /// copy's text without a step that selects one — because other vaults
+        /// are set up in the selected folder, or because that cannot be told
+        /// yet, which it then says. Where the vault syncs in a folder of the
+        /// selected folder's, accepting it again is a way on that needs no
+        /// selection. Where it syncs the selected folder itself, it is not:
+        /// the selected folder then holds a vault, and a share is never
+        /// accepted into such a folder (decision 058) — the card says when
+        /// VaultSync offers the way on instead.
+        static func copyExplanationWithoutAnotherFolder(
+            syncsSelectedFolderItself: Bool,
+            otherVaultsSetUpThere: Bool
+        ) -> String {
+            switch (syncsSelectedFolderItself, otherVaultsSetUpThere) {
+            case (false, true):
+                return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. Remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
+            case (false, false):
+                return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. VaultSync cannot tell yet whether other vaults are set up in the folder you selected, so it offers no other folder for now. If the vault's own folder is gone, remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
+            case (true, true):
+                return L10n.tr("The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. Once no other vault is set up there, VaultSync offers another folder.")
+            case (true, false):
+                return L10n.tr("The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. VaultSync cannot tell yet whether other vaults are set up in the folder you selected, so it offers no other folder for now.")
+            }
         }
 
         /// Where the rest is said — what selecting another folder does to
@@ -2637,7 +3506,7 @@ final class SyncthingManager {
         /// this one changes nothing on disk, and accepted again it arrives
         /// in a folder of its own — never combined with what a folder holds.
         static var overlapExplanation: String {
-            L10n.tr("This vault's folder was found, but it is another vault's folder too, or lies inside or around another vault's folder. Two vaults never sync in one place, so VaultSync does not continue this vault there; when one of the two is removed, the other goes on there. To bring this vault back, remove it, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there — it gets a folder of its own. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
+            L10n.tr("This vault's folder was found, but it is another vault's folder too, or lies inside or around another vault's folder. Two vaults never sync in one place, so VaultSync does not continue this vault there; when one of the two is removed, the other goes on there. To bring this vault back, remove it and accept the vault again under Pending Shares once it shows there — it gets a folder of its own. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
         }
 
         /// What was found and the way on. Never to combine the share with
@@ -2651,14 +3520,19 @@ final class SyncthingManager {
                 // No folder of the vault's name is involved, and selecting
                 // "the folder that contains it" would offer the bridge a
                 // folder without the marker.
-                return L10n.tr("The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select that folder itself. Otherwise remove this vault and select the folder that contains your vaults; then wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there.")
+                return L10n.tr("The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select that folder itself. Otherwise remove this vault and select the folder that contains your vaults; then accept the vault again under Pending Shares once it shows there.")
             }
-            return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select the folder that contains it. Otherwise remove this vault, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
+            return L10n.tr("A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select the folder that contains it. Otherwise remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name.")
         }
     }
 
-    /// The folder errors that say a folder's directory cannot be reached.
-    private static let pathErrorReasons: Set<String> = [
+    /// The folder errors that say a folder's directory cannot be reached:
+    /// the set of the "storage no longer exists" card (`unreachableFolders`,
+    /// with Reconnect and Remove), of the #315 and #330 overrides and of the
+    /// widget's floor. A reason whose vault's directory is there does not
+    /// belong here; what a foreground sync leaves to a vault's own card is
+    /// `reasonsLeftToTheVaultsCard` (#374).
+    private nonisolated static let pathErrorReasons: Set<String> = [
         "folder_path_missing",
         "permission_denied",
         "folder_path_invalid",
@@ -2692,11 +3566,31 @@ final class SyncthingManager {
     }
 
     var unreachableFolders: [UnreachableFolder] {
-        let rel = FolderPathReconciler.loadRel()
+        unreachableFolders(rel: FolderPathReconciler.loadRel())
+    }
+
+    /// The vaults' cards with the selected folder as the folder picker will
+    /// see it: once access to it is lost (`selectedFolderReadable` false),
+    /// the picker asks with no selected folder and cuts nothing off, so no
+    /// card says that other vaults keep it from offering one (#310).
+    func unreachableFolders(selectedFolderReadable: Bool) -> [UnreachableFolder] {
+        unreachableFolders(rel: FolderPathReconciler.loadRel(), selectedFolderReadable: selectedFolderReadable)
+    }
+
+    /// The vaults whose folder cannot be reached, by the place each was
+    /// recorded at under the selected folder (`rel`). The rule is asked once
+    /// for all cards; each card leaves its own vault out of it.
+    func unreachableFolders(rel: [String: String], selectedFolderReadable: Bool = true) -> [UnreachableFolder] {
+        var others: SelectedFolderVaults?
         return folders.compactMap { folder in
             guard let status = folderStatuses[folder.id], status.state == "error",
                   let reason = status.errorReason, Self.pathErrorReasons.contains(reason)
             else { return nil }
+            if others == nil {
+                others = vaultsSyncingInSelectedFolder(
+                    selectedRoot: selectedFolderReadable ? lastReconcileObsidianRoot : nil
+                )
+            }
             return UnreachableFolder(
                 id: folder.id,
                 label: folder.label.isEmpty ? folder.id : folder.label,
@@ -2705,7 +3599,8 @@ final class SyncthingManager {
                 hasObsidianMapping: rel[folder.id] != nil,
                 foundDirectoryIsNotItsStorage: foldersWithoutTheirStorage.contains(folder.id),
                 syncsSelectedFolderItself: rel[folder.id] == "",
-                foundDirectoryOverlapsAnotherFolder: foldersOverlappingAnotherFolder.contains(folder.id)
+                foundDirectoryOverlapsAnotherFolder: foldersOverlappingAnotherFolder.contains(folder.id),
+                selectedFolderVaults: (others ?? .unknown).excluding(folder.id)
             )
         }
     }
@@ -2713,6 +3608,10 @@ final class SyncthingManager {
     func ignorePendingFolder(id: String) {
         ignoredPendingFolderIDs.insert(id)
         persistIgnoredPendingFolderIDs()
+        // Nor is setting a share aside undone by its waiting accept landing
+        // later (#341). Its row offers no "Ignore for Now" while it waits;
+        // this holds for any other caller.
+        acceptsAwaitingConfirmation.removeValue(forKey: id)
     }
 
     func unignorePendingFolder(id: String) {
@@ -2729,7 +3628,7 @@ final class SyncthingManager {
     private func markPendingShareSeen() {
         guard !hasSeenPendingFolderOffer else { return }
         hasSeenPendingFolderOffer = true
-        UserDefaults.standard.set(true, forKey: Self.hasSeenPendingOfferDefaultsKey)
+        userRemovedRecordDefaults.set(true, forKey: Self.hasSeenPendingOfferDefaultsKey)
     }
 
     private func pruneIgnoredPendingFolders(availableFolderIDs: Set<String>) {
@@ -2770,7 +3669,7 @@ final class SyncthingManager {
     /// read — an `{"error": …}` object instead of a list (#182) — or when its
     /// output cannot be decoded. Used internally by every read-modify-write
     /// flow so a failed read can never silently cause `.stignore` to be
-    /// overwritten with an empty list (CodeRabbit data-loss guard).
+    /// overwritten with an empty list (data-loss guard).
     private func readIgnorePatternsOrNil(folderID: String) -> [String]? {
         Self.readIgnorePatternsFromBridge(folderID: folderID)
     }
@@ -3060,6 +3959,11 @@ final class SyncthingManager {
     // MARK: - Test hooks
 
     #if DEBUG
+    /// The answer the notice judges by, for a design preview that shows it
+    /// on paths that never settle (#310): settling them would release the
+    /// automatic accept pass over the preview's pending share.
+    @ObservationIgnored var _previewSelectedFolderVaults: SelectedFolderVaults?
+
     /// What `_testUseRemoval` put in the place of the bridge's removal and
     /// of the defaults the removal record is kept in. Compiled for tests
     /// only: a release build has neither.
@@ -3067,12 +3971,113 @@ final class SyncthingManager {
 
     /// Answers every removal with `bridge` instead of the engine and keeps
     /// the record of removed folders in `defaults`, read from there at once
-    /// the way a manager reads it at launch (#343). A test then needs
-    /// neither the engine nor the standard defaults, which other suites
-    /// write at the same time.
+    /// the way a manager reads it at launch (#343), and with it the note
+    /// that a pending share was seen, which a removal's refresh writes
+    /// there (#341). A test then needs neither the engine nor the standard
+    /// defaults, which other suites write at the same time.
     func _testUseRemoval(bridge: @escaping (String) -> String?, defaults: UserDefaults) {
         _testRemoval = (bridge, defaults)
         userRemovedFolderIDs = Self.loadUserRemovedFolderIDs(from: defaults)
+        hasSeenPendingFolderOffer = defaults.bool(forKey: Self.hasSeenPendingOfferDefaultsKey)
+    }
+
+    /// What `_testUseAccept` put in the place of the bridge's accept.
+    /// Compiled for tests only.
+    @ObservationIgnored private var _testAccept: ((String) -> String?)?
+
+    /// Answers every accept with `bridge` instead of the engine (#341).
+    func _testUseAccept(bridge: @escaping (String) -> String?) {
+        _testAccept = bridge
+    }
+
+    /// What `_testUseAcceptInFlight` put in the place of the bridge's answer
+    /// whether an accept is still queued. Compiled for tests only.
+    @ObservationIgnored private var _testAcceptInFlight: ((String) -> Bool)?
+
+    /// Answers whether an accept is still queued with `inFlight` instead of
+    /// the engine (#341).
+    func _testUseAcceptInFlight(_ inFlight: @escaping (String) -> Bool) {
+        _testAcceptInFlight = inFlight
+    }
+
+    /// What `_testUseFolderRead` put in the place of the bridge's folder
+    /// list. Compiled for tests only.
+    @ObservationIgnored private var _testFolderRead: (() -> String)?
+
+    /// Reads the folder list from `read` instead of the engine when the
+    /// manager refreshes it itself, as around an accept (#341). The list is
+    /// applied as one running engine's whole answer, also while no engine
+    /// runs (#477).
+    func _testUseFolderRead(_ read: @escaping () -> String) {
+        _testFolderRead = read
+    }
+
+    /// What `_testUsePendingRead` put in the place of the bridge's list of
+    /// pending shares. Compiled for tests only.
+    @ObservationIgnored private var _testPendingRead: (() -> String)?
+
+    /// Reads the offered shares from `read` instead of the engine when the
+    /// manager refreshes them itself, after an accept (#464) or a removal
+    /// (#341).
+    func _testUsePendingRead(_ read: @escaping () -> String) {
+        _testPendingRead = read
+    }
+
+    /// Runs in the poll right after it found the engine running and before
+    /// it reads anything, on the poll's own thread: a test stops the engine
+    /// there, as the end of a background run can (#464). Compiled for tests
+    /// only.
+    nonisolated static let _testAfterPollCheck = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// The poll's two reads that settle a waiting accept (#341): whether the
+    /// engine still holds it, and the folder list.
+    struct PollReads: Sendable {
+        var acceptInFlight: @Sendable (String) -> Bool
+        var foldersJSON: @Sendable () -> String
+    }
+
+    /// Takes the place of the poll's two reads that settle a waiting accept,
+    /// on the poll's own thread (#341). Compiled for tests only.
+    nonisolated static let _testPollReads = OSAllocatedUnfairLock<PollReads?>(initialState: nil)
+
+    /// Runs one poll, as the timer does.
+    func _testPollOnce() async {
+        await pollBridgeState()
+    }
+
+    /// Runs in the poll's read of the vaults' states and conflicts, after
+    /// its leading generation check and before the first read, on the
+    /// poll's own thread: a test stops the engine there, or resets the
+    /// manager meanwhile (#477). Compiled for tests only.
+    nonisolated static let _testInPollStatusRead = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// Runs in a conflict read (`conflictSnapshot`) after its leading
+    /// generation check and before the first read: a test stops the engine
+    /// there (#477). Compiled for tests only.
+    nonisolated static let _testInConflictRead = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// Applies `read` the way the poll does (#464); `attachment` stands for
+    /// a read that began under an earlier attachment, `refreshesBeforeRead`
+    /// for one that began before a `refreshPendingFolders` (#341).
+    func _testApplyPolledPendingRead(_ read: PendingFolderRead, attachment: Int? = nil, refreshesBeforeRead: Int? = nil) {
+        applyPolledPendingFolderRead(
+            read,
+            attachment: attachment ?? engineAttachment,
+            refreshesBeforeRead: refreshesBeforeRead ?? pendingFolderRefreshes
+        )
+    }
+
+    func _testPendingFolderRefreshes() -> Int {
+        pendingFolderRefreshes
+    }
+
+    /// Reads the offered shares again, as a removal or an accept does.
+    func _testRefreshPendingFolders() {
+        refreshPendingFolders()
+    }
+
+    func _testEngineAttachment() -> Int {
+        engineAttachment
     }
 
     func _testApplyDeviceList(_ newDevices: [DeviceInfo]) {
@@ -3117,6 +4122,11 @@ final class SyncthingManager {
         folderStatuses = newStatuses
     }
 
+    func _testRaise(error newError: String?, userError newUserError: SyncUserError?) {
+        error = newError
+        userError = newUserError
+    }
+
     func _testSetFoldersWithoutTheirStorage(_ folderIDs: Set<String>) {
         foldersWithoutTheirStorage = folderIDs
     }
@@ -3129,6 +4139,11 @@ final class SyncthingManager {
     /// its detached work: the test decides when it ends, and with what.
     func _testBeginReconcile() -> PathSettlement.Token {
         pathSettlement.reconcileBegan()
+    }
+
+    /// The selected folder as a path reconcile would have been given it.
+    func _testSetLastReconcileObsidianRoot(_ root: String?) {
+        lastReconcileObsidianRoot = root
     }
 
     func _testFinishReconcile(_ token: PathSettlement.Token, finding outcome: FolderPathReconciler.Outcome) {

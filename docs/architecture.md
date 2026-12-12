@@ -21,16 +21,16 @@ VaultSync embeds Syncthing's Go reference implementation as an iOS library via g
 
 - **Foreground** — Syncthing runs unrestricted: immediate, continuous sync.
 - **Background** — `BGAppRefreshTask` (requested ~15 min out; iOS decides the actual timing) + `BGProcessingTask` (overnight catch-up: multi-minute budget while charging with network) + `BGContinuedProcessingTask` (iOS 26+, longer runtime for user-initiated tasks). A ~30s grace window after backgrounding lets in-flight work finish. Who owns the engine between the scene and a background run is one claimed state (`SyncLifecycleState`): a background stop is claimed before it runs, adoption is refused meanwhile, and a manager without the claim never restarts a stopped engine (decision 040).
-- **Push (Cloud Relay)** — optional. Near-realtime `server → iPhone` wake-ups via APNs silent push. See [relay-spec.md](relay-spec.md).
+- **Background Sync (VaultSync Plus)** — optional. After a change on the server, the notification helper asks the relay to send an APNs silent push; VaultSync syncs in the background once iOS delivers it, usually within moments. iOS decides when. See [relay-spec.md](relay-spec.md).
 
 VaultSync is intentionally **asymmetric**:
 
 | Direction | Path |
 |---|---|
-| **Server → iPhone** | `vaultsync-notify` spots outgoing changes → Cloud Relay silent push → VaultSync wakes and pulls. |
+| **Server → iPhone** | `vaultsync-notify` spots outgoing changes → the relay sends a silent push → VaultSync wakes once iOS delivers it and pulls. |
 | **iPhone → Server** | iOS doesn't guarantee timely background execution for local edits. The reliable path is to open VaultSync and let embedded Syncthing run in the foreground — a [Shortcuts automation](instant-upload.md) can do that automatically whenever you leave Obsidian. |
 
-Cloud Relay is a `server → iPhone` *acceleration* path, not a guarantee of symmetric real-time background sync.
+Background Sync speeds up `server → iPhone` only. It does not make background sync symmetric, and iOS decides when a wake-up arrives.
 
 ### Relay and sync proof hierarchy
 
@@ -95,7 +95,7 @@ unchanged.
 #### Opt-in correlated-roundtrip helper runtime — upload and controlled download
 
 [Decisions 021–024](decisions/021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md)
-define the proof and rollout boundaries. Helper 2.0.2 is published and its
+define the proof and rollout boundaries. Helper 2.0.3 is published and its
 immutable digest plus upgrade, downgrade, and forward-recovery path are
 verified. VaultSync 2.0.0 shipped the app-side explicit
 capability, pairing, credential-lifecycle, and namespace-authorization control
@@ -236,9 +236,7 @@ direct peer, block provenance, future delivery, or global sync health. The
 fresh post-authorization cursor/wall-clock/generation/`ItemFinished` download
 gate is part of the released flow and is covered by injected event streams plus
 byte-exact artifacts from isolated local Syncthing instances. Cleanup remains
-evidence-orthogonal. The publication, rollout, rollback, and release-gate
-evidence is retained in the linked readiness documents.
-See [helper runtime and packaging readiness](helper-runtime-packaging-readiness.md).
+evidence-orthogonal.
 The app-side scope, compatibility, persistence, consent, and rollback boundaries
 are documented in
 [app capability, pairing, and namespace readiness](app-capability-pairing-namespace-readiness.md)
@@ -250,19 +248,32 @@ How peers are reached, fastest first:
 
 1. **Direct LAN (TCP/QUIC to a private address)** — requires the iOS *Local
    Network* permission (`NSLocalNetworkUsageDescription`, prompt shown on first
-   LAN dial). Peer LAN addresses come from global discovery; without this
-   permission iOS silently blocks LAN dials — peers reachable over a direct
-   WAN path (2) still connect directly, only the rest fall back to a relay (3).
+   LAN dial); without it iOS silently blocks LAN dials — peers reachable over a
+   direct WAN path (2) still connect directly, only the rest fall back to a
+   relay (3).
 2. **Direct WAN (TCP/QUIC)** — depends on the peer's NAT/port-mapping.
 3. **Syncthing relays** — slowest; the fallback when 1–2 fail.
 
-Syncthing's *local* (multicast/broadcast) discovery additionally needs the
-restricted `com.apple.developer.networking.multicast` entitlement, which Apple
-grants only on request (Developer portal → entitlement request form). Until
-that is granted, LAN peers are found via **global discovery + direct LAN dial**,
-which is nearly as fast. After a connection succeeds, the bridge caches the
-dialed address in the device's config (`addresscache.go`), so the next cold
-start dials it immediately without waiting for discovery.
+A peer's LAN addresses reach the app in three ways:
+
+- **Local discovery** — the engine announces itself on the local network and
+  listens for its peers' announcements (IPv4 broadcast and IPv6 multicast,
+  port 21027, every 30 seconds), so a peer on the same Wi-Fi is found without
+  any server. On iOS this needs the restricted
+  `com.apple.developer.networking.multicast` entitlement, which Apple grants
+  on request: VaultSync has it and ships it since 1.7.1
+  (`ios/VaultSync/VaultSync.entitlements`, `ios/project.yml`). Like the LAN
+  dial, it works only with the Local Network permission.
+- **Global discovery** — the engine announces its LAN addresses to the global
+  discovery servers along with its public ones (`announceLANAddresses`), so a
+  lookup of a peer returns its LAN addresses too.
+- **Address cache** — after a connection succeeds, the bridge caches the
+  dialed address in the device's config (`addresscache.go`), so the next cold
+  start dials it immediately without waiting for discovery.
+
+The bridge turns local discovery, global discovery and the announcement of LAN
+addresses on at every engine start (`StartSyncthing` in
+`go/bridge/syncthing.go`).
 
 ## 🌉 Go bridge (`go/bridge/`)
 
@@ -271,12 +282,12 @@ Minimal API exported via gomobile. Only primitives + `string` + `[]byte` cross t
 <details>
 <summary>Key exports</summary>
 
-- **Lifecycle:** `StartSyncthing`, `StopSyncthing`, `IsRunning`, `EngineExitReason` — liveness follows the engine supervisor; every lifecycle wait has a deadline and a timeout comes back as the error string (decision 038); a stop returns only once the last configuration change is on disk (decision 075)
+- **Lifecycle:** `StartSyncthing`, `StopSyncthing`, `IsRunning`, `EngineExitReason` — liveness follows the engine supervisor; every lifecycle wait has a deadline and a timeout comes back as the error string (decision 038); a stop returns only once the last configuration change is on disk (decision 075), and every change the bridge makes is written as soon as the engine has taken it, before the bridge waits for the engine's services (decision 096)
 - **Identity:** `DeviceID`
 - **Devices:** `AddDevice`, `RemoveDevice`, `RenameDevice`, `GetDevicesJSON` — every peer is pinned to one connection (`numConnections = 1`, migrated on start; decision 042)
 - **Folders:** `AddFolder`, `RemoveFolder`, `RescanFolder`, `GetFoldersJSON`, `ShareFolderWithDevice`, `UnshareFolderFromDevice`
 - **Status & config:** `GetFolderStatusJSON`, `GetConnectionsJSON`, `GetConfigJSON`, `SetDiscoveryEnabled`
-- **Pending shares:** `GetPendingFoldersJSON`, `AcceptPendingFolder`
+- **Pending shares:** `GetPendingFoldersJSON` (a stopped engine or a failed read answers `{"error": …}`, never an empty list — decision 039), `AcceptPendingFolder`
 - **Conflicts:** `GetConflictFilesJSON`, `ResolveConflict`, `KeepBothConflict`, `ReadFileContent`, `RemoveConflictFilesForOriginal`
 - **Filters:** `GetFolderIgnores` (a failed read answers `{"error": …}`, never an empty list — decision 039), `SetFolderIgnores`, `ScanFolderForKnownPatterns`
 - **Events:** `GetEventsSince`, `EventStreamGeneration`
@@ -289,11 +300,11 @@ Minimal API exported via gomobile. Only primitives + `string` + `[]byte` cross t
 | `App/` | `VaultSyncApp` entry point, `AppDelegate` (push + background tasks) |
 | `Models/` | data types (`SyncEventItem`, `IgnorePreset`, `RelayProvisionStatus`, …) |
 | `ViewModels/` | `SetupChecklistViewModel` |
-| `Views/` | SwiftUI views (Content, Onboarding, Cloud Relay, Relay Diagnostics, Sync Issues, Conflicts, QR scanner, …) |
+| `Views/` | SwiftUI views (Content, Onboarding, VaultSync Plus, Relay Diagnostics, Sync Issues, Conflicts, QR scanner, …) |
 | `Services/` | `SyncBridgeService`, `SyncthingManager`, `BackgroundSyncService`, `RelayService`, `KeychainService`, `SubscriptionManager`, `TipJarManager`, `BookmarkService`, `VaultManager`, `SyncHistoryStore` |
 | `Resources/` · `*.lproj/` | assets, theme, localization helpers (en, de, es, zh-Hans) |
 
-The optional `notify/` sidecar watches Syncthing on the homeserver and sends APNs wake-ups; see [relay-spec.md](relay-spec.md) for the protocol and [troubleshooting.md](troubleshooting.md) for end-user issues.
+The optional notification helper (`notify/`, `vaultsync-notify`) watches Syncthing on the homeserver and asks the relay to send APNs wake-ups; see [relay-spec.md](relay-spec.md) for the protocol and [troubleshooting.md](troubleshooting.md) for end-user issues.
 
 ## 🏠 VaultSync Hub (`hub/`)
 
@@ -305,7 +316,7 @@ with a coordinator next to it.
 ```
  server / NAS  (/srv/vaultsync, bind mounts only)
  ┌──────────────────────────────────────────────────────────────┐
- │ syncthing (official image)   ./syncthing  ./vaults/<slug>    │
+ │ syncthing (official image)   ./syncthing  ./vaults/<dir>     │
  │ hub  (vaultsync-hub serve)   host network: udp/tcp 8390      │
  │       ├─ discovery   answers "VSHUB1?" broadcasts on the LAN │
  │       ├─ pairing     SPAKE2 (RFC 9382) with the short code   │
@@ -320,10 +331,14 @@ with a coordinator next to it.
 - **Coordinator, not a proxy.** After pairing, devices talk to the Hub's
   Syncthing directly; the coordinator only exchanged the two device IDs and
   configured the folder. Nothing routes through it.
-- **Guards mirror the app** (`hub/provision.go`): vaults only under one root
-  with slugged names, overlap check against every folder, no vault over
-  existing content without `vault adopt`, never repoint, never delete, never
-  PATCH a folder (decision 037).
+- **Guards mirror the app** (`hub/provision.go`): vaults only under one root,
+  each in a directory named in ASCII (the name's slug; beside a vault that
+  has it, the slug and six characters of the folder ID; without a slug, the
+  folder ID — decision 099), overlap check against every folder, no vault
+  over existing content without `vault adopt`, never repoint, never PATCH a
+  folder, and never delete — except the empty directory a failed vault
+  creation made itself, once Syncthing's folder list, read again, holds no
+  such folder (decisions 037, 099).
 - **Pairing** (`hub/pairing.go`, `hub/pake`): discovery → SPAKE2 → mutual
   confirmation → AES-GCM boxes; codes expire after 24 h and lock after five
   failures (decision 036).

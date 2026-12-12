@@ -10,8 +10,12 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/thejerf/suture/v4"
@@ -129,22 +133,231 @@ type engineDatabase interface {
 // Guarded by mu.
 var stConfigCommits uint64
 
-// commitConfigLocked applies fn to the live configuration and waits, bounded
-// by lifecycleTimeouts.configCommit, for the commit to reach every
-// subscriber. Caller holds mu. A timed-out commit may still land later; the
-// caller has already reported the failure, and the next poll shows the
-// actual state.
+// configTaken is what the engine did with a change the bridge handed it:
+// refused it (err), or took it into its configuration, altering it or not.
+type configTaken struct {
+	altered bool
+	err     error
+}
+
+// commitConfigLocked applies fn to the live configuration, writes config.xml
+// once the engine has taken the change, and waits, bounded by
+// lifecycleTimeouts.configCommit, for the change to reach every subscriber.
+// Caller holds mu.
+//
+// The write comes before the wait (#465, decision 096). The engine takes a
+// change into its configuration and only then hands it to its services; the
+// model stops a removed folder, takes its marker away and drops its database
+// there. config.xml was written only by the wrapper's five-second timer, and
+// an app ended before it — closed in the app switcher, or ended by iOS —
+// started from a file that still named the folder: the engine took it for a
+// new one and synced its directory again. A file ahead of the services is
+// completed by the next start; a file behind them is not. A change that
+// alters nothing writes nothing, unless the last write failed, and a failed
+// write does not change the answer: the change is live.
+//
+// A change still queued when the wait ends may land later; the caller has
+// reported the wait's end, and the engine's writer writes the change when it
+// lands, without mu (configWrites).
 func commitConfigLocked(fn config.ModifyFunction) error {
-	cfg := stCfg
+	return commitConfigLockedTaken(fn, nil)
+}
+
+// commitConfigLockedTaken is commitConfigLocked with onTaken, when not nil,
+// run as soon as the engine has taken the change from its queue — it is in
+// the configuration then, or the engine refused it — and before config.xml
+// is written and the services are waited for (#341). It runs on the commit's
+// own goroutine, also after a wait that timed out, so it must not take mu.
+func commitConfigLockedTaken(fn config.ModifyFunction, onTaken func()) error {
+	cfg, writes := stCfg, stConfigWrites
 	stConfigCommits++
-	return awaitWithin("config commit", lifecycleTimeouts.configCommit, func() error {
-		waiter, err := cfg.Modify(fn)
-		if err != nil {
-			return err
+	timeout := lifecycleTimeouts.configCommit
+	timedOut := fmt.Errorf("config commit: %w after %s", errWaitTimedOut, timeout)
+
+	taken := make(chan configTaken, 1)
+	through := make(chan struct{})
+	go func() {
+		var altered bool
+		waiter, err := cfg.Modify(func(c *config.Configuration) {
+			// The wrapper's own test for a change, on copies of both sides.
+			before := c.Copy()
+			fn(c)
+			altered = !reflect.DeepEqual(before, c.Copy())
+		})
+		if onTaken != nil {
+			onTaken()
 		}
-		waiter.Wait()
+		taken <- configTaken{altered: altered && err == nil, err: err}
+		if err == nil {
+			waiter.Wait()
+		}
+		close(through)
+	}()
+
+	if timeout <= 0 {
+		go writes.writeWhenTaken(taken)
+		return timedOut
+	}
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	select {
+	case t := <-taken:
+		if t.err != nil {
+			return t.err
+		}
+		if t.altered || writes.unwritten() {
+			_ = writes.write()
+		}
+	case <-deadline.C:
+		commitDeadlinePassed()
+		go writes.writeWhenTaken(taken)
+		return timedOut
+	}
+	select {
+	case <-through:
 		return nil
-	})
+	case <-deadline.C:
+		return timedOut
+	}
+}
+
+// commitDeadlinePassed runs when the bridge's wait ends before the engine has
+// taken the change. Tests use it to let the change land in that instant.
+var commitDeadlinePassed = func() {}
+
+// stConfigWrites writes config.xml for the running engine. Guarded by mu; nil
+// while no engine runs.
+var stConfigWrites *configWrites
+
+// configWrites writes one engine's configuration to config.xml (#465).
+//
+// A change still queued when the bridge's wait ends is written when the
+// engine takes it, by writeWhenTaken, and not under mu: another call can hold
+// mu for its whole wait while the model already drops a removed folder's
+// database. Its own lock keeps that write to the engine's life: the stop ends
+// the writer as its first step, before it stops the engine and within its own
+// deadline, after a write in progress, so the stop's own last write comes
+// after it (#302). A start that fails cancels the early services without a
+// stop, and the writer ends with them.
+//
+// Lock order: mu, then w.mu, then w.saving, then the wrapper's own.
+type configWrites struct {
+	cfg   config.Wrapper
+	mu    sync.Mutex
+	live  bool          // guarded by mu
+	ended chan struct{} // closed when live turns false
+	// saving makes each write and its record in failed one step: the bridge
+	// writes under mu and the late writer under w.mu, so without it a write
+	// that reached the disk first could record its success after a later
+	// write had recorded its failure, and the next change would not write.
+	saving sync.Mutex
+	// failed records that the last write did not reach the disk: the next
+	// change writes again, altered or not.
+	failed atomic.Bool
+}
+
+func newConfigWrites(ctx context.Context, cfg config.Wrapper) *configWrites {
+	w := &configWrites{cfg: cfg, live: true, ended: make(chan struct{})}
+	go func() {
+		<-ctx.Done()
+		w.end()
+	}()
+	return w
+}
+
+// end stops the writer: no late write begins after it returns. It waits for
+// a write in progress.
+func (w *configWrites) end() {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.live {
+		w.live = false
+		close(w.ended)
+	}
+}
+
+func (w *configWrites) unwritten() bool {
+	return w != nil && w.failed.Load()
+}
+
+// write writes the configuration the engine runs with to config.xml through
+// the wrapper's own Save: a temporary file in the same directory, synced and
+// renamed over the old one, under the wrapper's lock. The caller holds mu, or
+// w.mu with w live, so the engine is the running one. A write that fails logs
+// one line with the error's kind — never the path, which the error names —
+// and the next change writes again.
+func (w *configWrites) write() error {
+	if w == nil {
+		return errors.New("syncthing not running")
+	}
+	w.saving.Lock()
+	defer w.saving.Unlock()
+	err := w.cfg.Save()
+	w.failed.Store(err != nil)
+	if err != nil {
+		configWriteLog.Printf("config.xml was not written (%s); the bridge's next change, or a stop, writes it again", configWriteErrorKind(err))
+	}
+	return err
+}
+
+// writeWhenTaken writes config.xml for a change that was still queued when
+// the bridge's wait ended, as soon as the engine takes it. It ends with its
+// engine: a change the engine never takes leaves nothing waiting here.
+func (w *configWrites) writeWhenTaken(taken <-chan configTaken) {
+	if w == nil {
+		return
+	}
+	var t configTaken
+	select {
+	case t = <-taken:
+	case <-w.ended:
+		return
+	}
+	if t.err != nil || (!t.altered && !w.failed.Load()) {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.live {
+		_ = w.write()
+	}
+}
+
+// configWriteLog says that config.xml could not be written. A logger of the
+// bridge's own: the engine's log output is discarded at the process boundary
+// (configurePrivacySafeLogging), and this line names no path and no vault.
+// The bridge has no log the app keeps; FlushConfiguration's answer carries
+// the same text to a caller that asks.
+var configWriteLog = log.New(os.Stderr, "vaultsync bridge: ", 0)
+
+// configWriteErrorKind names what went wrong with a write without its path.
+func configWriteErrorKind(err error) string {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno.Error()
+	}
+	return "write failed"
+}
+
+// FlushConfiguration writes the configuration the engine runs with to
+// config.xml now. It answers "" once the file holds it, or why not — the
+// error's kind, never a path (#465, decision 096). For a caller that must know
+// a change is on disk before it records that the change was made: a change's
+// own answer stays success when its write fails, because the change is live.
+func FlushConfiguration() string {
+	mu.Lock()
+	defer mu.Unlock()
+
+	if !engineUpLocked() || stConfigWrites == nil {
+		return "syncthing not running"
+	}
+	if err := stConfigWrites.write(); err != nil {
+		return "config.xml was not written: " + configWriteErrorKind(err)
+	}
+	return ""
 }
 
 // engineUpLocked reports whether the engine can serve calls: an instance is
@@ -205,6 +418,9 @@ func StartSyncthing(configDir string) string {
 	}
 	stExited = false
 	stExitReason = ""
+	// An accept the previous engine never took from its queue is gone with
+	// it (#341): the share may be accepted again.
+	forgetAcceptsInFlight()
 
 	// Set base directories so locations.Get() resolves correctly.
 	if err := locations.SetBaseDir(locations.ConfigBaseDir, configDir); err != nil {
@@ -261,6 +477,9 @@ func StartSyncthing(configDir string) string {
 		return fmt.Sprintf("config: %v", err)
 	}
 	earlySvc.Add(stCfg)
+	// Writes config.xml for this engine's changes (#465); ends with the
+	// early services, so with every failed start below.
+	stConfigWrites = newConfigWrites(ctx, stCfg)
 
 	// Configure for embedded iOS use.
 	err = commitConfigLocked(func(cfg *config.Configuration) {
@@ -326,6 +545,17 @@ func StartSyncthing(configDir string) string {
 		return fmt.Sprintf("database: %v", err)
 	}
 
+	// What this install's records of folder directories are tied to (#315).
+	// The directories themselves are read by NoteFolderStorage and by the
+	// engine's own CheckPath, not here: nothing in a start leaves the app's
+	// own container.
+	anchor, anchorErr := readStorageAnchor(configDir)
+
+	// From the first scan on, the engine syncs a folder only in the
+	// directory its record names (#329, decision 084). Installed before the
+	// engine starts its folders: a folder's first scan begins inside Start.
+	directoryCheck, indexes := installDirectoryCheckLocked(sdb, configDir, anchor, anchorErr)
+
 	// Create and start Syncthing.
 	opts := syncthing.Options{
 		NoUpgrade: true,
@@ -333,26 +563,30 @@ func StartSyncthing(configDir string) string {
 	stApp, err = syncthing.New(stCfg, sdb, stEvLogger, stCert, opts)
 	if err != nil {
 		sdb.Close()
+		removeDirectoryCheck(directoryCheck)
 		cancel()
 		return fmt.Sprintf("create app: %v", err)
 	}
 
-	// Synchronous startup work, not a wait — see lifecycleTimeouts.
+	// Synchronous startup work, not a wait — see lifecycleTimeouts. A Start
+	// that fails stops its services without waiting for them. The database
+	// closes first, so a folder still starting meets a check that cannot
+	// read and refuses; once the check is gone, it is the closed database
+	// that fails that folder's commits and reads (#329).
 	if err := stApp.Start(); err != nil {
 		sdb.Close()
+		removeDirectoryCheck(directoryCheck)
 		cancel()
 		stApp = nil
 		return fmt.Sprintf("start: %v", err)
 	}
 
 	stDB = sdb
+	stDirectoryCheck, stIndexes = directoryCheck, indexes
 	stRunning = true
 	go watchEngine(stApp)
 
-	// What this install's records of folder directories are tied to (#315).
-	// The directories themselves are read by NoteFolderStorage, not here:
-	// nothing in a start leaves the app's own container.
-	stStorageAnchor, stStorageAnchorErr = readStorageAnchor(configDir)
+	stStorageAnchor, stStorageAnchorErr = anchor, anchorErr
 
 	// Create a buffered event subscription for the bridge.
 	var sub events.Subscription
@@ -396,7 +630,9 @@ func configurePrivacySafeLogging() {
 // Returns "" on success, otherwise the timeout text.
 func stopEngineLocked() string {
 	app, sdb, earlyCancel, earlyDone := stApp, stDB, stEarlyCancel, stEarlyDone
+	directoryCheck, writes := stDirectoryCheck, stConfigWrites
 	stApp, stDB, stEarlyCancel, stEarlyDone = nil, nil, nil, nil
+	stDirectoryCheck, stIndexes, stConfigWrites = nil, nil, nil
 	stStorageAnchor, stStorageAnchorErr = 0, nil
 	stEventSub = nil
 	stRunning = false
@@ -414,9 +650,15 @@ func stopEngineLocked() string {
 	// this is its only receive; a cancel without a channel leaves nothing to
 	// wait for.
 	release := func() {
+		// The database closes before the check goes. A folder service the
+		// supervisor gave up on after its stop timeout, still running, meets
+		// a check that cannot read and refuses while the check is there;
+		// once it is gone, it is the closed database that fails that
+		// service's commits and reads (#329).
 		if sdb != nil {
 			sdb.Close()
 		}
+		removeDirectoryCheck(directoryCheck)
 		if earlyCancel != nil {
 			earlyCancel()
 			if earlyDone != nil {
@@ -432,6 +674,10 @@ func stopEngineLocked() string {
 	stopped := make(chan struct{})
 	err := awaitWithin("stop", lifecycleTimeouts.stop, func() error {
 		defer close(stopped)
+		// No late write of config.xml begins after this, and one in progress
+		// finishes first: the stop's own last write comes after it (#465).
+		// It waits for that write, so it is part of the bounded stop (038).
+		writes.end()
 		if app != nil {
 			app.Stop(svcutil.ExitSuccess)
 		}

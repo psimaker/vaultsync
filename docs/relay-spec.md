@@ -1,12 +1,12 @@
 # VaultSync Cloud Relay — Specification
 
-> **Status:** Cloud Relay 1.4.1 and VaultSync 3.0.1 are in production, and helper 2.0.2 is published. Since Relay 1.4 the App Store reports renewals, refunds, and revocations to the relay directly, so a renewed subscription keeps its wake-ups without the app having to be opened. Relay provisioning requires a verified StoreKit signed transaction; the compatibility window for exact pre-existing legacy registrations ended on October 31, 2026. Helper publication state is determined only by the newest public `notify-v*` release and its exact manifest; `notify-v1.8.0` remains the fixed rollback baseline for helper 2.0.2. A Relay-observed signal proves only accepted Relay processing: not helper identity, APNs delivery, background start, local data progress, upload, download, or a roundtrip. Existing Relay v1 provisioning, trigger, and push contracts remain unchanged. This document is the protocol and architecture reference for the relay, the `vaultsync-notify` sidecar, and the iOS client.
+This document is the protocol and architecture reference for the relay, the notification helper (`vaultsync-notify`), and the iOS client.
 
 ## Overview
 
 Push-notification service that forwards Syncthing file-change events to iOS devices via APNs. It solves the core iOS limitation — no real-time background sync — by waking the app on demand instead of polling.
 
-The **Plus** tab (**Relay** before 3.0.1) → **Relay health & diagnostics** keeps backend reachability, per-homeserver Relay observation, and wake-ups received locally on this iPhone as separate evidence. That support shipped in VaultSync 2.0.0, and none of those fields alone proves APNs delivery, background execution, or synchronization.
+The **Plus** tab (**Relay** before 3.0.1) → **Relay health & diagnostics** keeps backend reachability, per-homeserver Relay observation, and wake-ups received locally on this iPhone as separate evidence. None of those fields alone proves APNs delivery, background execution, or synchronization.
 
 ---
 
@@ -81,8 +81,7 @@ Identity is based on **Syncthing Device IDs** — no user accounts, no API keys.
 
 This avoids a user account system while keeping provisioning fail-closed. The
 Device ID is a routing identifier both sides already know, not a secret or an
-authenticated helper credential. Authenticated trigger v2 remains a separate
-wire milestone.
+authenticated helper credential.
 
 ---
 
@@ -290,7 +289,7 @@ The container reads its own Syncthing Device ID automatically from `/rest/system
 ### Authentication
 
 - No API keys or user accounts. The Syncthing Device ID is a routing identifier; trigger v1 does not cryptographically authenticate the sender
-- Provisioning sends the StoreKit signed transaction (JWS), verified offline against Apple's certificate chain; the verified expiry gates the subscription server-side (an expired or revoked subscription stops receiving pushes). Compatibility requests from older apps can only refresh an exact pre-existing legacy mapping until the published cutoff
+- Provisioning sends the StoreKit signed transaction (JWS), verified offline against Apple's certificate chain; the verified expiry gates the subscription server-side (an expired or revoked subscription stops receiving pushes). Compatibility requests from older apps can only refresh an exact pre-existing legacy mapping until the cutoff on October 31, 2026
 - App Store Server Notifications are authenticated by Apple's signature alone; the route has no other caller and accepts nothing unsigned. A verified renewal extends the stored expiry, and a verified refund or revocation ends it
 - Trigger requests are matched by Device ID — only Device IDs with an active, non-expired subscription receive push notifications
 - Rate limiting per Device ID: 60 requests/minute for provisioning, 10 triggers/minute
@@ -320,7 +319,7 @@ The container reads its own Syncthing Device ID automatically from `/rest/system
 
 ## iOS Integration
 
-The released iOS client implements the relay flow described below; see `AppDelegate.swift`, `RelayService.swift`, and `SubscriptionManager.swift` for detail. Its observation/status support shipped in VaultSync 2.0.0.
+The released iOS client implements the relay flow described below; see `AppDelegate.swift`, `RelayService.swift`, and `SubscriptionManager.swift` for detail.
 
 - **APNs registration** — registers for remote notifications at launch and converts the device token to a hex string (`AppDelegate`).
 - **Provisioning** — the app POSTs each known homeserver Device ID, the APNs token, and a currently locally verified signed transaction (JWS) to `/api/v1/provision`. It does this after purchase, Restore Purchases, renewal, APNs-token rotation, and once after updating an existing installation. Without verified signed evidence it sends no request and preserves the existing registration.
@@ -330,14 +329,13 @@ The released iOS client implements the relay flow described below; see `AppDeleg
 - **Background modes** — `UIBackgroundModes` includes `remote-notification` alongside `fetch` and `processing`.
 - **Subscription management** — StoreKit 2 auto-renewable subscription; status, price, and a Manage Subscription link live in the Plus tab (the Relay tab before 3.0.1). The price is read from StoreKit at runtime and never hard-coded.
 
-Cloud Relay is configured from the app's **Plus** tab (**Relay** before 3.0.1), not onboarding.
+VaultSync Plus is set up from the app's **Plus** tab (**Relay** before 3.0.1), not onboarding.
 
 The app models StoreKit verification, verified provisioning, backend
 reachability, per-homeserver Relay observation, local silent-push receipt,
 background-sync start, and observed local sync progress as separate evidence.
 No weaker proof sets a stronger success state. Upload, controlled download, and
-a confirmed roundtrip are not implemented; they require a separately approved,
-correlated helper contract and runtime milestone.
+a confirmed roundtrip are not implemented.
 
 ---
 
@@ -351,14 +349,6 @@ What IS open:
 - **VaultSync is open source (MPL-2.0).** A developer building the app from source with their own bundle ID and Apple Developer account can run the entire stack themselves — own APNs key, own relay, own build. The architecture supports it; it is not a supported product configuration.
 
 Everything else about the system is already self-hosted: notes sync peer-to-peer between the user's own devices, and the only thing that ever touches VaultSync infrastructure is an anonymous wake-up signal.
-
----
-
-## Open Questions
-
-1. **Multi-vault routing:** Should the push signal include which vault changed, so the app can prioritize? Currently: wake up and sync everything. Tradeoff: more metadata leaves the homeserver.
-2. **Fallback behavior:** The sidecar's stale-peer sweep (`STALE_RETRIGGER_SECONDS`) now re-sends a wake-up while a peer still needs data, recovering missed/expired pushes. Remaining question: should the central relay also retry failed APNs sends itself, or is the sweep + BGAppRefreshTask polling enough?
-3. **GDPR — data processing agreement:** Device tokens are personal data. The privacy policy now ships ([../PRIVACY.md](../PRIVACY.md), surfaced in Settings → About); a data processing agreement for EU users is still open.
 
 ---
 

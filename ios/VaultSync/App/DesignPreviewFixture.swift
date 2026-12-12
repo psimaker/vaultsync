@@ -8,9 +8,16 @@ import Foundation
 /// a paired peer. `-design-preview-screen <name>` picks the screen.
 ///
 /// Like every UI-audit fixture it runs with engine management disabled (see
-/// `UIAuditFixture`): nothing here starts the engine, touches a bookmark, or
-/// writes to disk, and paths never settle, so the automatic share-accept pass
-/// stays parked (decision 008). Compiled out of release builds.
+/// `UIAuditFixture`): nothing here starts the engine or touches a bookmark.
+/// Paths never settle, so the automatic share-accept pass stays parked
+/// (decision 008) — except on the screens of a vault's card (`earlier-copy`,
+/// `overlapping-vault`, `vault-gone-others-sync`), which settle them as the
+/// reconcile at launch would, because a card offers another folder only on
+/// settled paths (#310). Those screens seed no pending share, so the pass
+/// has nothing to accept. The settled reconcile reads the Obsidian
+/// visibility findings again, which may record what it found in the
+/// standard defaults; with the fixture's two vaults directly in the
+/// selected folder it finds nothing. Compiled out of release builds.
 enum DesignPreviewFixture {
     enum Screen: String {
         /// Everything synced — the calm home screen.
@@ -29,6 +36,31 @@ enum DesignPreviewFixture {
         /// another vault syncs it (#330): the card that says so and names
         /// the way on.
         case overlappingVault = "overlapping-vault"
+        /// The page of a vault whose folder is gone (#378): its "Folder
+        /// Path Missing" card, with the engine's path of the folder in the
+        /// status as on a device, and the Location row under it.
+        case vaultFolderMissing = "vault-folder-missing"
+        /// A vault with another folder in its own place, which may be a copy
+        /// put there (#329): its card under Sync Issues, with no rescan
+        /// offered. The `-page` screen opens the vault's page, where the
+        /// card carries its title.
+        case copyInPlace = "copy-in-place"
+        case copyInPlacePage = "copy-in-place-page"
+        /// A vault whose folder could not be checked because a read failed
+        /// (#329): its card under Sync Issues, and on the vault's page.
+        case folderUnchecked = "folder-unchecked"
+        case folderUncheckedPage = "folder-unchecked-page"
+        /// A vault whose folder is gone while another vault still syncs in
+        /// the selected folder (#310): its card says why it offers no other
+        /// folder, and names the ways on.
+        case vaultGoneOthersSync = "vault-gone-others-sync"
+        /// Two vaults syncing into one folder, both paused by the check at
+        /// launch (#45): the card under Sync Issues and its steps (#598).
+        case sharedFolder = "shared-folder"
+        /// A vault whose folder lies inside another vault's folder, both
+        /// paused by the check at launch (#45): the card under Sync Issues
+        /// and its steps (#598).
+        case nestedVault = "nested-vault"
         /// One vault mid-transfer.
         case syncing
         case devices
@@ -37,6 +69,9 @@ enum DesignPreviewFixture {
         case conflicts
         case conflict
         case relay
+        /// Set Up Your Server with its manual path open (#588), shown over
+        /// the Plus tab.
+        case serverSetup = "server-setup"
         case settings
         /// First run: Obsidian connected, no device yet.
         case onboarding
@@ -44,13 +79,19 @@ enum DesignPreviewFixture {
         /// from the computer is the next step.
         case onboardingShare = "onboarding-share"
         /// The Add Hub sheet (#174) over a first pairing — no device, no
-        /// vault yet. `-design-preview-add-hub-step code|code-found|code-keyboard|vault|done`
+        /// vault yet. `-design-preview-add-hub-step code|code-found|code-keyboard|scan|vault|done`
         /// picks the step (default: code, the search still running;
-        /// code-keyboard focuses the number field to show the number pad).
+        /// code-keyboard focuses the number field to show the number pad;
+        /// scan opens the QR scanner over the code step, in the camera state
+        /// `xcrun simctl privacy` gives the app — granted shows the camera
+        /// unavailable on a simulator, revoked shows the way to Settings).
         case addHub = "add-hub"
     }
 
-    /// The Add Hub step a design-preview run shows.
+    /// The Add Hub step a design-preview run shows. Besides the steps named
+    /// at `Screen.addHub`, three hold a step while the Hub is asked, with the
+    /// busy button (#354): code-pairing (Pair), vault-asking (Sync) and
+    /// reconnect-asking (Reconnect, every vault already on this iPhone).
     static var addHubStep: String {
         UserDefaults.standard.string(forKey: "design-preview-add-hub-step") ?? "code"
     }
@@ -59,6 +100,11 @@ enum DesignPreviewFixture {
     /// Done above it.
     static var addHubShowsKeyboard: Bool {
         addHubStep == "code-keyboard"
+    }
+
+    /// The code step with the QR scanner open over it (#353).
+    static var addHubShowsScanner: Bool {
+        addHubStep == "scan"
     }
 
     /// `-design-preview-line-diff YES` opens the resolve screen with the
@@ -88,12 +134,39 @@ enum DesignPreviewFixture {
         screen == .outsideObsidian ? selfMadeRoot : obsidianRoot
     }
 
+    /// Named after the MacBook's short ID, the first group of its device ID.
     static let conflict = SyncthingManager.ConflictInfo(
         originalPath: "Daily/2026-10-05.md",
         conflictPath: "Daily/2026-10-05.sync-conflict-20261005-091012-J4QW2ZT.md",
         conflictDate: "20261005-091012",
         deviceShortID: "J4QW2ZT"
     )
+    /// Named after this iPhone, as the bridge reports it (#544).
+    static let conflictFromThisIPhone = SyncthingManager.ConflictInfo(
+        originalPath: "Projects/Roadmap.md",
+        conflictPath: "Projects/Roadmap.sync-conflict-20261004-184502-K7QM2XD.md",
+        conflictDate: "20261004-184502",
+        deviceShortID: "K7QM2XD",
+        thisDevice: true
+    )
+    /// Named after an ID no paired device has (#544).
+    static let conflictWithUnknownID = SyncthingManager.ConflictInfo(
+        originalPath: "Reading List.md",
+        conflictPath: "Reading List.sync-conflict-20261003-071530-RV6WDLN.md",
+        conflictDate: "20261003-071530",
+        deviceShortID: "RV6WDLN"
+    )
+
+    /// `-design-preview-conflict this-iphone|id` opens the resolve screen on
+    /// the copy named after this iPhone, or after an unknown ID; by default on
+    /// the one named after the MacBook.
+    static var openedConflict: SyncthingManager.ConflictInfo {
+        switch UserDefaults.standard.string(forKey: "design-preview-conflict") {
+        case "this-iphone": conflictFromThisIPhone
+        case "id": conflictWithUnknownID
+        default: conflict
+        }
+    }
 
     /// Note bodies the conflict screen shows instead of a bridge read.
     static let conflictLocalText = """
@@ -129,16 +202,51 @@ enum DesignPreviewFixture {
             return
         }
 
-        syncthingManager._testSetFolders([
-            folder(id: notesID, label: "Notes", deviceIDs: [serverID, macBookID]),
-            folder(id: workID, label: "Work", deviceIDs: [serverID]),
-        ])
+        switch screen {
+        case .sharedFolder:
+            syncthingManager._testSetFolders([
+                folder(id: notesID, label: "Notes", deviceIDs: [serverID, macBookID], paused: true),
+                folder(id: workID, label: "Work", deviceIDs: [serverID], path: "\(root)/Notes", paused: true),
+            ])
+        case .nestedVault:
+            syncthingManager._testSetFolders([
+                folder(id: notesID, label: "Notes", deviceIDs: [serverID, macBookID], paused: true),
+                folder(id: workID, label: "Work", deviceIDs: [serverID], path: "\(root)/Notes/Work", paused: true),
+            ])
+        default:
+            syncthingManager._testSetFolders([
+                folder(id: notesID, label: "Notes", deviceIDs: [serverID, macBookID]),
+                folder(id: workID, label: "Work", deviceIDs: [serverID]),
+            ])
+        }
         let workStatus: SyncthingManager.FolderStatusInfo
         switch screen {
         case .syncing:
             workStatus = status(state: "syncing", pct: 63, files: 307, bytes: 9_437_184, need: 3)
-        case .earlierCopy, .overlappingVault:
+        case .earlierCopy, .overlappingVault, .vaultGoneOthersSync:
             workStatus = status(state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0, errorReason: "folder_path_missing")
+        case .vaultFolderMissing:
+            workStatus = status(
+                state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0,
+                errorReason: "folder_path_missing",
+                errorMessage: "folder path missing",
+                errorPath: "\(root)/Work"
+            )
+        case .copyInPlace, .copyInPlacePage:
+            // The bridge's reason and text for it (decision 084).
+            workStatus = status(
+                state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0,
+                errorReason: "folder_not_its_directory",
+                errorMessage: "folder directory is not the directory this folder synced in",
+                errorPath: "\(root)/Work"
+            )
+        case .folderUnchecked, .folderUncheckedPage:
+            workStatus = status(
+                state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0,
+                errorReason: "folder_directory_unchecked",
+                errorMessage: "folder directory could not be checked: read the file number of the marker's directory",
+                errorPath: "\(root)/Work"
+            )
         default:
             workStatus = status(state: "idle", pct: 100, files: 310, bytes: 9_437_184, need: 0)
         }
@@ -146,11 +254,40 @@ enum DesignPreviewFixture {
             notesID: status(state: "idle", pct: 100, files: 1284, bytes: 44_040_192, need: 0),
             workID: workStatus,
         ])
+        let cardScreens: Set<Screen> = [.earlierCopy, .overlappingVault, .vaultGoneOthersSync]
+        if cardScreens.contains(screen) {
+            // A card offers another folder only on settled paths, by what
+            // syncs in the selected folder (#310): the reconcile the app
+            // runs at launch, with nothing found — what it found is set
+            // below.
+            syncthingManager._testSetLastReconcileObsidianRoot(root)
+            // The rule looks at the disk for each vault's directory; the
+            // fixture's paths are not on it. Notes is there, Work is gone.
+            syncthingManager.directoryLook = { path in
+                path.hasSuffix("/Notes") ? .there : .notThere
+            }
+            syncthingManager._testFinishReconcile(
+                syncthingManager._testBeginReconcile(),
+                finding: FolderPathReconciler.Outcome()
+            )
+        }
+        if screen == .outsideObsidian {
+            // The notice judges by the vaults set up in the selected folder
+            // (#310); on paths that never settle that cannot be told, so the
+            // preview gives the answer a device would: Notes and Work.
+            syncthingManager._previewSelectedFolderVaults = .known([notesID, workID].sorted())
+        }
+        if screen == .vaultGoneOthersSync {
+            FolderPathReconciler._previewSetRel([workID: "Work", notesID: "Notes"])
+        }
         if screen == .earlierCopy {
             // Only a vault with a known place under the selected folder is
             // ever looked for there, so the card comes with its mapping.
             FolderPathReconciler._previewSetRel([workID: "Work"])
             syncthingManager._testSetFoldersWithoutTheirStorage([workID])
+        }
+        if screen == .vaultFolderMissing {
+            FolderPathReconciler._previewSetRel([workID: "Work"])
         }
         if screen == .overlappingVault {
             FolderPathReconciler._previewSetRel([workID: "Work"])
@@ -162,8 +299,14 @@ enum DesignPreviewFixture {
             global: now.addingTimeInterval(-120),
             byFolder: [notesID: now.addingTimeInterval(-120), workID: now.addingTimeInterval(-3_600)]
         )
-        let withConflict: Set<Screen> = [.attention, .vault, .conflicts, .conflict]
-        syncthingManager._testSetConflictFiles(withConflict.contains(screen) ? [notesID: [conflict]] : [:])
+        switch screen {
+        case .attention, .vault:
+            syncthingManager._testSetConflictFiles([notesID: [conflict]])
+        case .conflicts, .conflict:
+            syncthingManager._testSetConflictFiles([notesID: [conflict, conflictFromThisIPhone, conflictWithUnknownID]])
+        default:
+            syncthingManager._testSetConflictFiles([:])
+        }
         // The real classification over the seeded state, without the disk
         // and without what an earlier run chose to keep.
         syncthingManager._testSetObsidianVisibilityFindings(ObsidianVisibility.findings(
@@ -206,12 +349,18 @@ enum DesignPreviewFixture {
             provision: { _, _, _ in .success(notes) },
             register: { _, _ in .success(()) },
             engineRunning: { true },
-            localFolderIDs: { [] },
+            localFolderIDs: { addHubStep == "reconnect-asking" ? [notes.id, work.id] : [] },
             deviceName: { "iPhone" }
         ))
         let fields = HubCodeFields(first: "TULIP", second: "ANCHOR", number: "42")
         let found = HubPairingModel.Discovery.found([HubCandidate(address: "192.168.1.20:8390", name: "VaultSync Hub")])
         switch addHubStep {
+        case "code-pairing":
+            model._previewSet(fields: fields, discovery: found, hello: nil, selectedVaultID: nil, provisioned: nil, path: [], working: true)
+        case "vault-asking":
+            model._previewSet(fields: fields, discovery: found, hello: hello, selectedVaultID: notes.id, provisioned: nil, path: [.vault], working: true)
+        case "reconnect-asking":
+            model._previewSet(fields: fields, discovery: found, hello: hello, selectedVaultID: nil, provisioned: nil, path: [.vault], working: true)
         case "vault":
             model._previewSet(fields: fields, discovery: found, hello: hello, selectedVaultID: notes.id, provisioned: nil, path: [.vault])
         case "done":
@@ -225,13 +374,19 @@ enum DesignPreviewFixture {
         return model
     }
 
-    private static func folder(id: String, label: String, deviceIDs: [String]) -> SyncthingManager.FolderInfo {
+    private static func folder(
+        id: String,
+        label: String,
+        deviceIDs: [String],
+        path: String? = nil,
+        paused: Bool = false
+    ) -> SyncthingManager.FolderInfo {
         SyncthingManager.FolderInfo(
             id: id,
             label: label,
-            path: "\(root)/\(label)",
+            path: path ?? "\(root)/\(label)",
             type: "sendreceive",
-            paused: false,
+            paused: paused,
             deviceIDs: deviceIDs
         )
     }
@@ -242,7 +397,9 @@ enum DesignPreviewFixture {
         files: Int,
         bytes: Int64,
         need: Int,
-        errorReason: String? = nil
+        errorReason: String? = nil,
+        errorMessage: String? = nil,
+        errorPath: String? = nil
     ) -> SyncthingManager.FolderStatusInfo {
         SyncthingManager.FolderStatusInfo(payload: .init(
             state: state,
@@ -256,8 +413,8 @@ enum DesignPreviewFixture {
             needFiles: need,
             inProgressBytes: 0,
             errorReason: errorReason,
-            errorMessage: nil,
-            errorPath: nil,
+            errorMessage: errorMessage,
+            errorPath: errorPath,
             errorChanged: nil
         ))
     }

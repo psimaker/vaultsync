@@ -11,43 +11,31 @@ struct RelayServerSetupView: View {
     var isDelivering: Bool = false
 
     @State private var installerCopied = false
-    @State private var commandCopied = false
+    @State private var previewCopied = false
     @State private var doctorCopied = false
+    @State private var manualSetupExpanded = Self.opensManualSetup
 
     /// The primary setup path: a one-line installer that finds config.xml on the
     /// server, runs the helper as the uid:gid owning it (the #1 setup failure),
     /// and picks Docker or a prebuilt-binary service automatically. Nothing in
     /// it is user-specific — identity comes from the server's own Syncthing at
     /// runtime — so it is a stable constant, short enough to type by hand when
-    /// copy-paste can't reach the server shell.
-    private static let installerCommand = "curl -fsSL https://vaultsync.eu/notify.sh | sh"
+    /// copy-paste can't reach the server shell. Internal, not private, so the
+    /// regression test can pin it.
+    static let installerCommand = "curl -fsSL https://vaultsync.eu/notify.sh | sh"
+
+    /// The manual path names no helper image, which an installed build could
+    /// not keep current: the installer's preview prints the image or release,
+    /// the user, and every step for this server (decision 105).
+    static let previewCommand = installerCommand + " -s -- --dry-run"
 
     /// Escalation path (#91) for "installer ran, but no wake-up ever arrived":
     /// the helper's built-in self-check. Shown as the Docker-flavor command (the
-    /// installer's primary choice, container name must match `dockerCommand`);
+    /// installer's primary choice, on the container its Docker path creates);
     /// systemd/launchd installs are covered by the section footer (re-run the
     /// installer — it ends with the same check) and the troubleshooting link.
     /// Internal, not private, so the regression test can pin it.
     static let doctorCommand = "docker exec vaultsync-notify vaultsync-notify --doctor"
-
-    /// Self-contained command for users who prefer to run the container
-    /// themselves. The relay URL is pre-filled and there is no API key to copy —
-    /// the helper reads the Syncthing key (and address) straight from the
-    /// mounted config.xml. `--network host` is kept so the address auto-inferred
-    /// from config.xml (typically 127.0.0.1:8384) reaches a same-host Syncthing.
-    /// We interpolate `productionRelayURL` (never the DEBUG-overridable
-    /// `relayURL`) so a lab build pointed at a mock can't leak that URL into the
-    /// command shown to the user.
-    private var dockerCommand: String {
-        """
-        docker run -d --name vaultsync-notify --restart unless-stopped \\
-          --network host \\
-          -v /PATH/TO/syncthing:/config:ro \\
-          -e SYNCTHING_CONFIG=/config/config.xml \\
-          -e RELAY_URL=\(RelayService.productionRelayURL) \\
-          ghcr.io/psimaker/vaultsync-notify:latest
-        """
-    }
 
     var body: some View {
         VaultList {
@@ -76,16 +64,15 @@ struct RelayServerSetupView: View {
             }
 
             // The manual path stays collapsed by default: the one-liner above is
-            // the whole setup for most users, and surfacing Docker flags up front
-            // made it read as required homework.
+            // the whole setup for most users.
             Section {
-                DisclosureGroup {
-                    Text(L10n.tr("The installer is open source — add --dry-run to preview every action without changing anything. Prefer to run the container yourself? Use this command:"))
+                DisclosureGroup(isExpanded: $manualSetupExpanded) {
+                    Text(L10n.tr("To see first what the installer would do, run this preview. It changes nothing and prints every step for your server, including where it found your Syncthing config, the user the helper runs as, and the helper version it installs."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    commandBox(dockerCommand, accessibilityLabelKey: "Server setup command")
-                    copyButton(for: dockerCommand, copied: $commandCopied)
-                    Text(L10n.tr("No API key needed — the helper reads it from Syncthing’s config.xml. Replace /PATH/TO/syncthing with your Syncthing config folder (often ~/.local/state/syncthing or ~/.config/syncthing). Permission error? Add -u <uid>:<gid> for the user that owns config.xml."))
+                    commandBox(Self.previewCommand, accessibilityLabelKey: "Preview command")
+                    copyButton(for: Self.previewCommand, copied: $previewCopied)
+                    Text(L10n.tr("To run the helper yourself, follow the setup guide. Its docker run command uses the current helper version and runs it as the user that owns config.xml."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     ExternalLinkButton(titleKey: "Full setup guide (Docker Compose, prebuilt binaries, NAS notes)", url: DocURL.serverSetupGuide)
@@ -121,6 +108,15 @@ struct RelayServerSetupView: View {
         }
         .navigationTitle(L10n.tr("Set Up Your Server"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Collapsed in every real run; the design preview opens it (#588).
+    private static var opensManualSetup: Bool {
+        #if DEBUG
+        UIAuditFixture.active == UIAuditFixture.designPreview && DesignPreviewFixture.screen == .serverSetup
+        #else
+        false
+        #endif
     }
 
     private func commandBox(_ command: String, accessibilityLabelKey: String) -> some View {

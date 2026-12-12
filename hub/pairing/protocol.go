@@ -109,9 +109,14 @@ type ErrorResponse struct {
 }
 
 // RegistrationRefusedPrefix starts the Error of a provision reply when the Hub
-// could not register the device at all. Any other Error in a reply comes
-// after the Hub acted (reading its own state for the reply failed) and does
-// not undo the registration or the share.
+// could not register the device. Any other Error comes from another step. A
+// provision without a vault only registers the device, so any other Error in
+// its reply came after the registration (reading the Hub's own state for the
+// reply failed) and does not undo it. A provision with a vault records the
+// pairing, registers the device, then creates or shares the vault: an Error
+// from one of these steps comes with no vault provisioned and says what
+// exists by then; one from reading the Hub's own state for the reply comes
+// with the vault it shared (decision 097).
 const RegistrationRefusedPrefix = "could not register the device"
 
 // --- boxes ------------------------------------------------------------------

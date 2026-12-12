@@ -105,7 +105,7 @@ func TestIssue267_ARunKeepsTheEngineItHasWhenThePinCannotBeInstalled(t *testing.
 	if after.Syncthing != before.Syncthing {
 		t.Fatalf("the record of the kept engine changed: %+v → %+v", before.Syncthing, after.Syncthing)
 	}
-	want := "Syncthing 2.1.7 could not be installed — the download did not get through; the installed Syncthing 2.1.6 runs on, and the next start tries again (vaultsync stop, then vaultsync start)"
+	want := "Syncthing 2.2.0 could not be installed — the download did not get through; the installed Syncthing 2.1.6 runs on, and the next start tries again (vaultsync stop, then vaultsync start)"
 	if !strings.Contains(logged, want) || strings.Contains(logged, "127.0.0.1") || strings.Contains(logged, "http") {
 		t.Fatalf("what the run logged:\n%s", logged)
 	}
@@ -257,7 +257,7 @@ func TestIssue267_StatusNamesTheEngineThatRuns(t *testing.T) {
 	a, _ := runFixture(t)
 	olderEngineHere(t, a, "v2.1.6")
 	out := statusText(t, a)
-	if !strings.Contains(out, "sync engine Syncthing 2.1.6\n") || !strings.Contains(out, "this VaultSync brings Syncthing 2.1.7, which vaultsync setup installs.") {
+	if !strings.Contains(out, "sync engine Syncthing 2.1.6\n") || !strings.Contains(out, "this VaultSync brings Syncthing 2.2.0, which vaultsync setup installs.") {
 		t.Fatalf("status with an older engine and no service of this build:\n%s", out)
 	}
 	_, stop := keptRun(t, a)
@@ -348,8 +348,8 @@ func TestIssue267_AProgramChangedDuringTheAttemptIsNotKept(t *testing.T) {
 }
 
 // status says what installs the pin by what the service runs: this very
-// build tries it at its next start — vaultsync stop, then vaultsync start
-// (#267).
+// build — as its agent says (#416) — tries it at its next start — vaultsync
+// stop, then vaultsync start (#267).
 func TestIssue267_StatusNamesStopThenStartWhereTheServiceRunsThisBuild(t *testing.T) {
 	a := installedApp(t, "linux", &fakeRunner{answers: map[string]string{"systemctl --user is-active vaultsync.service": "active"}})
 	sum, err := fileSHA256(a.lay.Syncthing)
@@ -360,6 +360,7 @@ func TestIssue267_StatusNamesStopThenStartWhereTheServiceRunsThisBuild(t *testin
 		t.Fatal(err)
 	}
 	runsAs(t, a, a.lay.Agent, "this very build")
+	answeringAgent(t, a)
 	if out := statusText(t, a); !strings.Contains(out, "which its background service tries to install at its next start — vaultsync stop, then vaultsync start") {
 		t.Fatalf("status where the service runs this build:\n%s", out)
 	}

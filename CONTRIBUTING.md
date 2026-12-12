@@ -37,8 +37,8 @@ An honest picture of what you can build where:
 # VaultSync for Mac and Linux (the desktop agent and its menu-bar app)
 (cd desktop && go test ./... -race && go vet ./...)
 
-# Sync bridge (applies the Syncthing patches first; about 3 min with a warm build cache, longer on a first run; starts real Syncthing instances)
-(cd go && make patch && go test -tags noassets ./bridge)
+# Sync bridge (applies the Syncthing patches first; about 7 min with a warm build cache, longer on a first run; starts real Syncthing instances, so it needs more than go test's default ten-minute timeout)
+(cd go && make patch && go test -tags noassets ./bridge -timeout 20m)
 ```
 
 `gofmt` is enforced by CI for `go/bridge`, `notify`, `hub` and `desktop`: `gofmt -l go/bridge notify hub desktop` should print nothing. The end-to-end runs with real Syncthing binaries, and the checks for `setup.sh`, are in [`hub/README.md`](hub/README.md#run-the-tests) and [`desktop/README.md`](desktop/README.md#run-the-tests).
@@ -54,17 +54,21 @@ An honest picture of what you can build where:
 
 The full build, signing, and test guide is [`docs/setup.md`](docs/setup.md). If you only touch the Go side, you don't need a Mac at all.
 
+A log line in the app marks every value it shows `privacy: .private`, unless the value is a count or a nil check, or a boolean or fixed kind that the list in `ios/scripts/sync-proof-privacy-lint.sh` names. CI runs that script as **Privacy Lint**; it needs only bash, grep and perl, so it runs on Linux too: `ios/scripts/sync-proof-privacy-lint.sh`.
+
+A change to the Home Screen widget can show it in every state. `ios/scripts/widget-shots/widget-shots.sh <folder>` builds the app for a simulator and puts the small and the medium widget on that simulator's Home Screen. It then saves one picture of each widget per state, language and text size. It runs on macOS only; the script's header lists its options and what it cannot show.
+
 ## Pull request conventions
 
 - **PR titles must be Conventional Commits** — CI enforces this, and since PRs are squash-merged, your title becomes the commit subject on `main`. Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `perf`, `build`, `style`, `revert`. Example: `fix(notify): handle missing config path`.
 - **Small, focused PRs** — one concern per PR reviews faster and merges sooner.
 - **Behavior changes need tests.** Bug fixes should include a regression test that references the issue number.
-- User-facing changes get an entry under `[Unreleased]` in the change log of what brings them to people:
+- User-facing changes get an entry under `[Unreleased]` in the changelog of what brings them to people:
   - [`hub/CHANGELOG.md`](hub/CHANGELOG.md): the Hub's image and the `vaultsync-hub` program, built from the Go code in `hub/` and released as `hub-v*` tags.
   - [`desktop/CHANGELOG.md`](desktop/CHANGELOG.md): VaultSync for Mac and Linux (`desktop/`, `desktop-v*` tags), and what the setup link's **1) Obsidian device** changes.
   - [`CHANGELOG.md`](CHANGELOG.md): everything else, among it the iOS app, the wake-up helper, and what the setup link's **2) Hub** and the Hub's compose stack change (`hub/scripts/setup.sh`, `hub/docker-compose.yml`). The setup link serves `main`, so those reach Hub owners the moment they are merged, with no Hub release in between.
 
-  An entry for the setup link, either half, says that the change is live once merged, because the setup link serves `main`. A change that reaches people in more than one of these ways gets a line in each. Two examples: a Hub release that the setup link then installs (what it brings in `hub/CHANGELOG.md`, the new default in `CHANGELOG.md`), and a fix in `hub/pairing`, which the iOS app, VaultSync for Mac and Linux and the Hub are all built with.
+  An entry is one sentence of at most 30 words that says what changes for the person using the software, under Added, Changed, Fixed or Security, with the issue linked at the end. A change that reaches people through more than one component gets an entry in each changelog.
 
 ## Localization
 

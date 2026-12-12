@@ -124,7 +124,7 @@ jobs:
           ls -l dist
 
       # --latest=false: "Latest" on the repository is the iOS app's release
-      # (AGENTS.md release step 7). Without it the API marks this newest
+      # (the release checklist). Without it the API marks this newest
       # release as Latest and the app's release loses the badge.
       - name: Create GitHub release
         env:

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -309,7 +310,8 @@ func startPeer(t *testing.T, bin, name string) *peerInstance {
 		apiKey: "bridge-test-" + name,
 		client: &http.Client{Timeout: 30 * time.Second},
 	}
-	gen := exec.Command(bin, "generate", "--home="+home, "--no-port-probing")
+	noPortProbing := portProbingFlag(t, bin)
+	gen := exec.Command(bin, "generate", "--home="+home, noPortProbing)
 	if out, err := gen.CombinedOutput(); err != nil {
 		t.Fatalf("syncthing generate: %v\n%s", err, out)
 	}
@@ -341,7 +343,7 @@ func startPeer(t *testing.T, bin, name string) *peerInstance {
 	cmd := exec.Command(bin, "serve",
 		"--home="+home,
 		"--gui-address="+p.gui,
-		"--no-browser", "--no-restart", "--no-upgrade", "--no-port-probing",
+		"--no-browser", "--no-restart", "--no-upgrade", noPortProbing,
 	)
 	// STMONITORED=yes runs the engine in this process instead of in a child
 	// of a monitor (#334): killing the monitor left the engine running with
@@ -386,6 +388,31 @@ func startPeer(t *testing.T, bin, name string) *peerInstance {
 	p.mustDo(t, http.MethodGet, "/rest/system/status", nil, &status)
 	p.id = status.MyID
 	return p
+}
+
+// portProbingFlag returns the flag with which the peer binary skips probing
+// for free ports. Syncthing 2.x calls it --no-port-probing and 1.x
+// --skip-port-probing; a stock 1.x peer, as a Hub may still run, takes only
+// its own (#341). The binary's own help decides.
+func portProbingFlag(t *testing.T, bin string) string {
+	t.Helper()
+	// Bounded: a binary that hangs here fails the test instead of holding it.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "generate", "--help")
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s generate --help: %v\n%s", bin, err, out)
+	}
+	if bytes.Contains(out, []byte("--no-port-probing")) {
+		return "--no-port-probing"
+	}
+	if bytes.Contains(out, []byte("--skip-port-probing")) {
+		return "--skip-port-probing"
+	}
+	t.Fatalf("%s generate names no flag to skip port probing — adjust the harness for this Syncthing version", bin)
+	return ""
 }
 
 func (p *peerInstance) do(method, path string, in, out any) error {
@@ -511,14 +538,59 @@ func waitFor(t *testing.T, what string, timeout time.Duration, cond func() bool)
 	}
 }
 
+// freePort returns a loopback port for an engine of a test, never one it
+// returned before in this test binary (#508).
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	port, err := loopbackPorts.take()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	return port
+}
+
+var loopbackPorts = &portSource{listen: func() (net.Listener, error) {
+	return net.Listen("tcp", "127.0.0.1:0")
+}}
+
+// portSource asks the kernel for a free port by listening on port 0, and
+// remembers each port it handed out. The kernel may give the port a listener
+// just closed to the next listen on port 0, so two calls could return one
+// port: the peer then got it for its API and its sync listener, could not
+// bind its API, and the test timed out waiting for it (#508). A port handed
+// out before stays held while take asks again, so the kernel cannot give it
+// once more in that call; every listener is closed before take returns.
+type portSource struct {
+	mu        sync.Mutex
+	listen    func() (net.Listener, error)
+	handedOut map[int]bool
+}
+
+func (s *portSource) take() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.handedOut == nil {
+		s.handedOut = map[int]bool{}
+	}
+	var held []net.Listener
+	defer func() {
+		for _, l := range held {
+			l.Close()
+		}
+	}()
+	for len(held) < 64 {
+		l, err := s.listen()
+		if err != nil {
+			return 0, err
+		}
+		held = append(held, l)
+		port := l.Addr().(*net.TCPAddr).Port
+		if !s.handedOut[port] {
+			s.handedOut[port] = true
+			return port, nil
+		}
+	}
+	return 0, fmt.Errorf("no loopback port that was not handed out before in %d tries", len(held))
 }
 
 func envInt(name string, def int) int {

@@ -8,4 +8,4 @@
 
 **Rejected alternatives.** Keeping the collapse for a single vault picked as root, the one case where the old shortcut worked: the mapping would go on depending on what the root happens to hold when a share arrives — the misclassification behind #79. Recognizing Obsidian's folder by name: on disk it is `Documents` for every app, and `localizedName` and `FileManager.displayName` say `Documents` too. A Go floor without the selected folder, comparing against configured folders only: it cannot tell the root from its child.
 
-**Links.** #270; decisions 001, 002, 003, 006, 007, 014; `Issue270VaultOwnFolderTests`, `Issue270ClassificationTests`, `TestIssue270_*` in `go/bridge/pendingfolders_test.go`.
+**Links.** #270; decisions 001, 002, 003, 006, 007, 014; `Issue270VaultOwnFolderTests`, `Issue270ClassificationTests`, `TestIssue270_*` in `go/bridge/pendingfolders_test.go`. Since 102 (#441) a direct subfolder of the selected folder is judged by where it leads.

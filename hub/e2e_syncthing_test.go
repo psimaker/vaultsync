@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,22 +27,48 @@ import (
 // it into an empty directory, and a file written on either side arrives on the
 // other.
 
-func freePort(t *testing.T) int {
+// holdPort picks a free loopback port and keeps it bound until release is
+// called (#427). A pick that closes its listener at once can return the same
+// port as the next pick: Linux hands out one of a few thousand ports at
+// random. While a port is held, no other pick returns it: not another
+// holdPort and not an httptest server. A test releases each port right
+// before the process that binds it starts; t.Cleanup releases what is left.
+func holdPort(t *testing.T) (int, func()) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	release := func() { _ = l.Close() }
+	t.Cleanup(release)
+	return l.Addr().(*net.TCPAddr).Port, release
 }
 
 type stInstance struct {
 	home   string
 	gui    string
 	listen string
+	apiKey string
 	client *SyncthingClient
 	id     string
+	// stop ends the instance (also run at the test's end); its home stays.
+	stop func()
+}
+
+// portProbingFlag is how a Syncthing binary is told not to probe for free
+// ports: 2.x calls it --no-port-probing, 1.x --skip-port-probing. Hubs run
+// either line (decision 068); the flag is read from the binary's own help, so
+// a build without a version stamp is told apart too.
+func portProbingFlag(t *testing.T, bin string) string {
+	t.Helper()
+	out, err := exec.Command(bin, "generate", "--help").CombinedOutput()
+	if err != nil {
+		t.Fatalf("syncthing generate --help: %v\n%s", err, out)
+	}
+	if strings.Contains(string(out), "--no-port-probing") {
+		return "--no-port-probing"
+	}
+	return "--skip-port-probing"
 }
 
 func startSyncthing(t *testing.T, bin, name string) *stInstance {
@@ -50,17 +77,23 @@ func startSyncthing(t *testing.T, bin, name string) *stInstance {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	guiPort := freePort(t)
-	listenPort := freePort(t)
+	// Both ports are held from here until the engine starts, so they cannot
+	// be the same (#427).
+	guiPort, releaseGUI := holdPort(t)
+	listenPort, releaseListen := holdPort(t)
 	inst := &stInstance{
 		home:   home,
 		gui:    "127.0.0.1:" + strconv.Itoa(guiPort),
 		listen: "tcp://127.0.0.1:" + strconv.Itoa(listenPort),
+		apiKey: "e2e-" + name,
 	}
+	probing := portProbingFlag(t, bin)
 	// Generate the identity and config first and pin the instance to loopback
 	// *before* it ever starts: no default listener on :22000, no discovery
 	// announcement, no relay — the test must not touch a real network.
-	gen := exec.Command(bin, "generate", "--home="+home, "--no-port-probing")
+	gen := exec.Command(bin, "generate", "--home="+home, probing)
+	// 1.x makes its "Default Folder" (~/Sync) when it generates a config.
+	gen.Env = append(os.Environ(), "STNODEFAULTFOLDER=1")
 	if out, err := gen.CombinedOutput(); err != nil {
 		t.Fatalf("syncthing generate: %v\n%s", err, out)
 	}
@@ -93,20 +126,32 @@ func startSyncthing(t *testing.T, bin, name string) *stInstance {
 	cmd := exec.Command(bin, "serve",
 		"--home="+home,
 		"--gui-address="+inst.gui,
-		"--no-browser", "--no-restart", "--no-upgrade", "--no-port-probing",
+		"--no-browser", "--no-restart", "--no-upgrade", probing,
 	)
-	cmd.Env = append(os.Environ(), "STNODEFAULTFOLDER=1", "STNOUPGRADE=1", "STGUIAPIKEY=e2e-"+name)
+	// STMONITORED: the engine runs without its monitor process, so the
+	// process started here is the engine itself. Killing a monitor leaves
+	// its child syncing until its next log line meets the closed pipe
+	// (--no-restart keeps the monitor).
+	cmd.Env = append(os.Environ(), "STNODEFAULTFOLDER=1", "STNOUPGRADE=1", "STMONITORED=1", "STGUIAPIKEY="+inst.apiKey)
 	logFile, err := os.Create(filepath.Join(home, "stdout.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
+	releaseGUI()
+	releaseListen()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	var stopOnce sync.Once
+	inst.stop = func() {
+		stopOnce.Do(func() {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		})
+	}
 	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
+		inst.stop()
 		logFile.Close()
 		if t.Failed() {
 			data, _ := os.ReadFile(filepath.Join(home, "stdout.log"))
@@ -114,7 +159,7 @@ func startSyncthing(t *testing.T, bin, name string) *stInstance {
 		}
 	})
 
-	inst.client = NewSyncthingClient("http://"+inst.gui, "e2e-"+name)
+	inst.client = NewSyncthingClient("http://"+inst.gui, inst.apiKey)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	for {

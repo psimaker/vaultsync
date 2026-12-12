@@ -91,7 +91,11 @@ struct Issue315CopiedMarkerTests {
                 reason: "folder_path_missing",
                 hasObsidianMapping: true,
                 foundDirectoryIsNotItsStorage: refused,
-                syncsSelectedFolderItself: wholeFolder
+                syncsSelectedFolderItself: wholeFolder,
+                // No other vault is set up in the selected folder, so the
+                // card offers Reconnect and its text names the selection
+                // (#310: a card names no selection it does not offer).
+                selectedFolderVaults: .known([])
             )
         }
         let gone = folder(refused: false).explanation
@@ -109,10 +113,10 @@ struct Issue315CopiedMarkerTests {
         #expect(gone == "This vault points to storage that no longer exists on this iPhone, so it can no longer sync.")
         #expect(copy != gone)
         #expect(copy.contains("it is a copy, not the folder this vault synced in"))
-        // The share of a removed vault is offered again only after a new
-        // start of VaultSync (#316), so the step says to reopen it first.
-        #expect(copy.contains("remove this vault, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares"))
-        #expect(wholeFolderCopy.contains("then wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares"))
+        // The share of a removed vault is offered again with no restart of
+        // VaultSync (#341), so the accept follows the removal directly.
+        #expect(copy.contains("remove this vault and accept the vault again under Pending Shares"))
+        #expect(wholeFolderCopy.contains("then accept the vault again under Pending Shares"))
         // The way on never combines the share with the copy (#331), and the
         // step hangs on what the share says, not on a question that a share
         // with a remembered folder never asks.
@@ -330,6 +334,45 @@ extension EngineBridgeSuites {
                 return folders.first { $0.id == folderID }.map { FolderPathReconciler.canonical($0.path) }
             }
 
+            /// Makes the folder's marker file anew in its place: the same
+            /// content under another file number. The new one is written
+            /// before the old one goes, so it cannot be handed the old one's
+            /// number.
+            func makeTheMarkerAnew() throws {
+                let marker = TestSupport.folderMarkerFile(folderID: folderID, in: own)
+                let replacement = marker.appendingPathExtension("new")
+                try Data(contentsOf: marker).write(to: replacement)
+                try FileManager.default.removeItem(at: marker)
+                try FileManager.default.moveItem(at: replacement, to: marker)
+            }
+
+            /// Puts a copy of the folder's `.stfolder` in its place: another
+            /// directory, with a marker file of the same content — what a
+            /// copy of the vault brings along. The copy is made before the
+            /// original goes, so it cannot be handed the original's numbers.
+            func makeTheMarkerDirectoryAnew() throws {
+                let directory = own.appendingPathComponent(".stfolder", isDirectory: true)
+                let replacement = own.appendingPathComponent(".stfolder-copy", isDirectory: true)
+                try FileManager.default.copyItem(at: directory, to: replacement)
+                try FileManager.default.removeItem(at: directory)
+                try FileManager.default.moveItem(at: replacement, to: directory)
+            }
+
+            /// Rescans until the engine's error reason for the folder is
+            /// `reason`, or until it is idle without an error for nil.
+            func engineSays(reason: String?) async -> Bool {
+                for _ in 0..<100 {
+                    _ = SyncBridgeService.rescanFolder(folderID: folderID)
+                    if let status = SyncBridgeService.getFolderStatus(folderID: folderID),
+                       status.errorReason == reason,
+                       reason != nil || status.state == "idle" {
+                        return true
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                return false
+            }
+
             /// A copy made by hand, hidden entries included, and then the
             /// vault's own folder is gone: what the repair finds is the copy.
             func leaveOnlyACopy() async throws {
@@ -423,6 +466,10 @@ extension EngineBridgeSuites {
             // consent to sync into the directory of that name.
             let root = ManualShareTargetStore.rootKey(rig.secondRoot.path)
             ManualShareTargetStore.setTarget("Vault", forFolder: rig.folderID, underRoot: root)
+            // The folder's state as the app polls it, known at the removal:
+            // without any, the removal drops the consent by itself (#329).
+            let polled = try #require(SyncBridgeService.getFolderStatus(folderID: rig.folderID))
+            rig.manager._testSetFolderStatuses([rig.folderID: SyncthingManager.FolderStatusInfo(payload: polled)])
 
             #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
             #expect(rig.manager.foldersWithoutTheirStorage.isEmpty)
@@ -441,6 +488,10 @@ extension EngineBridgeSuites {
             ManualShareTargetStore.setTarget("Vault", forFolder: rig.folderID, underRoot: root)
             await rig.manager.reconcileFolderPaths(obsidianRoot: rig.firstRoot.path).value
             #expect(rig.manager.pathSettlement.settled)
+            // The folder's state as the app polls it, known at the removal:
+            // without any, the removal drops the consent by itself (#329).
+            let polled = try #require(SyncBridgeService.getFolderStatus(folderID: rig.folderID))
+            rig.manager._testSetFolderStatuses([rig.folderID: SyncthingManager.FolderStatusInfo(payload: polled)])
 
             #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
             #expect(ManualShareTargetStore.consentRoot(forFolder: rig.folderID) == root)
@@ -459,6 +510,10 @@ extension EngineBridgeSuites {
             // find a copy in this vault's place.
             let underWay = rig.manager._testBeginReconcile()
             #expect(!rig.manager.pathSettlement.settled)
+            // The folder's state as the app polls it, known at the removal:
+            // without any, the removal drops the consent by itself (#329).
+            let polled = try #require(SyncBridgeService.getFolderStatus(folderID: rig.folderID))
+            rig.manager._testSetFolderStatuses([rig.folderID: SyncthingManager.FolderStatusInfo(payload: polled)])
             #expect(rig.manager.removeFolder(id: rig.folderID) == nil)
             #expect(ManualShareTargetStore.target(forFolder: rig.folderID) == "Vault")
             #expect(ManualShareTargetStore.consentRoot(forFolder: rig.folderID) == nil)
@@ -513,22 +568,69 @@ extension EngineBridgeSuites {
             let rig = try await Rig()
             defer { rig.tearDown() }
 
-            // The marker is made anew in its place, so the folder is known
-            // by another file than the one recorded when it was added. A
-            // reconcile while the folder is there records the new one.
-            let markerDirectory = rig.own.appendingPathComponent(".stfolder", isDirectory: true)
-            let markerName = try #require(try FileManager.default.contentsOfDirectory(atPath: markerDirectory.path).first)
-            let marker = markerDirectory.appendingPathComponent(markerName)
-            let content = try Data(contentsOf: marker)
-            // The new one is written before the old one goes, so it cannot
-            // be handed the old one's file number.
-            try content.write(to: markerDirectory.appendingPathComponent("\(markerName).new"))
-            try FileManager.default.removeItem(at: marker)
-            try FileManager.default.moveItem(at: markerDirectory.appendingPathComponent("\(markerName).new"), to: marker)
+            // The marker file is made anew inside the folder's own
+            // `.stfolder`. The directory that holds it is the one recorded,
+            // so the engine syncs on, and the reconcile records the new file.
+            try rig.makeTheMarkerAnew()
             await rig.manager.reconcileFolderPaths(obsidianRoot: rig.firstRoot.path).value
+            #expect(await rig.engineSays(reason: nil))
 
             // Moved afterwards, the folder is taken where it is. With the
-            // record from the add it would be refused as a copy.
+            // marker from the add it would be refused as a copy.
+            try FileManager.default.moveItem(at: rig.own, to: rig.other)
+            await rig.manager.reconcileFolderPaths(obsidianRoot: rig.secondRoot.path).value
+
+            #expect(rig.manager.foldersWithoutTheirStorage.isEmpty)
+            #expect(rig.configuredPath() == FolderPathReconciler.canonical(rig.other.path))
+        }
+
+        @MainActor
+        @Test("Another .stfolder in a vault's place moves no record: the engine stops syncing the folder there, and moved afterwards it is a copy (#329)")
+        func anotherMarkerDirectoryMovesNoRecord() async throws {
+            let rig = try await Rig()
+            defer { rig.tearDown() }
+
+            // A copy of `.stfolder` in its place — what a copy put in the
+            // vault's place brings along (#329). The reconcile leaves the
+            // record as it is, and the engine refuses the directory before
+            // its next scan.
+            try rig.makeTheMarkerDirectoryAnew()
+            await rig.manager.reconcileFolderPaths(obsidianRoot: rig.firstRoot.path).value
+            #expect(await rig.engineSays(reason: "folder_not_its_directory"))
+
+            // Moved afterwards, the folder is not the directory it synced
+            // in, and the repair does not re-point it.
+            try FileManager.default.moveItem(at: rig.own, to: rig.other)
+            await rig.manager.reconcileFolderPaths(obsidianRoot: rig.secondRoot.path).value
+
+            #expect(rig.manager.foldersWithoutTheirStorage == [rig.folderID])
+            #expect(rig.configuredPath() == FolderPathReconciler.canonical(rig.own.path))
+        }
+
+        @MainActor
+        @Test("Where no record applies, a reconcile records the folder by the marker it has now (#329)")
+        func aReconcileRecordsTheFolderWhereNoRecordApplies() async throws {
+            let rig = try await Rig()
+            defer { rig.tearDown() }
+
+            // What a restore does to this install's anchor: no record written
+            // before it applies once the engine starts again (decision 063).
+            rig.manager.stop()
+            let anchor = URL(fileURLWithPath: TestSupport.syncthingConfigPath())
+                .appendingPathComponent("vaultsync-storage-anchor")
+            // Kept under another name, so its file number is not handed out
+            // to the new one.
+            try FileManager.default.moveItem(at: anchor, to: anchor.appendingPathExtension("kept"))
+            #expect(SyncBridgeService.startSyncthing(configDir: TestSupport.syncthingConfigPath()) == nil)
+            #expect(rig.manager.adoptRunningEngine())
+
+            // The marker made anew: with no record that applies, the
+            // reconcile records the folder by it, and the engine syncs on.
+            try rig.makeTheMarkerAnew()
+            await rig.manager.reconcileFolderPaths(obsidianRoot: rig.firstRoot.path).value
+            #expect(await rig.engineSays(reason: nil))
+
+            // Moved afterwards, the folder is taken where it is.
             try FileManager.default.moveItem(at: rig.own, to: rig.other)
             await rig.manager.reconcileFolderPaths(obsidianRoot: rig.secondRoot.path).value
 

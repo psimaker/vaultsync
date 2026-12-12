@@ -72,6 +72,90 @@ Two safety nets compensate:
   them; the bridge never enables auto-accept. VaultSync doctrine, not for
   upstreaming; `TestIssue371_TheEnginesOwnWriteMakesNoFolder` fails without
   it.
+- `syncthing/007-checkpath-asks-whether-the-directory-is-the-folders-own.patch`
+  — `CheckPath`, once it has found the folder's directory and its marker
+  entry, asks a check the bridge installs (`config.DirectoryCheck`) whether
+  that directory is the one the folder synced in, and returns its error.
+  Upstream takes any directory with a `.stfolder` entry for the folder's, so
+  a copy put in a vault's own place was scanned as the vault and its
+  differences went out as changes (#329, decision 084). Every scan, pull,
+  commit of scan results and write of the ignores (patch 006) asks
+  `CheckPath` first. With no check installed it answers as upstream. The
+  check must not wait for anything the engine holds while it calls
+  `CheckPath`; the bridge's takes no lock. VaultSync doctrine, not for
+  upstreaming; `TestIssue329_TheEnginesCheckPathAsksTheRecords` fails
+  without it.
+- `syncthing/008-a-folders-changes-are-named-after-its-index.patch` — the
+  engine counts this device's changes in a folder under the folder's local
+  index ID instead of the device's short ID (`folder.shortID`, read before
+  the folder's first scan and before every request it runs). A folder that
+  starts a new index — removed and accepted again, a database begun anew —
+  has forgotten every version it wrote: under the device's name its first
+  scan came after all of them, and an earlier copy's older text replaced a
+  newer one on every device without a conflict copy (#331, decision 087).
+  The index ID is still created only by the database's `GetIndexID`; the
+  patch only asks. A folder whose index ID cannot be read stops with its own
+  error (`ErrNoVersionName`) and never falls back to the device's name.
+  `FolderVersionName` is a variable for the tests. The test peer does not
+  carry it (`build-peer-syncthing.sh` applies 001 to 003). VaultSync
+  doctrine, not for upstreaming. On a bump,
+  `TestIssue331_EveryUseOfTheVersionNameWasRead` fails until every use of
+  the name that is new, changed or moved to another file has been read (a
+  text search; its comment names what it cannot see); `TestIssue331_CombiningAShareWithAnEarlierCopy`
+  fails without the patch.
+- `syncthing/009-a-removed-folder-is-offered-again-from-the-last-announcement.patch` —
+  a folder removed here is pending again at once for every connected device
+  whose last cluster config on the connection that is up announced it (#341,
+  decision 088). Upstream writes a pending entry only when a cluster config
+  arrives, and a device sends one when a connection is set up or when it
+  starts or stops sharing a folder, so a removed folder was offered again
+  only with the next connection. The connection's index-handler registry
+  keeps the last announcement; after `cleanPending`, `CommitConfiguration`
+  writes what that announcement writes for a folder this side does not have
+  — the pending entry, and the index start info where the folder runs on the
+  device — and a removal also forgets the folder's state in the registry,
+  in the same hold of its lock that stops the folder's index handler.
+  Nothing is closed and nothing is written to the configuration. One lock
+  per connection covers the cluster config handler from its listing of the
+  device's pending entries to their expiry and the replay from its read to
+  its write, so a newer announcement on that connection in between always
+  wins; the lock is taken before every other one its holder takes. Carry all
+  of it across a bump: `TestIssue341_ARemovedVaultsShareIsOfferedAgain` fails
+  without the replay, `TestIssue341_TheRemovedFoldersDatabaseIsNotMadeAgain`
+  without the removal forgetting the folder's state,
+  `TestIssue341_TheRemovalForgetsTheFoldersStateInOneHold` (it reads the
+  generated engine) when that is split from the handler's stop, and
+  `TestIssue341_AnAnnouncementInTheReplaysGapIsTheOneThatCounts` without the
+  lock. A bump also re-reads `CommitConfiguration`'s skip of a folder paused
+  before and after a change, which decision 088 names under *Not covered*.
+  Worth reporting upstream.
+- `syncthing/010-natpmp-result-after-cancel.patch` — the NAT-PMP device runs
+  its blocking requests (`AddPortMapping`, `GetExternalIPv4Address`) through
+  `svcutil.CallWithContext` too, and upstream read the request's result after
+  the call whatever its error, while a request outliving a canceled call
+  could still assign it — a data race on every engine stop during a request
+  to a gateway that speaks NAT-PMP (#195, decision 043). The result is now
+  read only when the call returned nil, which it does only after the request
+  completed. A completed call returns what it returned before; a canceled
+  call now returns 0 or `0.0.0.0` with its error even when the answer arrived
+  at the same moment, where upstream could return that answer with the
+  error. Both callers in `lib/nat` discard the value whenever the call reports
+  an error, so the NAT service behaves as before. Unfixed upstream as
+  of v2.1.7: carry it across a bump, and drop it only once upstream changes
+  both reads and `TestIssue195_*` stays green under `-race`. The test calls
+  the unexported device by its linker names and first checks its copy of the
+  type against `lib/pmp`'s source, so a bump that changes the type fails it.
+  Worth reporting upstream.
+- `syncthing/011-clear-pooled-buffers-and-return-only-the-bytes-read.patch` —
+  a buffer taken from Syncthing's buffer pool is cleared over its whole
+  capacity before it is handed out, and `model.Request` answers with only
+  the bytes it read; `encryptedModel` pads a short block to its minimum
+  size itself. Fixed upstream in v2.2.0 (`604b5e16`): at the bump to 2.2.0
+  or later, drop the patch and `go/bridge/forkpatch011_test.go` with it.
+  `TestForkPatch011_APooledBufferIsClearedBeforeReuse` fails without the
+  first part, `TestForkPatch011_ARequestPastAFilesEndReturnsOnlyItsBytes`
+  without the second, and `TestForkPatch011_SyncthingCarriesThePatch`
+  reads the patched Syncthing tree and fails while either is missing.
 - `go-stun/001-nil-safe-host-methods.patch` — nil-safe host methods.
 
 ## Before each release

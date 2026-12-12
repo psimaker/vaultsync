@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -107,8 +108,10 @@ func (a *app) status(ctx context.Context) error {
 		fmt.Fprintf(w, "VaultSync %s — sync engine Syncthing %s\n", version, installed)
 		// What installs the pin depends on what the service runs: this
 		// build tries it at its next start; anything else needs setup with
-		// this one.
-		if self, err := ownProgram(a.appEnv); err == nil && a.svc.installed() && a.serviceRunsThisBuild(self) {
+		// this one. Which build runs is what the service's agent says, not
+		// the files at the programs' paths (#416, decision 093); without
+		// an answer, setup is what is sure to install it.
+		if a.svc.installed() && a.serviceSaysThisBuild(ctx) {
 			fmt.Fprintf(w, "Note: this VaultSync brings Syncthing %s, which its background service tries to install at its next start — vaultsync stop, then vaultsync start.\n", strings.TrimPrefix(syncthingVersion, "v"))
 		} else {
 			fmt.Fprintf(w, "Note: this VaultSync brings Syncthing %s, which vaultsync setup installs.\n", strings.TrimPrefix(syncthingVersion, "v"))
@@ -199,8 +202,15 @@ func (a *app) status(ctx context.Context) error {
 	cs, aerr := a.controlClient(st).Status(actx)
 	cancel()
 	switch {
+	case aerr == nil && cs.EarlierRun:
+		// The run waits for an engine an earlier run left behind (#419,
+		// decision 086): said as the agent knows it, with nothing asked of
+		// that engine and no report on the vaults.
+		fmt.Fprintln(w, earlierEngineLine)
+		fmt.Fprintf(w, earlierEngineRemedy+"\n", engineHomeArg(a.lay))
+		return nil
 	case aerr == nil && cs.Engine != "running":
-		fmt.Fprintln(w, "Sync engine: starting — VaultSync is bringing it up")
+		fmt.Fprintln(w, startingLine)
 		_, err := io.WriteString(w, cs.Text)
 		return err
 	case aerr == nil:
@@ -232,25 +242,34 @@ func (a *app) status(ctx context.Context) error {
 		return err
 	}
 	// The engine's port is asked only while a lock says an engine of
-	// VaultSync's may run, and then the one agent.json records now (#413).
-	switch may, err := engineMayRun(a.lay); {
-	case err != nil:
+	// VaultSync's may run, and then the one agent.json records now, both
+	// read under state.lock (#413, #419). A record that cannot be read, or
+	// names no port, leaves nothing to ask: never the port read before.
+	look, err := lookAtTheEngine(ctx, a.lay)
+	var lookErr *lockLookError
+	switch {
+	case errors.As(err, &lookErr):
 		// Not known either way: the vaults are listed, not called stopped.
 		fmt.Fprintf(w, "Sync engine: not known — %s; once that is fixed, run vaultsync status again\n", a.lockLookNote(err))
-		_, err := io.WriteString(w, a.configuredReport("Vaults (whether they sync right now is not known)", "not known whether it syncs").Text)
+		_, err := io.WriteString(w, a.notKnownReport().Text)
 		return err
-	case !may:
+	case err != nil:
+		return err
+	case !look.may:
 		fmt.Fprintln(w, "Sync engine: not running — nothing syncs right now")
 		_, err := io.WriteString(w, a.offlineReport().Text)
 		return err
-	}
-	// The port agent.json records now. A record that cannot be read, or
-	// names no port, leaves nothing to ask: never the port read before.
-	now, err := loadState(a.lay.State)
-	if err != nil {
+	case look.starting:
+		// A run holds the engine lock and its agent does not answer yet: it
+		// is on its way up, its engine perhaps not started — a pin to
+		// install, or an engine an earlier run left behind to wait for. No
+		// port is asked (#419, decision 086); the vaults are listed from the
+		// engine's config, not called stopped.
+		fmt.Fprintln(w, startingLine)
+		_, err := io.WriteString(w, a.notKnownReport().Text)
 		return err
 	}
-	if client, err = eng.client(now); err != nil {
+	if client, err = eng.client(look.st); err != nil {
 		return err
 	}
 	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -405,6 +424,30 @@ func connectionState(state string) bool {
 	return state == "up to date" || state == "paused on your Hub" || strings.HasPrefix(state, "waiting for your Hub") || strings.HasPrefix(state, "uploading to your Hub")
 }
 
+// earlierEngineLine is what status says while the run waits for an engine
+// an earlier run left behind (#419, decision 086).
+const earlierEngineLine = "Sync engine: starting — an engine an earlier vaultsync run left behind still holds the engine's folder and may still sync; VaultSync starts its own once that one has ended"
+
+// earlierEngineRemedy is what a person can do about that wait: that engine
+// may run on for long, and ends at a quit like any Syncthing; the run looks
+// again every second. %s is engineHomeArg, for the person's own terminal
+// only, never a log.
+const earlierEngineRemedy = "  To end the wait now, quit that engine: the syncthing process that runs with %s. VaultSync starts its own a moment later."
+
+// engineHomeArg is the --home argument an engine of VaultSync's runs with
+// (runOnce), quoted: the folder absolute, as the process has it, and on a
+// Mac with a space in it, so that the text between the quotes is what a
+// search of the running processes finds (for a folder with no quote or
+// backslash in its name, which the quoting escapes).
+func engineHomeArg(lay layout) string {
+	return strconv.Quote("--home=" + lay.Home)
+}
+
+// startingLine is what status says while the run has not started its
+// engine yet: its agent says so, or no agent answers yet while a run holds
+// the engine lock (#419, decision 086).
+const startingLine = "Sync engine: starting — VaultSync is bringing it up"
+
 // emptyReport is a report with every list present (never null in JSON).
 func emptyReport() statusReport {
 	return statusReport{Hubs: []hubStatus{}, Vaults: []vaultStatus{}, Waiting: []waitingStatus{}, Attempts: []attemptStatus{}}
@@ -543,6 +586,12 @@ func localNetworkRefused(sys systemStatusView) bool {
 // the same for the terminal and the control socket.
 func (a *app) offlineReport() statusReport {
 	return a.configuredReport("Vaults (not syncing while the engine is stopped)", "not syncing — the engine is stopped")
+}
+
+// notKnownReport is the vaults of the engine's config, with whether they
+// sync not known: no engine was asked (#413, #419).
+func (a *app) notKnownReport() statusReport {
+	return a.configuredReport("Vaults (whether they sync right now is not known)", "not known whether it syncs")
 }
 
 // configuredReport is that report under heading, each vault in state: for

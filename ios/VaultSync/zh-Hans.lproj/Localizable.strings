@@ -59,9 +59,9 @@
 "Could Not Add Device" = "无法添加设备";
 "Could Not Start Sync" = "无法启动同步";
 "Could not access the selected folder." = "无法访问所选文件夹。";
-"Could not read conflict file.\n\n%@" = "无法读取冲突文件。\n\n%@";
 "Could not read files.\n\n%@\n%@" = "无法读取文件。\n\n%@\n%@";
-"Could not read original file.\n\n%@" = "无法读取原始文件。\n\n%@";
+"Could not read the conflict copy.\n\n%@" = "无法读取冲突副本。\n\n%@";
+"Could not read the current note.\n\n%@" = "无法读取当前笔记。\n\n%@";
 "Create a vault in Obsidian first. VaultSync will detect it automatically." = "请先在 Obsidian 中创建一个 Vault。VaultSync 会自动检测到它。";
 "Creates a folder with this name in your Obsidian directory and syncs the share into it." = "在你的 Obsidian 目录中创建一个此名称的文件夹，并将共享同步到其中。";
 "Device ID" = "设备 ID";
@@ -69,7 +69,7 @@
 "Device name" = "设备名称";
 "Devices" = "设备";
 "Differences" = "差异";
-"Discards the version from the other device." = "丢弃另一台设备的版本。";
+"Deletes the conflict copy." = "删除冲突副本。";
 "Done" = "完成";
 "Empty line" = "空行";
 "Enable Notifications" = "启用通知";
@@ -108,12 +108,12 @@
 "Keep Both" = "两者都保留";
 "Keep Both did not change any files because the new copy name is already in use." = "“两者都保留”未更改任何文件，因为新副本名称已被使用。";
 "Keep Both did not change any files because this storage location does not support safe renaming." = "“两者都保留”未更改任何文件，因为此存储位置不支持安全重命名。";
-"Keep Other Device's Version" = "保留另一台设备的版本";
+"Keep Conflict Copy" = "保留冲突副本";
 "Keep This" = "保留此版本";
-"Keep This Device's Version" = "保留此设备版本";
+"Keep Current Note" = "保留当前笔记";
 "Keep both versions" = "保留两个版本";
 "Keep the app open for a moment and retry. If this persists, restart VaultSync." = "请保持应用打开片刻后重试。如果问题持续存在，请重启 VaultSync。";
-"Keeps your local file and renames the other device's file." = "保留你的本地文件，并重命名另一台设备的文件。";
+"Keeps the note and gives the conflict copy a new name." = "保留笔记，并为冲突副本重新命名。";
 "Last Check" = "上次检查";
 "Last Failure" = "上次失败";
 "Last Relay Error" = "上次 Relay 错误";
@@ -174,7 +174,7 @@
 "Open the folder picker again and select your Obsidian directory." = "重新打开文件夹选择器并选择你的 Obsidian 目录。";
 "Opens discovery, relay, and notification settings." = "打开发现、Relay 和通知设置。";
 "Optional" = "可选";
-"Overwrites your local file with the version from the other device." = "使用另一台设备的版本覆盖你的本地文件。";
+"Replaces the note's text with the conflict copy's and deletes the copy." = "用冲突副本的文本替换笔记的文本，并删除该副本。";
 "Peer connection is active." = "对端连接已激活。";
 "Pending Shares" = "待处理共享";
 "Pending shares are waiting to be accepted before sync can start." = "待处理共享需要先被接受，同步才能开始。";
@@ -190,7 +190,7 @@
 "Recent scan, sync, connection, and error events will appear here." = "最近的扫描、同步、连接和错误事件会显示在这里。";
 "Reconnect Obsidian Directory" = "重新连接 Obsidian 目录";
 "Reconnect Obsidian Folder" = "重新连接 Obsidian 文件夹";
-"Reconnect Obsidian access or adjust folder permissions on the host device." = "重新连接 Obsidian 访问权限，或在主机设备上调整文件夹权限。";
+"Pull to refresh on the Sync tab. If VaultSync then says that Obsidian access expired, tap Reconnect Obsidian Folder and select the same folder again. Otherwise check that the vault's folder opens in the Files app." = "在“同步”标签页中下拉刷新。如果 VaultSync 随后提示 Obsidian 访问已过期，请轻点“重新连接 Obsidian 文件夹”并重新选择同一个文件夹。否则请检查此 Vault 的文件夹能否在“文件”中打开。";
 "Reconnect devices or add missing peers to restore continuous sync." = "重新连接设备或添加缺失的对端，以恢复持续同步。";
 "Reconnect your Obsidian folder access in VaultSync, then run a foreground rescan." = "在 VaultSync 中重新连接 Obsidian 文件夹访问权限，然后执行一次前台重新扫描。";
 "Registered" = "已注册";
@@ -244,6 +244,9 @@
 "Something Went Wrong" = "出了点问题";
 "Sync Conflicts" = "同步冲突";
 "Tap \"Review and Accept\" to decide, or \"Choose Vault…\" to pick a different location." = "点按“查看并接受”来决定，或使用“选择 Vault…”另选位置。";
+"Nothing Was Combined" = "未进行任何合并";
+"The folder this vault would sync into changed while the question was open, so VaultSync did not accept the share. Its row under Pending Shares names the folder it would sync into now." = "在问题显示期间，此 Vault 将要同步到的文件夹发生了变化，因此 VaultSync 没有接受此共享。它在“待处理共享”下的那一行会显示它现在将同步到的文件夹。";
+"This vault would now sync into the folder “%@”." = "此 Vault 现在将同步到文件夹“%@”。";
 "The folder \"%@\" already contains files. A share can only be linked to an empty vault — choose an empty vault, or enter a new folder name." = "文件夹“%@”中已包含文件。共享只能与空 Vault 关联——请选择一个空 Vault，或输入新的文件夹名称。";
 "The target folder \"%@\" is already synced by another vault — the same folder, or one above or inside it. Choose a different folder, or remove the vault that syncs there first." = "目标文件夹“%@”已由另一个 Vault 同步——同一文件夹，或其上层或内部的文件夹。请选择其他文件夹，或先移除同步到该位置的 Vault。";
 "This share is set to sync into \"%@\", but that location now overlaps a folder another vault already syncs. Tap \"Choose Vault…\" on the share to pick a new location, or remove the vault that syncs there, then accept the share again." = "此共享设置为同步到“%@”，但该位置现在与另一个 Vault 已同步的文件夹重叠。请在共享上点按“选择 Vault…”选择新位置，或移除同步到该位置的 Vault，然后重新接受此共享。";
@@ -297,9 +300,9 @@
 "Terms of Use" = "使用条款";
 "The device will be disconnected and removed from all shared folders." = "该设备将被断开连接，并从所有共享文件夹中移除。";
 "The embedded Syncthing bridge did not start for a background run." = "嵌入式 Syncthing bridge 未能为后台运行启动。";
-"The file '%@' was kept as your local version. The other device's version was discarded." = "文件“%@”已保留为你的本地版本。另一台设备的版本已被丢弃。";
-"The file '%@' was overwritten with the version from the other device." = "文件“%@”已被另一台设备的版本覆盖。";
-"The folder path no longer exists%@." = "该文件夹路径已不存在%@。";
+"The note '%@' was kept, and this conflict copy was deleted." = "笔记“%@”已保留，此冲突副本已删除。";
+"The note '%@' now holds the conflict copy's text." = "笔记“%@”现在包含冲突副本的文本。";
+"The folder path no longer exists." = "该文件夹路径已不存在。";
 "The folder scan finished successfully." = "文件夹扫描已成功完成。";
 "The sync engine stopped unexpectedly." = "同步引擎意外停止。";
 "This Device" = "此设备";
@@ -309,26 +312,26 @@
 "This folder does not hold a vault yet. Open Obsidian, create a vault with \"Store in iCloud\" turned off, then tap Browse at the bottom of the picker and choose \"On My iPhone\" → \"Obsidian\" again." = "这个文件夹里还没有 Vault。请打开 Obsidian，创建一个存储在 iPhone 上（而不是 iCloud 中）的 Vault，然后在选择器中轻点底部的“浏览”，再次选择“在我的 iPhone 上” → “Obsidian”。";
 "Obsidian Cannot Show This Vault" = "Obsidian 无法显示这个 Vault";
 "“%@” syncs straight into the folder you selected instead of into a folder of its own. Obsidian shows only the folders inside its folder as vaults, so the notes arrive, but the vault never appears in Obsidian." = "“%@”直接同步到了你选择的文件夹里，而不是它自己的文件夹。Obsidian 只把它文件夹里的各个文件夹显示为 Vault，所以笔记会到达，但这个 Vault 永远不会出现在 Obsidian 中。";
-"Syncing continues, and VaultSync moves nothing on its own. To see the vault in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vault here.\n2. Wait ten seconds, then close VaultSync in the app switcher and open it again. Only then is the vault offered again, as soon as the device that shares it is connected.\n3. Accept the vault again under Pending Shares — it gets a folder of its own.\nThe copy that already arrived stays where it is." = "同步会继续，VaultSync 不会自行移动任何内容。要在 Obsidian 中看到这个 Vault：\n1. 确认另一台设备已有你在此 iPhone 上更改的全部内容，然后在这里移除这个 Vault。\n2. 等待十秒，然后在应用切换器中关闭 VaultSync 并重新打开。只有这样，这个 Vault 才会再次出现——在共享它的设备连接上之后。\n3. 在“待处理共享”中重新接受这个 Vault——它会得到自己的文件夹。\n已经到达的副本会留在原处。";
+"Syncing continues, and VaultSync moves nothing on its own. To see the vault in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vault here.\n2. The vault is offered again as soon as the device that shares it is connected.\n3. Accept the vault again under Pending Shares — it gets a folder of its own.\nThe copy that already arrived stays where it is." = "同步会继续，VaultSync 不会自行移动任何内容。要在 Obsidian 中看到这个 Vault：\n1. 确认另一台设备已有你在此 iPhone 上更改的全部内容，然后在这里移除这个 Vault。\n2. 这个 Vault 会再次出现——在共享它的设备连接上之后。\n3. 在“待处理共享”中重新接受这个 Vault——它会得到自己的文件夹。\n已经到达的副本会留在原处。";
 "Obsidian Cannot Show Vaults From This Folder" = "Obsidian 无法显示这个文件夹里的 Vault";
 "The folder VaultSync is connected to is not Obsidian's own folder. Obsidian lists only the folders directly inside its own folder as vaults, so a vault that syncs here never appears there as a vault." = "VaultSync 连接的文件夹不是 Obsidian 自己的文件夹。Obsidian 只把它自己文件夹里的直属文件夹显示为 Vault，所以同步到这里的 Vault 永远不会作为 Vault 出现在那里。";
 "The folder VaultSync is connected to is not Obsidian's own folder. Obsidian lists only the folders directly inside its own folder as vaults, so what syncs here never appears there as a vault: %@." = "VaultSync 连接的文件夹不是 Obsidian 自己的文件夹。Obsidian 只把它自己文件夹里的直属文件夹显示为 Vault，所以同步到这里的内容永远不会作为 Vault 出现在那里：%@。";
-"Tap Select Obsidian's Folder. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first. Vaults you stopped syncing here are offered again after that: wait ten seconds, close VaultSync in the app switcher and open it again, and accept them under Pending Shares once they show there." = "轻点“选择 Obsidian 的文件夹”。在选择器中，轻点底部的“浏览”，然后选择“在我的 iPhone 上” → “Obsidian”，并在那里轻点“打开”，不要进入你的某个 Vault。如果那里有两个名为“Obsidian”的文件夹，Obsidian 自己的是包含你在这台 iPhone 上的 Obsidian 中创建的 Vault 的那个，它可能带有 Obsidian 的图标；另一个是手动创建的。如果那里没有任何“Obsidian”文件夹包含你在这台 iPhone 上的 Obsidian 中创建的 Vault，请先打开 Obsidian，创建一个存储在 iPhone 上（而不是 iCloud 中）的 Vault。之后，你在这里停止同步的 Vault 会再次出现：等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待它们出现在“待处理共享”中后接受它们。";
-"Syncing continues, and VaultSync moves nothing on its own. To see your vaults in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vaults here.\n2. This notice then offers Select Obsidian's Folder. Tap it. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first.\n3. Wait ten seconds, then close VaultSync in the app switcher and open it again. Only then are the vaults offered again, as soon as the devices that share them are connected.\n4. Accept the shares again under Pending Shares.\nThe copies that already arrived stay where they are." = "同步会继续，VaultSync 不会自行移动任何内容。要在 Obsidian 中看到你的 Vault：\n1. 确认另一台设备已有你在此 iPhone 上更改的全部内容，然后在这里移除这些 Vault。\n2. 之后这条提示会提供“选择 Obsidian 的文件夹”。轻点它。在选择器中，轻点底部的“浏览”，然后选择“在我的 iPhone 上” → “Obsidian”，并在那里轻点“打开”，不要进入你的某个 Vault。如果那里有两个名为“Obsidian”的文件夹，Obsidian 自己的是包含你在这台 iPhone 上的 Obsidian 中创建的 Vault 的那个，它可能带有 Obsidian 的图标；另一个是手动创建的。如果那里没有任何“Obsidian”文件夹包含你在这台 iPhone 上的 Obsidian 中创建的 Vault，请先打开 Obsidian，创建一个存储在 iPhone 上（而不是 iCloud 中）的 Vault。\n3. 等待十秒，然后在应用切换器中关闭 VaultSync 并重新打开。只有这样，这些 Vault 才会再次出现——在共享它们的设备连接上之后。\n4. 在“待处理共享”中重新接受这些共享。\n已经到达的副本会留在原处。";
+"Tap Select Obsidian's Folder. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first. After that, accept the vaults you stopped syncing here under Pending Shares once they show there." = "轻点“选择 Obsidian 的文件夹”。在选择器中，轻点底部的“浏览”，然后选择“在我的 iPhone 上” → “Obsidian”，并在那里轻点“打开”，不要进入你的某个 Vault。如果那里有两个名为“Obsidian”的文件夹，Obsidian 自己的是包含你在这台 iPhone 上的 Obsidian 中创建的 Vault 的那个，它可能带有 Obsidian 的图标；另一个是手动创建的。如果那里没有任何“Obsidian”文件夹包含你在这台 iPhone 上的 Obsidian 中创建的 Vault，请先打开 Obsidian，创建一个存储在 iPhone 上（而不是 iCloud 中）的 Vault。之后，待你在这里停止同步的 Vault 出现在“待处理共享”中后接受它们。";
+"Syncing continues, and VaultSync moves nothing on its own. To see your vaults in Obsidian:\n1. Make sure another device has everything you changed on this iPhone, then remove the vaults here.\n2. This notice then offers Select Obsidian's Folder. Tap it. In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there, without opening one of your vaults. If two folders there are named \"Obsidian\", Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon; the other was made by hand. If no \"Obsidian\" there holds a vault you created in Obsidian on this iPhone, open Obsidian and create one with \"Store in iCloud\" turned off first.\n3. Accept the shares again under Pending Shares once they show there, which they do while the devices that share them are connected.\nThe copies that already arrived stay where they are." = "同步会继续，VaultSync 不会自行移动任何内容。要在 Obsidian 中看到你的 Vault：\n1. 确认另一台设备已有你在此 iPhone 上更改的全部内容，然后在这里移除这些 Vault。\n2. 之后这条提示会提供“选择 Obsidian 的文件夹”。轻点它。在选择器中，轻点底部的“浏览”，然后选择“在我的 iPhone 上” → “Obsidian”，并在那里轻点“打开”，不要进入你的某个 Vault。如果那里有两个名为“Obsidian”的文件夹，Obsidian 自己的是包含你在这台 iPhone 上的 Obsidian 中创建的 Vault 的那个，它可能带有 Obsidian 的图标；另一个是手动创建的。如果那里没有任何“Obsidian”文件夹包含你在这台 iPhone 上的 Obsidian 中创建的 Vault，请先打开 Obsidian，创建一个存储在 iPhone 上（而不是 iCloud 中）的 Vault。\n3. 在“待处理共享”中重新接受这些共享——共享它们的设备连接期间，它们会出现在那里。\n已经到达的副本会留在原处。";
 "Keep It This Way" = "保持现状";
 "Select Obsidian's Folder" = "选择 Obsidian 的文件夹";
 "Arrives as “%@” in the folder you selected. Obsidian will not list it as a vault there." = "将以“%@”到达你选择的文件夹。Obsidian 不会在那里把它显示为 Vault。";
 "The folder “%@” already holds files, and Obsidian will not list a vault in the folder you selected. VaultSync asks you before it combines anything." = "文件夹“%@”已包含文件，而且 Obsidian 不会显示你所选文件夹里的 Vault。VaultSync 会在合并任何内容前先询问你。";
 "The folder “%@” already holds files. If they belong to the copy that arrived earlier, do not combine them: tap \"Choose Vault…\" and give this vault another folder name." = "文件夹“%@”已包含文件。如果它们属于之前到达的副本，请不要合并：轻点“选择 Vault…”，为这个 Vault 另取一个文件夹名称。";
-"A vault already syncs straight into the folder you selected, so no other vault can get a folder of its own there. Remove that vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, then accept that vault again under Pending Shares once it shows there — it gets its own folder. Accept this share after that." = "已经有一个 Vault 直接同步到你选择的文件夹里，所以其他 Vault 无法在那里得到自己的文件夹。请在此 iPhone 上移除那个 Vault，等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待那个 Vault 出现在“待处理共享”中后重新接受它——它会得到自己的文件夹。之后再接受这个共享。";
+"A vault already syncs straight into the folder you selected, so no other vault can get a folder of its own there. Remove that vault on this iPhone, then accept that vault again under Pending Shares once it shows there — it gets its own folder. Accept this share after that." = "已经有一个 Vault 直接同步到你选择的文件夹里，所以其他 Vault 无法在那里得到自己的文件夹。请在此 iPhone 上移除那个 Vault，待那个 Vault 出现在“待处理共享”中后重新接受它——它会得到自己的文件夹。之后再接受这个共享。";
 "Obsidian Would Not Show This Vault" = "Obsidian 不会显示这个 Vault";
 "The folder VaultSync is connected to is not Obsidian's own folder, so this vault would arrive where Obsidian does not list it." = "VaultSync 连接的文件夹不是 Obsidian 自己的文件夹，所以这个 Vault 会到达 Obsidian 不显示的位置。";
 "Follow the notice under Sync Issues to select Obsidian's folder first. To sync it here anyway, tap \"Review and Accept\"." = "请先按照“同步问题”下的提示选择 Obsidian 的文件夹。如果仍要同步到这里，请轻点“查看并接受”。";
 "Arrives as “%@” in your Obsidian folder." = "将以“%@”到达你的 Obsidian 文件夹。";
 "The folder “%@” already holds files. VaultSync asks you before it combines them with this vault." = "文件夹“%@”已包含文件。VaultSync 会在把它们与这个 Vault 合并前先询问你。";
 "This timestamp is updated when VaultSync receives a silent push from Cloud Relay." = "当 VaultSync 收到来自 Cloud Relay 的静默推送时，此时间戳会更新。";
-"This will permanently discard the version from the other device." = "这将永久丢弃另一台设备上的版本。";
-"This will permanently discard your local version." = "这将永久丢弃你的本地版本。";
+"This permanently deletes the conflict copy." = "这将永久删除冲突副本。";
+"This replaces the note's text with the conflict copy's. The note's current text is discarded." = "这将用冲突副本的文本替换笔记的文本。笔记当前的文本会被丢弃。";
 "Timed out" = "超时";
 "Timeline updates were rate-limited to keep activity readable." = "为了保持活动记录可读，时间线更新已被限流。";
 "Wake-up Delivery" = "唤醒信号投递";
@@ -349,7 +352,7 @@
 "VaultSync can no longer read your Obsidian directory. Reconnect the folder to restore sync access." = "VaultSync 已无法读取你的 Obsidian 目录。请重新连接该文件夹以恢复同步访问。";
 "VaultSync can no longer resolve the saved Obsidian folder permission. Reconnect the Obsidian directory to continue syncing." = "VaultSync 已无法解析已保存的 Obsidian 文件夹权限。请重新连接 Obsidian 目录以继续同步。";
 "VaultSync cannot access the saved Obsidian folder anymore. Reconnect the Obsidian directory to continue syncing." = "VaultSync 已无法访问已保存的 Obsidian 文件夹。请重新连接 Obsidian 目录以继续同步。";
-"VaultSync cannot access this folder%@." = "VaultSync 无法访问此文件夹%@。";
+"VaultSync cannot access this folder." = "VaultSync 无法访问此文件夹。";
 "VaultSync cannot read this folder. Reopen the picker, tap Browse at the bottom, then select \"On My iPhone\" → \"Obsidian\"." = "VaultSync 无法读取此文件夹。请重新打开选择器，轻点底部的“浏览”，然后选择“在我的 iPhone 上” → “Obsidian”。";
 "VaultSync cannot talk to Syncthing right now." = "VaultSync 当前无法与 Syncthing 通信。";
 "VaultSync could not complete the request due to a network issue." = "由于网络问题，VaultSync 无法完成该请求。";
@@ -501,12 +504,15 @@
 "All conflicts resolved" = "所有冲突已解决";
 "Loading files…" = "正在加载文件…";
 "Computing diff…" = "正在计算差异…";
-"Other Device" = "其他设备";
-"Other Device (%@)" = "其他设备（%@）";
-"Added lines come from the other device; removed lines are your version on this device." = "添加的行来自其他设备；删除的行是此设备上你的版本。";
+"Current Note" = "当前笔记";
+"Conflict Copy" = "冲突副本";
+"In conflict with a change from this iPhone" = "与此 iPhone 上的更改冲突";
+"In conflict with a change from “%@”" = "与“%@”上的更改冲突";
+"In conflict with a change made under the ID %@" = "与以 ID %@ 做出的更改冲突";
+"Added lines are only in the conflict copy; removed lines are only in the current note." = "添加的行只在冲突副本中；删除的行只在当前笔记中。";
 "(empty or unreadable)" = "（为空或无法读取）";
 "a new name" = "一个新名称";
-"Both versions were kept.\n\nYour local version remains as '%@'.\nThe other device's version was renamed to '%@'." = "已保留两个版本。\n\n你的本地版本保留为“%@”。\n其他设备的版本已重命名为“%@”。";
+"Both versions were kept.\n\nThe note is still '%@'.\nThe conflict copy was renamed to '%@'." = "已保留两个版本。\n\n笔记仍为“%@”。\n冲突副本已重命名为“%@”。";
 "%d conflicts" = "%d 个冲突";
 "Your contribution is pending approval." = "你的支持正在等待批准。";
 "iOS did not provide a push token required for Cloud Relay wake-ups." = "iOS 未提供 Cloud Relay 唤醒信号所需的推送令牌。";
@@ -551,12 +557,13 @@
 "Full setup guide (Docker Compose, prebuilt binaries, NAS notes)" = "完整设置指南（Docker Compose、预编译二进制文件、NAS 说明）";
 "Prefer Docker Compose, a NAS package, or a plain binary? The full guide covers them all." = "更喜欢 Docker Compose、NAS 方案还是直接运行二进制文件？完整指南全部涵盖。";
 "Set Up Your Server" = "设置你的服务器";
-"Server setup command" = "服务器设置命令";
+"Preview command" = "预览命令";
 "Installer command" = "安装程序命令";
 "One step — run this on your server" = "只需一步——在你的服务器上运行此命令";
 "That’s the whole setup — nothing to edit, no API key to copy. The installer finds your Syncthing config, sets the right permissions, and starts the helper. The helper then wakes this iPhone once on its own, and VaultSync flips to “Background Sync active” as soon as that first wake-up arrives. Keep it running on a machine that stays on (server or NAS)." = "设置到此就全部完成了——无需编辑任何内容，也无需复制 API 密钥。安装程序会找到你的 Syncthing 配置、设置正确的权限并启动助手。随后助手会自行唤醒此 iPhone 一次，首个唤醒信号一到，VaultSync 就会切换为“Background Sync 已启用”。请让助手在一台常开的设备（服务器或 NAS）上持续运行。";
 "Manual & advanced setup" = "手动与高级设置";
-"The installer is open source — add --dry-run to preview every action without changing anything. Prefer to run the container yourself? Use this command:" = "安装程序是开源的——添加 --dry-run 可预览每个操作而不做任何更改。更想自行运行容器？请使用此命令：";
+"To see first what the installer would do, run this preview. It changes nothing and prints every step for your server, including where it found your Syncthing config, the user the helper runs as, and the helper version it installs." = "如需先查看安装程序会执行的操作，请运行此预览。它不做任何更改，只列出在你的服务器上的每一步，包括安装程序在哪里找到你的 Syncthing 配置、助手以哪个用户身份运行，以及将安装的助手版本。";
+"To run the helper yourself, follow the setup guide. Its docker run command uses the current helper version and runs it as the user that owns config.xml." = "如需自行运行助手，请按照设置指南操作。指南中的 docker run 命令使用当前的助手版本，并以拥有 config.xml 的用户身份运行助手。";
 "Last wake-up" = "上次唤醒";
 "Auto-renews until canceled. Cancel anytime in Settings → Subscriptions." = "自动续订，直至取消。可随时在“设置 → 订阅”中取消。";
 "Cancel anytime in Settings → Subscriptions" = "可随时在“设置 → 订阅”中取消";
@@ -592,7 +599,7 @@
 "Sync your first vault" = "同步你的第一个 Vault";
 "Wake-ups are being delivered — changes from your other devices arrive instantly." = "唤醒信号正在送达——来自你其他设备的更改会即时到达。";
 "Yearly" = "按年";
-"Your local version is kept, and the other device’s version is added under a new name. Nothing is discarded." = "保留你的本地版本，另一台设备的版本会以新名称添加。不会丢弃任何内容。";
+"The note stays as it is, and the conflict copy is kept under a new name. Nothing is discarded." = "笔记保持不变，冲突副本会以新名称保留。不会丢弃任何内容。";
 "Your notes never touch our servers. When your server has changes, Background Sync sends a tiny wake-up, and VaultSync syncs in the background once iOS delivers it — usually within moments. iOS decides when a wake-up arrives, and after you force-quit the app, wake-ups resume once you open it again." = "你的笔记绝不会经过我们的服务器。服务器有变更时，Background Sync 会发送一个微小的唤醒信号；iOS 送达后，VaultSync 会在后台同步——通常只需片刻。唤醒信号何时到达由 iOS 决定；如果你在应用切换器中强制退出应用，唤醒信号会在你再次打开应用后恢复。";
 "One-step setup: a single line on your server." = "一步设置：只需在服务器上运行一行命令。";
 "Your vault already syncs free and peer-to-peer. VaultSync Plus only removes the “open the app to sync” wait — it isn’t cloud storage." = "你的 Vault 本身就已经免费、点对点地同步。VaultSync Plus 只是免去了“打开应用才能同步”的等待——它不是云存储。";
@@ -603,12 +610,17 @@
 "Reconnect to Obsidian" = "重新连接 Obsidian";
 "Could Not Remove Vault" = "无法移除 Vault";
 "Remove this vault from this iPhone?" = "从此 iPhone 移除此 Vault？";
-"“%@” will stop syncing on this iPhone. Files already on your other devices are not deleted. To sync it here again later: wait ten seconds, close VaultSync in the app switcher and open it again, and accept it under Pending Shares once it shows there." = "“%@”将停止在此 iPhone 上同步。已在你其他设备上的文件不会被删除。如果以后想在这里重新同步：等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待它出现在“待处理共享”中后接受它。";
+"“%@” will stop syncing on this iPhone. Files already on your other devices are not deleted. To sync it here again later, accept it under Pending Shares once it shows there." = "“%@”将停止在此 iPhone 上同步。已在你其他设备上的文件不会被删除。如果以后想在这里重新同步：待它出现在“待处理共享”中后接受它。";
 "Removing a vault only stops syncing it on this iPhone. The notes on your other devices are not affected." = "移除 Vault 只会停止在此 iPhone 上的同步。你其他设备上的笔记不受影响。";
 "This vault points to storage that no longer exists on this iPhone, so it can no longer sync." = "此 Vault 指向的存储位置在此 iPhone 上已不存在，因此无法再同步。";
-"A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select the folder that contains it. Otherwise remove this vault, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name." = "你选择的文件夹里有一个与此 Vault 同名的文件夹，但它是副本，不是此 Vault 原来同步所在的文件夹。VaultSync 不会在副本中继续同步。如果此 Vault 自己的文件夹还在，请选择包含它的文件夹。否则请移除此 Vault，等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待它出现在“待处理共享”中后重新接受它。如果共享随后提示其文件夹已包含文件，请不要合并：轻点“选择 Vault…”，为这个 Vault 另取一个文件夹名称。";
-"The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select that folder itself. Otherwise remove this vault and select the folder that contains your vaults; then wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there." = "你选择的文件夹是副本，不是此 Vault 原来同步所在的文件夹。VaultSync 不会在副本中继续同步。如果此 Vault 自己的文件夹还在，请直接选择那个文件夹。否则请移除此 Vault，并选择包含你的 Vault 的文件夹；然后等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待它出现在“待处理共享”中后重新接受它。";
+"A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select the folder that contains it. Otherwise remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name." = "你选择的文件夹里有一个与此 Vault 同名的文件夹，但它是副本，不是此 Vault 原来同步所在的文件夹。VaultSync 不会在副本中继续同步。如果此 Vault 自己的文件夹还在，请选择包含它的文件夹。否则请移除此 Vault，待它出现在“待处理共享”中后重新接受它。如果共享随后提示其文件夹已包含文件，请不要合并：轻点“选择 Vault…”，为这个 Vault 另取一个文件夹名称。";
+"The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. If the vault's own folder still exists, select that folder itself. Otherwise remove this vault and select the folder that contains your vaults; then accept the vault again under Pending Shares once it shows there." = "你选择的文件夹是副本，不是此 Vault 原来同步所在的文件夹。VaultSync 不会在副本中继续同步。如果此 Vault 自己的文件夹还在，请直接选择那个文件夹。否则请移除此 Vault，并选择包含你的 Vault 的文件夹；然后待它出现在“待处理共享”中后重新接受它。";
 "The Folder Found Is a Copy" = "找到的文件夹是副本";
+"A Different Folder Is in the Vault's Place" = "Vault 的位置上是另一个文件夹";
+"The folder now in this vault's place is not the folder this vault synced in. It may be a copy put there. While this stands, VaultSync syncs nothing into it or out of it, and your notes there stay as they are. If the vault's own folder still exists, move the folder now in its place somewhere else, then put the vault's own folder back under its name. Otherwise, or if this message is still shown afterwards, remove this vault on this iPhone and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name. Keep the folder that was in the vault's place until the vault's notes have arrived in its folder. Then copy from it into the vault's folder every note the vault's folder does not have and every note whose text differs, keeping both versions. Delete the folder that was in the vault's place only after that." = "现在位于此 Vault 位置上的文件夹不是此 Vault 原来同步所在的文件夹，它可能是有人放到那里的副本。在这种情况下，VaultSync 既不会向它同步任何内容，也不会从它同步出任何内容，你在其中的笔记保持原样。如果此 Vault 自己的文件夹还在，请先把现在占据其位置的文件夹移到别处，再把此 Vault 自己的文件夹以原来的名称放回原处。否则，或者如果之后仍显示此消息，请在此 iPhone 上移除此 Vault，待它出现在“待处理共享”中后重新接受它。如果共享随后提示其文件夹已包含文件，请不要合并：轻点“选择 Vault…”，为这个 Vault 另取一个文件夹名称。在此 Vault 的笔记到达其文件夹之前，请保留原先位于此 Vault 位置上的那个文件夹。然后从那个文件夹中，把此 Vault 的文件夹没有的每条笔记和文本不同的每条笔记复制到此 Vault 的文件夹中，两个版本都保留。只有在此之后，才删除那个文件夹。";
+"Folder Could Not Be Checked" = "无法检查文件夹";
+"VaultSync could not check that this vault's folder is the folder it synced in, so it does not sync the vault for now. Until the check works, nothing in the folder is changed or sent to your other devices." = "VaultSync 无法确认此 Vault 的文件夹就是它原来同步所在的文件夹，因此暂时不同步此 Vault。在检查成功之前，不会更改该文件夹中的任何内容，也不会向你的其他设备发送任何内容。";
+"VaultSync tries again by itself. If this message stays, close VaultSync in the app switcher and open it again." = "VaultSync 会自动重试。如果这条消息一直存在，请在应用切换器中关闭 VaultSync 并重新打开。";
 "Stops syncing this vault on this iPhone. The notes on your other devices are not affected." = "停止在此 iPhone 上同步此 Vault。你其他设备上的笔记不受影响。";
 
 /* Cloud Relay activation (lab → wave 1; es/zh-Hans need a native review) */
@@ -624,9 +636,6 @@
 "Relay reachable — but no wake-up has arrived recently. Check the helper is still running on your server." = "Relay 可达——但最近没有收到唤醒信号。请检查助手是否仍在你的服务器上运行。";
 "Relay reachable — but no wake-up delivered yet. Run the helper on your server." = "Relay 可达——但尚未送达唤醒信号。请在你的服务器上运行助手。";
 
-/* Cloud Relay setup — key-free server command (Phase 3 A+C) */
-"No API key needed — the helper reads it from Syncthing’s config.xml. Replace /PATH/TO/syncthing with your Syncthing config folder (often ~/.local/state/syncthing or ~/.config/syncthing). Permission error? Add -u <uid>:<gid> for the user that owns config.xml." = "无需 API 密钥——助手会直接从 Syncthing 的 config.xml 读取。请将 /PATH/TO/syncthing 替换为你的 Syncthing 配置文件夹（通常是 ~/.local/state/syncthing 或 ~/.config/syncthing）。遇到权限错误？请为拥有 config.xml 的用户添加 -u <uid>:<gid>。";
-
 /* Relay diagnostics — delivery visibility (force-quit / Low Power education, 7-day counter) */
 "Wake-ups (Last 7 Days)" = "唤醒信号（最近 7 天）";
 "Low Power Mode is on — iOS defers silent wake-ups until it is off or the iPhone is charging." = "低电量模式已开启——iOS 会推迟静默唤醒信号，直到关闭该模式或 iPhone 充电。";
@@ -639,24 +648,24 @@
 /* Path collision migration shield (#45) — vaults an older version already merged onto one folder */
 "Two Vaults Are Sharing One Folder" = "两个 Vault 共用同一个文件夹";
 "Two or more vaults sync into the same local folder, so their contents are being mixed together. The affected vaults have been paused to stop further damage." = "两个或更多 Vault 同步到同一个本地文件夹，导致它们的内容被混在一起。受影响的 Vault 已被暂停，以防止进一步损坏。";
-"Remove an affected vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, then accept the vault again under Pending Shares once it shows there — it moves into its own folder. If the files are already mixed, restore the clean copy on your computer first." = "在此 iPhone 上移除一个受影响的 Vault，等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待这个 Vault 出现在“待处理共享”中后重新接受它——它会移入自己的文件夹。如果文件已经混在一起，请先在电脑上恢复干净的副本。";
+"Read all the steps first: this message is shown only while vaults share a folder.\n1. If the files are already mixed, first copy to a folder outside your vaults every note written or changed since the clean copy on your computer was made. Do this on this iPhone too, in the Files app. Then restore the clean copy on your computer.\n2. Remove an affected vault on this iPhone, then accept the vault again under Pending Shares once it shows there — it moves into its own folder.\n3. If you made that folder in step 1, wait until the vault's notes have arrived in its new folder. Then copy the notes you set aside back into the vaults they belong to, keeping both versions of every note whose text differs." = "请先阅读所有步骤：此消息仅在多个 Vault 共用同一个文件夹时显示。\n1. 如果文件已经混在一起，请先把自电脑上的干净副本制作以来写下或更改过的每条笔记复制到 Vault 之外的一个文件夹中。在此 iPhone 上的“文件”中也这样做。然后在电脑上恢复干净的副本。\n2. 在此 iPhone 上移除一个受影响的 Vault，待这个 Vault 出现在“待处理共享”中后重新接受它——它会移入自己的文件夹。\n3. 如果你在第 1 步中创建了这个文件夹，请等到这个 Vault 的笔记到达其新文件夹。然后把你留存的笔记复制回它们所属的 Vault，文本不同的每条笔记都保留两个版本。";
 
 /* Nested vaults (#45 follow-up) — a share may never nest inside another vault's folder */
 "One Vault Is Nested Inside Another" = "一个 Vault 嵌套在另一个 Vault 中";
 "A vault's folder is inside another vault's folder, so the outer vault syncs the inner vault's notes to its own devices. The affected vaults have been paused to stop further mixing." = "一个 Vault 的文件夹位于另一个 Vault 的文件夹内，因此外层 Vault 会把内层 Vault 的笔记同步到它自己的设备上。受影响的 Vault 已被暂停，以防止进一步混合。";
-"Select the folder that contains your vaults (\"On My iPhone\" → \"Obsidian\") as VaultSync's Obsidian directory, then remove the inner vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the inner vault again under Pending Shares once it shows there — it gets its own folder. Only afterwards, delete the leftover copy inside the outer vault on your other devices." = "将包含所有 Vault 的文件夹（“在我的 iPhone 上” → “Obsidian”）设为 VaultSync 的 Obsidian 目录，然后在此 iPhone 上移除内层 Vault，等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待内层 Vault 出现在“待处理共享”中后重新接受它——它会获得自己的文件夹。之后再删除其他设备上外层 Vault 中遗留的副本。";
+"Read all the steps first: this message is shown only while one vault's folder is inside another's.\n1. Select the folder that contains your vaults (\"On My iPhone\" → \"Obsidian\") as VaultSync's Obsidian directory.\n2. Remove the inner vault on this iPhone and accept the inner vault again under Pending Shares once it shows there — it gets its own folder.\n3. Keep the leftover copy inside the outer vault until the inner vault's notes have arrived in its new folder.\n4. Then copy from the leftover copy into the inner vault every note the inner vault does not have and every note whose text differs, keeping both versions. Do this on this iPhone in the Files app, and on each device where you will delete the leftover copy.\n5. Only afterwards, delete the leftover copy inside the outer vault on your other devices." = "请先阅读所有步骤：此消息仅在一个 Vault 的文件夹位于另一个 Vault 的文件夹内时显示。\n1. 将包含所有 Vault 的文件夹（“在我的 iPhone 上” → “Obsidian”）设为 VaultSync 的 Obsidian 目录。\n2. 在此 iPhone 上移除内层 Vault，待内层 Vault 出现在“待处理共享”中后重新接受它——它会获得自己的文件夹。\n3. 在内层 Vault 的笔记到达其新文件夹之前，保留外层 Vault 中遗留的副本。\n4. 然后从遗留的副本中，把内层 Vault 没有的每条笔记和文本不同的每条笔记复制到内层 Vault 中，两个版本都保留。请在此 iPhone 上的“文件”中这样做，并在你将要删除遗留副本的每台设备上这样做。\n5. 之后再删除其他设备上外层 Vault 中遗留的副本。";
 "This share needs its own folder, but the folder selected for VaultSync is itself a vault, so everything inside it belongs to that vault. Re-select the folder that contains your vaults (\"On My iPhone\" → \"Obsidian\") — new vaults then sync side by side instead of inside each other." = "此共享需要自己的文件夹，但为 VaultSync 选择的文件夹本身就是一个 Vault，其中的所有内容都属于该 Vault。请重新选择包含所有 Vault 的文件夹（“在我的 iPhone 上” → “Obsidian”）——这样新的 Vault 会并排同步，而不会嵌套在一起。";
 "The folder you selected is itself a vault. A vault that already syncs here keeps syncing, but a new share needs a folder of its own and cannot be accepted here. Select the folder that contains your vaults instead (\"On My iPhone\" → \"Obsidian\")." = "所选文件夹本身就是一个 Vault。已在此同步的 Vault 会继续同步，但新的共享需要自己的文件夹，无法在此接受。请改为选择包含所有 Vault 的文件夹（“在我的 iPhone 上” → “Obsidian”）。";
 "Note" = "提示";
 "Sync into a folder that already contains files?" = "同步到已包含文件的文件夹？";
 "Merge and Sync" = "合并并同步";
-"The folder \"%@\" already contains files. If you accept, those files and the contents of the shared vault \"%@\" will be combined and synced to the other devices sharing this vault. Accept only if this is the folder this vault synced in on this iPhone, unchanged since and not a copy put in its place, or if it holds notes you want to add to this vault. Never combine a copy of this vault: where a copy holds an older version of a note, the older version can replace the newer one on every device. For a copy, a different vault or unrelated files, cancel and use \"Choose Vault…\" to give this vault another folder name." = "文件夹“%@”已包含文件。如果接受，这些文件将与共享 Vault“%@”的内容合并，并同步到共享此 Vault 的其他设备。仅当这是该 Vault 在这台 iPhone 上同步所用的文件夹且此后未被改动、也不是放在其原位置的副本，或其中存放着你想加入该 Vault 的笔记时，才接受。切勿合并该 Vault 的副本：如果副本中存放着某条笔记的旧版本，旧版本可能会在所有设备上取代新版本。如果是副本、其他 Vault 或无关文件，请取消，并使用“选择 Vault…”为这个 Vault 另取一个文件夹名称。";
-"The folder \"%@\" lies in the folder you selected, which still holds the files of a vault that synced straight into it, so it is most likely part of that earlier copy. If you accept, its files will be combined with the shared vault \"%@\" and synced to the other devices sharing this vault: notes of the earlier copy can appear a second time, at the top level of the vault, and where it holds an older version of a note, the older version can replace the newer one on every device. Do not combine them: cancel and use \"Choose Vault…\" to give this vault another folder name." = "文件夹“%@”位于你选择的文件夹中，而该文件夹中仍存放着一个曾直接同步到其中的 Vault 的文件，因此它很可能属于那份之前的副本。如果接受，它的文件将与共享 Vault“%@”合并，并同步到共享此 Vault 的其他设备：之前副本中的笔记可能会在 Vault 的顶层再出现一次；如果其中存放着某条笔记的旧版本，旧版本可能会在所有设备上取代新版本。请不要合并：取消，并使用“选择 Vault…”为这个 Vault 另取一个文件夹名称。";
+"The folder \"%@\" already contains files. If you accept, those files and the contents of the shared vault \"%@\" will be combined and synced to the other devices sharing this vault. Accept only if this is the folder this vault synced in on this iPhone, unchanged since and not a copy put in its place, or if it holds notes you want to add to this vault. Never combine a copy of this vault: a note changed since the copy was made can end up as two versions, one of them a conflict copy, and notes deleted since can come back. For a copy, a different vault or unrelated files, cancel and use \"Choose Vault…\" to give this vault another folder name." = "文件夹“%@”已包含文件。如果接受，这些文件将与共享 Vault“%@”的内容合并，并同步到共享此 Vault 的其他设备。仅当这是该 Vault 在这台 iPhone 上同步所用的文件夹且此后未被改动、也不是放在其原位置的副本，或其中存放着你想加入该 Vault 的笔记时，才接受。切勿合并该 Vault 的副本：副本制作后修改过的笔记可能会变成两个版本，其中一个是冲突副本；此后删除的笔记也可能会重新出现。如果是副本、其他 Vault 或无关文件，请取消，并使用“选择 Vault…”为这个 Vault 另取一个文件夹名称。";
+"The folder \"%@\" lies in the folder you selected, which still holds the files of a vault that synced straight into it, so it is most likely part of that earlier copy. If you accept, its files will be combined with the shared vault \"%@\" and synced to the other devices sharing this vault: notes of the earlier copy can appear a second time, at the top level of the vault; notes changed since the copy was made can end up as two versions, one of them a conflict copy; and notes deleted since can come back. Do not combine them: cancel and use \"Choose Vault…\" to give this vault another folder name." = "文件夹“%@”位于你选择的文件夹中，而该文件夹中仍存放着一个曾直接同步到其中的 Vault 的文件，因此它很可能属于那份之前的副本。如果接受，它的文件将与共享 Vault“%@”合并，并同步到共享此 Vault 的其他设备：之前副本中的笔记可能会在 Vault 的顶层再出现一次；副本制作后修改过的笔记可能会变成两个版本，其中一个是冲突副本；此后删除的笔记也可能会重新出现。请不要合并：取消，并使用“选择 Vault…”为这个 Vault 另取一个文件夹名称。";
 "Folder Already Contains Files" = "文件夹已包含文件";
 "The folder \"%@\" already contains files. Accepting this share would combine its contents with the shared vault and sync the result to the other devices." = "文件夹“%@”已包含文件。接受此共享会将其内容与共享的 Vault 合并，并将结果同步到其他设备。";
 "Vault Folder Was Moved or Deleted" = "Vault 文件夹已被移动或删除";
-"VaultSync can no longer verify that this folder still holds this vault's data%@ — the folder was likely moved, renamed, replaced, or deleted outside VaultSync. Syncing has stopped to protect your notes." = "VaultSync 已无法确认此文件夹仍包含该 Vault 的数据%@——该文件夹可能在 VaultSync 之外被移动、重命名、替换或删除。同步已停止，以保护你的笔记。";
-"If you moved or renamed the folder, move it back to its original place. If it is gone, remove this vault on this iPhone, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there. VaultSync never moves, recreates, or deletes folders on its own." = "如果你移动或重命名了该文件夹，请将它移回原来的位置。如果它已不存在，请在此 iPhone 上移除该 Vault，等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待它出现在“待处理共享”中后重新接受它。VaultSync 绝不会自行移动、重新创建或删除文件夹。";
+"VaultSync can no longer verify that this folder still holds this vault's data — the folder was likely moved, renamed, replaced, or deleted outside VaultSync. Syncing has stopped to protect your notes." = "VaultSync 已无法确认此文件夹仍包含该 Vault 的数据——该文件夹可能在 VaultSync 之外被移动、重命名、替换或删除。同步已停止，以保护你的笔记。";
+"If you moved or renamed the folder, move it back to its original place. That place is shown under Location on the vault's page. If it is gone, remove this vault on this iPhone and accept the vault again under Pending Shares once it shows there. VaultSync never moves, recreates, or deletes folders on its own." = "如果你移动或重命名了该文件夹，请将它移回原来的位置。原来的位置显示在此 Vault 页面的“位置”下。如果它已不存在，请在此 iPhone 上移除该 Vault，待它出现在“待处理共享”中后重新接受它。VaultSync 绝不会自行移动、重新创建或删除文件夹。";
 "Follow the recovery steps shown with the affected vault — rescanning cannot fix a vault folder that was moved or deleted." = "请按照受影响 Vault 旁显示的恢复步骤操作——重新扫描无法修复已被移动或删除的 Vault 文件夹。";
 "Offer “%@” received — accepting…" = "已收到“%@”的共享邀请——正在接受…";
 "Offer “%@” received — connect your Obsidian folder first." = "已收到“%@”的共享邀请——请先连接你的 Obsidian 文件夹。";
@@ -949,7 +958,7 @@
 "On this iPhone" = "在此 iPhone 上";
 "This vault is no longer synced on this iPhone." = "此 Vault 已不再在此 iPhone 上同步。";
 "This device is no longer paired with this iPhone." = "此设备已不再与此 iPhone 配对。";
-"Two devices changed the same note while apart. Nothing is deleted until you choose, and “Keep Both” never overwrites a copy." = "两台设备在彼此断开时修改了同一条笔记。在你做出选择之前不会删除任何内容，“两者都保留”也绝不会覆盖任何副本。";
+"Each of these notes was changed in two places that were out of sync. Nothing is deleted until you choose, and “Keep Both” never overwrites a copy." = "这些笔记都曾在两个未同步的地方被修改。在你做出选择之前不会删除任何内容，“两者都保留”也绝不会覆盖任何副本。";
 "Version %@ (%@)" = "版本 %@（%@）";
 "Waiting for First Sync" = "等待首次同步";
 "Three steps. They turn green as you go; you can finish later from the home screen." = "三个步骤，完成后会亮起绿色；你也可以稍后从主屏幕完成。";
@@ -1053,4 +1062,22 @@
 
 /* A vault's own folder found where another vault syncs it, a folder inside it or one around it (#330) */
 "The Folder Found Overlaps Another Vault" = "找到的文件夹与另一个 Vault 重叠";
-"This vault's folder was found, but it is another vault's folder too, or lies inside or around another vault's folder. Two vaults never sync in one place, so VaultSync does not continue this vault there; when one of the two is removed, the other goes on there. To bring this vault back, remove it, wait ten seconds, close VaultSync in the app switcher and open it again, and accept the vault again under Pending Shares once it shows there — it gets a folder of its own. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name." = "已找到此 Vault 的文件夹，但它同时也是另一个 Vault 的文件夹，或者位于另一个 Vault 的文件夹之内或包含它。两个 Vault 绝不会在同一位置同步，因此 VaultSync 不会在那里继续同步此 Vault；移除其中一个后，另一个会在那里继续同步。要找回此 Vault，请移除它，等待十秒，在应用切换器中关闭 VaultSync 并重新打开，待它出现在“待处理共享”中后重新接受它——它会获得自己的文件夹。如果共享随后提示其文件夹已包含文件，请不要合并：轻点“选择 Vault…”，为这个 Vault 另取一个文件夹名称。";
+"This vault's folder was found, but it is another vault's folder too, or lies inside or around another vault's folder. Two vaults never sync in one place, so VaultSync does not continue this vault there; when one of the two is removed, the other goes on there. To bring this vault back, remove it and accept the vault again under Pending Shares once it shows there — it gets a folder of its own. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name." = "已找到此 Vault 的文件夹，但它同时也是另一个 Vault 的文件夹，或者位于另一个 Vault 的文件夹之内或包含它。两个 Vault 绝不会在同一位置同步，因此 VaultSync 不会在那里继续同步此 Vault；移除其中一个后，另一个会在那里继续同步。要找回此 Vault，请移除它，待它出现在“待处理共享”中后重新接受它——它会获得自己的文件夹。如果共享随后提示其文件夹已包含文件，请不要合并：轻点“选择 Vault…”，为这个 Vault 另取一个文件夹名称。";
+
+/* Accept: the engine has not confirmed the accept yet (#341) */
+"Accept Not Confirmed Yet" = "接受尚未确认";
+"VaultSync has asked the sync engine to sync this vault on this iPhone, and the engine has not confirmed it yet. The vault shows in the list once it has; accepting it again meanwhile changes nothing. If it still waits after a minute, close VaultSync in the app switcher and open it again: the vault is then listed, or it shows again under Pending Shares, where you can accept it." = "VaultSync 已请求同步引擎在此 iPhone 上同步此 Vault，但引擎尚未确认。确认后该 Vault 会出现在列表中；在此之前再次接受不会有任何变化。如果一分钟后它仍在等待，请在应用切换器中关闭 VaultSync 并重新打开：届时该 Vault 会出现在列表中，或重新出现在“待处理共享”中，你可以在那里接受它。";
+
+/* The offered shares could not be read (#464) */
+"VaultSync could not read the shares offered to this iPhone just now. It tries again in a moment." = "VaultSync 暂时无法读取提供给此 iPhone 的共享。稍后会再试一次。";
+"VaultSync could not read the shares offered to this iPhone just now. Try again in a moment." = "VaultSync 暂时无法读取提供给此 iPhone 的共享。请稍后再试。";
+
+/* #310: the folder picker only while no other vault syncs in the selected folder (decision 060) */
+"This vault points to storage that no longer exists on this iPhone, so it can no longer sync. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. If you moved this vault's folder, move it back to its place, shown under Location on the vault's page. Otherwise remove this vault and accept the vault again under Pending Shares once it shows there." = "此 Vault 指向的存储位置在此 iPhone 上已不存在，因此无法再同步。你选择的文件夹中仍有其他已配置的 Vault，因此 VaultSync 现在不提供选择其他文件夹：选择其他文件夹会使它们与各自的文件夹断开。如果你移动了此 Vault 的文件夹，请把它移回原处——原处显示在此 Vault 页面的“位置”下。否则请移除此 Vault，待它出现在“待处理共享”中后重新接受它。";
+"A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. Remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name." = "你选择的文件夹里有一个与此 Vault 同名的文件夹，但它是副本，不是此 Vault 原来同步所在的文件夹。VaultSync 不会在副本中继续同步。你选择的文件夹中仍有其他已配置的 Vault，因此 VaultSync 现在不提供选择其他文件夹：选择其他文件夹会使它们与各自的文件夹断开。请移除此 Vault，待它出现在“待处理共享”中后重新接受它。如果共享随后提示其文件夹已包含文件，请不要合并：轻点“选择 Vault…”，为这个 Vault 另取一个文件夹名称。";
+"A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. VaultSync cannot tell yet whether other vaults are set up in the folder you selected, so it offers no other folder for now. If the vault's own folder is gone, remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name." = "你选择的文件夹里有一个与此 Vault 同名的文件夹，但它是副本，不是此 Vault 原来同步所在的文件夹。VaultSync 不会在副本中继续同步。VaultSync 暂时还无法判断你选择的文件夹中是否有其他已配置的 Vault，因此暂时不提供其他文件夹。如果此 Vault 自己的文件夹已不存在，请移除此 Vault，待它出现在“待处理共享”中后重新接受它。如果共享随后提示其文件夹已包含文件，请不要合并：轻点“选择 Vault…”，为这个 Vault 另取一个文件夹名称。";
+"The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. Once no other vault is set up there, VaultSync offers another folder." = "你选择的文件夹是副本，不是此 Vault 原来同步所在的文件夹。VaultSync 不会在副本中继续同步。你选择的文件夹中仍有其他已配置的 Vault，因此 VaultSync 现在不提供选择其他文件夹：选择其他文件夹会使它们与各自的文件夹断开。待那里不再有其他已配置的 Vault 时，VaultSync 会提供其他文件夹。";
+"The folder you selected is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. VaultSync cannot tell yet whether other vaults are set up in the folder you selected, so it offers no other folder for now." = "你选择的文件夹是副本，不是此 Vault 原来同步所在的文件夹。VaultSync 不会在副本中继续同步。VaultSync 暂时还无法判断你选择的文件夹中是否有其他已配置的 Vault，因此暂时不提供其他文件夹。";
+"Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first." = "VaultSync 所连接的文件夹中仍有已配置的 Vault，选择其他文件夹会使它们与该文件夹断开。VaultSync 保留当前文件夹。你可以重新选择同一个文件夹；如要使用其他文件夹，请先移除在当前文件夹中配置的 Vault。";
+"VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment." = "VaultSync 暂时还无法判断它所连接的文件夹中配置了哪些 Vault，因此暂时保留该文件夹。你可以重新选择同一个文件夹；如要选择其他文件夹，请稍后再试。";
+"VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do." = "VaultSync 暂时还无法判断此文件夹中配置了哪些 Vault。一旦能够判断，此提示会告诉你该怎么做。";

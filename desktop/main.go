@@ -30,6 +30,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -44,6 +45,70 @@ import (
 
 // version is stamped by the release build.
 var version = "dev"
+
+// buildMarkOf is what makes two programs one build for start and status
+// (decision 093): what is compiled into a program, read from its memory,
+// never from the file at its path, which can be replaced while it runs.
+// The version a build was stamped with (-X main.version: a release, its
+// release candidate, a pull request's "dev-<commit>"); for one stamped with
+// none, the commit a clean checkout built it from. A release's build
+// information names neither (-trimpath leaves out -ldflags, -buildvcs=false
+// the commit), so it cannot serve alone. Anything else has no mark, and is
+// one build with nothing.
+func buildMarkOf(version string, info *debug.BuildInfo) string {
+	if version != "dev" {
+		return version
+	}
+	if info == nil {
+		return ""
+	}
+	settings := map[string]string{}
+	for _, s := range info.Settings {
+		settings[s.Key] = s.Value
+	}
+	if rev := settings["vcs.revision"]; rev != "" && settings["vcs.modified"] == "false" {
+		return "dev+" + rev
+	}
+	return ""
+}
+
+// buildMark is this program's mark. A mark that cannot travel as a header
+// value — empty, or with a space or a control character — counts as none.
+func buildMark() string {
+	info, _ := debug.ReadBuildInfo()
+	return headerSafe(buildMarkOf(version, info))
+}
+
+// defaultBuildMark is the mark of an app nothing gave one: newApp always
+// sets this program's own, so in the program it is never read. The tests
+// set it, so that every app they build — by a helper or by hand — is this
+// build unless the test says otherwise, as the program would be.
+var defaultBuildMark = ""
+
+// noBuildMark, as an app's build, says it has no mark (buildMark never
+// gives it: it cannot travel as a header value).
+const noBuildMark = "\x00"
+
+// mark is this program's build mark: the app's own, or the default where
+// nothing set one; "" for a build without one (decision 093).
+func (a *app) mark() string {
+	switch a.build {
+	case noBuildMark:
+		return ""
+	case "":
+		return defaultBuildMark
+	}
+	return a.build
+}
+
+func headerSafe(mark string) string {
+	for _, r := range mark {
+		if r < 0x21 || r > 0x7e {
+			return ""
+		}
+	}
+	return mark
+}
 
 func main() {
 	if err := runCLI(os.Args[1:]); err != nil {
@@ -117,6 +182,10 @@ func serviceSummary(err error) string {
 		return errAppGone.Error()
 	case errors.Is(err, errOlderAgent):
 		return errOlderAgent.Error()
+	case errors.Is(err, errRunStateLockHeld) && serviceMode:
+		return errRunStateLockHeld.Error() + "; the background service starts again by itself"
+	case errors.Is(err, errRunStateLockHeld):
+		return errRunStateLockHeld.Error()
 	case errors.As(err, &ee):
 		return "the sync engine stopped (" + ee.String() + ")"
 	case errors.As(err, &pe):
@@ -208,9 +277,9 @@ func runCLI(args []string) error {
 	case "resume":
 		return app.pauseSync(ctx, false)
 	case "stop":
-		return app.stopService()
+		return app.stopServiceUntil(ctx)
 	case "start":
-		return app.startService()
+		return app.startCommand(ctx, args)
 	case "uninstall":
 		return app.uninstall(ctx, args)
 	case "run":
@@ -257,6 +326,10 @@ type app struct {
 	// appEnv is where setup looks for VaultSync for Mac around this
 	// program (appbundle.go); the zero value finds none.
 	appEnv appEnv
+	// build is this program's build mark (buildMark): the control socket
+	// says it, and start and status hold the running agent's against it
+	// (decision 093). "" where a test sets none.
+	build string
 	// discover replaces the search for Hubs on this network; a test sets it.
 	discover func(context.Context) ([]pairing.DiscoveredHub, error)
 }
@@ -270,7 +343,7 @@ func newApp() (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &app{goos: runtime.GOOS, home: home, getenv: os.Getenv, lay: lay, out: os.Stdout, appEnv: liveAppEnv(runtime.GOOS, home)}
+	a := &app{goos: runtime.GOOS, home: home, getenv: os.Getenv, lay: lay, out: os.Stdout, appEnv: liveAppEnv(runtime.GOOS, home), build: buildMark()}
 	a.svc = service{goos: a.goos, home: home, uid: os.Getuid(), getenv: os.Getenv, lay: lay, run: execRunner{}}
 	return a, nil
 }
@@ -508,7 +581,21 @@ func (a *app) setup(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := waitEngine(ctx, client, 60*time.Second, temporary); err != nil {
+	// The engine's port is asked only once the engine setup waits for has
+	// been started by the run that runs it, as that run's agent or setup's
+	// own engine says: never in a run's stretch before its socket, nor
+	// beside an engine an earlier run left behind (#419, decision 086).
+	// It is asked at the port agent.json records at that moment: one a run
+	// moved meanwhile ends the wait (#419).
+	gate := a.runEngineGate(st.GUIPort)
+	if temporary != nil {
+		temporary.beside = gate
+		gate = a.ownEngineGate(temporary, st.GUIPort)
+	}
+	if err := waitEngine(ctx, client, setupEngineWait, temporary, gate); err != nil {
+		if errors.Is(err, errEnginePortMoved) {
+			return refuse("The sync engine moved to another local port while setup waited for it. Run vaultsync setup again.")
+		}
 		return fmt.Errorf("the sync engine did not start: %w — see %s", err, a.logHint())
 	}
 	noServiceNote := func() {
@@ -730,21 +817,179 @@ func ownProgram(env appEnv) ([]byte, error) {
 }
 
 // supervision is an engine supervisor running in the background; done is
-// closed when it returned, err holds what it returned.
+// closed when it returned, err holds what it returned, and rs says whether
+// it has started its engine yet. beside, when not nil, is what a supervisor
+// that found another run of VaultSync's holding the engine defers to: that
+// run's agent, through the gate it gives (#419).
 type supervision struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	err    error
+	rs     *runState
+	beside func(context.Context) error
 }
 
 func superviseInBackground(ctx context.Context, eng engine, st agentState) *supervision {
 	runCtx, cancel := context.WithCancel(ctx)
-	s := &supervision{cancel: cancel, done: make(chan struct{})}
+	s := &supervision{cancel: cancel, done: make(chan struct{}), rs: &runState{}}
 	go func() {
-		s.err = eng.supervise(runCtx, st, func(string, ...any) {})
+		s.err = eng.superviseWith(runCtx, st, func(string, ...any) {}, s.rs)
 		close(s.done)
 	}()
 	return s
+}
+
+// notReadyYet says why the engine's port is not to be asked yet, or nil:
+// the supervisor has not started its engine — it waits for one an earlier
+// run left behind, or is about to start its own (#419, decision 086). A
+// supervisor that found another run of VaultSync's holding the engine
+// defers to that run's agent (beside).
+func (s *supervision) notReadyYet(ctx context.Context) error {
+	if s.defersToAnotherRun() {
+		return s.beside(ctx)
+	}
+	switch {
+	case s.rs.waitsForAnEarlierEngine():
+		return errEarlierEngine
+	case !s.rs.engineStarted():
+		return errEngineNotStarted
+	}
+	return nil
+}
+
+// defersToAnotherRun says whether the supervisor gave up because another
+// run of VaultSync's holds the engine — a vaultsync run in a terminal — and
+// defers to that run's agent (beside).
+func (s *supervision) defersToAnotherRun() bool {
+	select {
+	case <-s.done:
+		return errors.Is(s.err, ErrEngineRunning) && s.beside != nil
+	default:
+		return false
+	}
+}
+
+// ownEngineGate is setup --no-service's gate: its own engine's, asked once
+// it was started, at the port agent.json records at that moment
+// (recordedPortIs) — or, where another run of VaultSync's holds the engine,
+// that run's (beside), which compares the port itself.
+func (a *app) ownEngineGate(s *supervision, port int) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := s.notReadyYet(ctx); err != nil || s.defersToAnotherRun() {
+			return err
+		}
+		return a.recordedPortIs(ctx, port)
+	}
+}
+
+// errStopWaiting, wrapped into a gate's error, ends a wait for the engine
+// at once instead of at its deadline.
+var errStopWaiting = errors.New("stop waiting")
+
+// agentEngineGate asks, briefly, the agent of the vaultsync run that may
+// run the engine whether that run has started its engine, and is the gate
+// for a wait for the engine's API at port (waitReadyGated): nil lets the
+// caller ask port, and only where agent.json records port at that moment
+// (#419, decision 086).
+//   - An agent that answers its engine runs: the recorded port is compared
+//     with port (recordedPortIs).
+//   - One that answers it waits for an engine an earlier run left behind:
+//     errEarlierEngine; one that answers starting: errEngineNotStarted.
+//   - No agent (lookAtTheEngine): a run that holds the engine lock and has
+//     started its engine is asked as before, one that has not is on its
+//     way up, errEngineNotStarted. With the engine lock free no run of
+//     VaultSync's is there: noRunAsks says whether an engine that outlived
+//     its run is asked (decision 079, vaultsync pair) or waited past
+//     (setup, which has just started the service whose agent it waits
+//     for), errNoRun. Neither lock held: errNoRun. Locks that cannot be
+//     looked at: errEngineNotStarted. Where the port is asked, the record
+//     read in the same look is compared with port.
+//   - An agent busy asking its engine (its answer takes longer), an older
+//     one, or any other failure: the recorded port is compared, as above.
+//   - A record that cannot be read: errEngineNotStarted, nothing asked.
+func (a *app) agentEngineGate(ctx context.Context, port int, noRunAsks bool) error {
+	st, err := loadState(a.lay.State)
+	if err != nil {
+		return errEngineNotStarted
+	}
+	actx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cs, err := a.controlClient(st).Status(actx)
+	switch {
+	case err == nil && cs.EarlierRun:
+		return errEarlierEngine
+	case err == nil && cs.Engine == "running":
+		return a.recordedPortIs(ctx, port)
+	case err == nil:
+		return errEngineNotStarted
+	case !errors.Is(err, errNoAgent):
+		return a.recordedPortIs(ctx, port)
+	}
+	l, err := lookAtTheEngine(ctx, a.lay)
+	switch {
+	case err != nil, l.starting:
+		return errEngineNotStarted
+	case !l.may:
+		return errNoRun
+	case l.run, noRunAsks:
+		return recordsPort(l.st, port)
+	}
+	return errNoRun
+}
+
+// recordedPortIs is nil where agent.json, read under state.lock, records
+// port, the one the caller is about to ask: a run records a port it moves
+// to under that lock, as it takes the engine lock or before a start of its
+// engine (#419). Another port is errEnginePortMoved, which ends the wait
+// for the engine; a record that cannot be read, or state.lock held past
+// stateLockWait, is errEngineNotStarted, and nothing is asked.
+func (a *app) recordedPortIs(ctx context.Context, port int) error {
+	h, err := takeStateLock(ctx, stateLockOf(a.lay.State), stateLockWait)
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return ctx.Err()
+	default:
+		return errEngineNotStarted
+	}
+	defer h.Release()
+	st, err := loadState(a.lay.State)
+	if err != nil {
+		return errEngineNotStarted
+	}
+	return recordsPort(st, port)
+}
+
+// recordsPort is nil where st records port, and errEnginePortMoved, which
+// ends the wait for the engine, where it does not.
+func recordsPort(st agentState, port int) error {
+	if st.GUIPort != port {
+		return fmt.Errorf("%w: %w", errStopWaiting, errEnginePortMoved)
+	}
+	return nil
+}
+
+// runEngineGate is setup's gate for the run that runs its engine at port —
+// the background service it started, or a vaultsync run in a terminal
+// beside setup --no-service: the port is asked once that run's agent says
+// its engine runs.
+func (a *app) runEngineGate(port int) func(context.Context) error {
+	return func(ctx context.Context) error { return a.agentEngineGate(ctx, port, false) }
+}
+
+// pairEngineGate is vaultsync pair's gate for the engine at port: as the
+// service's, and a run that waits for an engine an earlier run left behind
+// ends the wait at once, as does no run left (errNoRun). setup's gate
+// waits past errNoRun: the run of the service it started may not hold the
+// engine lock yet.
+func (a *app) pairEngineGate(port int) func(context.Context) error {
+	return func(ctx context.Context) error {
+		err := a.agentEngineGate(ctx, port, true)
+		if errors.Is(err, errEarlierEngine) || errors.Is(err, errNoRun) {
+			return fmt.Errorf("%w: %w", errStopWaiting, err)
+		}
+		return err
+	}
 }
 
 // stop ends the engine and waits for it (at most grace).
@@ -758,24 +1003,36 @@ func (s *supervision) stop(grace time.Duration) {
 
 // waitEngine waits for the engine's API — and stops waiting when the
 // supervisor that should start it has already given up (nil: no supervisor
-// of ours, the background service starts it).
-func waitEngine(ctx context.Context, c *syncthing.Client, timeout time.Duration, sup *supervision) error {
+// of ours, the background service starts it). The port is asked only once
+// the supervisor, or the service's agent, has started its engine (gate,
+// #419).
+func waitEngine(ctx context.Context, c *syncthing.Client, timeout time.Duration, sup *supervision, gate func(context.Context) error) error {
 	ready := make(chan error, 1)
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() { ready <- waitReady(wctx, c, timeout) }()
+	go func() { ready <- waitReadyGated(wctx, c, timeout, gate) }()
 	var gaveUp <-chan struct{}
 	if sup != nil {
 		gaveUp = sup.done
 	}
-	select {
-	case err := <-ready:
-		return err
-	case <-gaveUp:
-		if sup.err != nil {
-			return sup.err
+	for {
+		select {
+		case err := <-ready:
+			return err
+		case <-gaveUp:
+			// Another run of VaultSync's holds the engine — a vaultsync run
+			// in a terminal: setup waits for that run's engine instead, as
+			// it does for the service's, its port asked once that run's
+			// agent says its engine runs (the gate defers to beside, #419).
+			if sup.defersToAnotherRun() {
+				gaveUp = nil
+				continue
+			}
+			if sup.err != nil {
+				return sup.err
+			}
+			return errors.New("it stopped")
 		}
-		return errors.New("it stopped")
 	}
 }
 
@@ -1127,34 +1384,46 @@ func (a *app) pair(ctx context.Context, args []string) error {
 	}
 	// The engine's port is asked only while a lock says an engine of
 	// VaultSync's may run, and then the port agent.json records at that
-	// moment. A run records a port it moved to as it takes the engine lock
-	// (#413). pair waits for a lock as long as it waited for the engine
-	// before. The wait for the engine's API shares that deadline, and gets
-	// at least three seconds once a lock is seen.
+	// moment, both read under state.lock: a run records a port it moved to
+	// as it takes the engine lock, under that same lock (#413, #419). pair
+	// waits for a lock as long as it waited for the engine before. The wait
+	// for the engine's API shares that deadline, and gets at least three
+	// seconds once a lock is seen. Within it, the port is asked only once
+	// the run's agent says its engine runs (pairEngineGate, #419).
 	deadline := time.Now().Add(pairEngineWait)
-	may, err := waitEngineMayRun(ctx, a.lay, deadline)
+	may, st, err := waitEngineMayRun(ctx, a.lay, deadline)
+	var lookErr *lockLookError
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case err != nil:
+	case errors.As(err, &lookErr):
 		return refuse("VaultSync could not tell whether its sync engine runs: %s. Once that is fixed, try again.", a.lockLookNote(err))
-	case !may && a.backgroundEngine():
-		return refuse("The background service runs, but its sync engine does not. vaultsync status says why.")
-	case !may:
-		return refuse("The sync engine is not running. Start it with vaultsync start (or vaultsync setup), then try again.")
-	}
-	if st, err = loadState(a.lay.State); err != nil {
+	case err != nil:
 		return err
+	case !may:
+		return a.engineNotRunningRefusal()
 	}
 	client, err := eng.client(st)
 	if err != nil {
 		return err
 	}
-	if err := waitReady(ctx, client, max(time.Until(deadline), 3*time.Second)); err != nil {
+	// A run that has not started its own engine yet asks no port, and nor
+	// does pair: it waits while that run is on its way up, and stops at once
+	// where the run waits for an engine an earlier run left behind, or where
+	// no run is left (#419, decision 086).
+	if err := waitReadyGated(ctx, client, max(time.Until(deadline), 3*time.Second), a.pairEngineGate(st.GUIPort)); err != nil {
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case nobodyListens(err):
+		case errors.Is(err, errEnginePortMoved):
+			return refuse("The sync engine moved to another local port while vaultsync pair waited for it, and nothing was paired. Try again.")
+		case errors.Is(err, errEarlierEngine):
+			return refuse("The sync engine is not ready yet: an engine an earlier vaultsync run left behind still holds the engine's folder, and VaultSync starts its own once that one has ended. Try again shortly; vaultsync status says more.")
+		case errors.Is(err, errNoRun):
+			// Neither lock is held any more: the run pair waited for has
+			// ended, and nothing runs the engine.
+			return a.engineNotRunningRefusal()
+		case errors.Is(err, errEngineNotStarted), nobodyListens(err):
 			// A lock is held, and nothing listens yet: a run still starting.
 			return refuse("VaultSync is still starting its sync engine. Try again in a moment; vaultsync status says more.")
 		}
@@ -1174,10 +1443,23 @@ func (a *app) pair(ctx context.Context, args []string) error {
 	return err
 }
 
+// engineNotRunningRefusal is pair's refusal where no lock says an engine
+// of VaultSync's may run: before its wait, and where the run it waited for
+// has ended meanwhile (#419).
+func (a *app) engineNotRunningRefusal() error {
+	if a.backgroundEngine() {
+		return refuse("The background service runs, but its sync engine does not. vaultsync status says why.")
+	}
+	return refuse("The sync engine is not running. Start it with vaultsync start (or vaultsync setup), then try again.")
+}
+
 // lockLookNote says which of VaultSync's locks could not be looked at, and
 // why, with no other path in its words.
 func (a *app) lockLookNote(err error) string {
 	var le *lockLookError
+	if errors.As(err, &le) && errors.Is(le.err, errStateLockHeld) {
+		return fmt.Sprintf("its lock file %s stayed held by another VaultSync process", tildePath(a.home, le.path))
+	}
 	if errors.As(err, &le) {
 		return fmt.Sprintf("its lock file %s could not be looked at (%v)", tildePath(a.home, le.path), errnoOf(le.err))
 	}
@@ -1188,6 +1470,10 @@ func (a *app) lockLookNote(err error) string {
 // VaultSync's and its answer: as long as it waited for the engine's API
 // before (#413).
 var pairEngineWait = 10 * time.Second
+
+// setupEngineWait is how long setup waits for its engine to answer. A
+// variable for the tests.
+var setupEngineWait = 60 * time.Second
 
 // errNotSetUpAnymore: no agent.json — never set up, or removed since.
 var errNotSetUpAnymore = refuse("VaultSync is not set up on this computer (anymore). Run vaultsync setup.")
@@ -1484,7 +1770,11 @@ func (a *app) run(ctx context.Context, args []string) (retErr error) {
 	// an engine that cannot have one still runs. It comes before anything
 	// is touched: a run refused here owns nothing, and leaves the engine
 	// and agent.json to the VaultSync that holds it, a desktop-v0.1.0 too.
-	unlock, err := takeEngineLock(eng.lay.Lock)
+	// A port taken while the engine was down is left with it, before
+	// anything slow such as a pin's download, under state.lock:
+	// a command that sees the engine lock reads the port this run's engine
+	// answers on, never the one from before the move (#413, #419).
+	unlock, err := eng.takeEngineLockLeavingATakenPort(ctx, &st, logf)
 	if errors.Is(err, ErrEngineRunning) {
 		unlockSetup()
 		return refuse("VaultSync is already running on this computer (the background service). See vaultsync status.")
@@ -1494,14 +1784,6 @@ func (a *app) run(ctx context.Context, args []string) (retErr error) {
 		return err
 	}
 	defer unlock()
-	// A port another program took while the engine was down is left now,
-	// before anything slow such as a pin's download. From the engine lock
-	// on, agent.json names the port this run's engine answers on, and a
-	// command that sees the lock asks that one (#413).
-	if err := eng.leaveATakenPort(&st, logf); err != nil {
-		unlockSetup()
-		return err
-	}
 	kept := false
 	sum, sumErr := fileSHA256(a.lay.Syncthing)
 	if st.Syncthing.Version != syncthingVersion || sumErr != nil || sum != st.Syncthing.BinarySHA256 {
@@ -1545,7 +1827,8 @@ func (a *app) run(ctx context.Context, args []string) (retErr error) {
 		unlockSetup()
 		return err
 	}
-	ctl := &controlServer{a: a, eng: eng, logf: logf, background: a.backgroundEngine(), engineVersion: st.Syncthing.Version}
+	rs := &runState{}
+	ctl := &controlServer{a: a, eng: eng, logf: logf, background: a.backgroundEngine(), engineVersion: st.Syncthing.Version, rs: rs}
 	// The record of a socket that could not be made or kept at an earlier
 	// start no longer holds — and it goes before this start's own attempt,
 	// so a fresh record that attempt may write (a socket that stops
@@ -1560,7 +1843,7 @@ func (a *app) run(ctx context.Context, args []string) (retErr error) {
 	removeSocketRecord("before the socket is made")
 	defer removeSocketRecord("on the way out")
 	if socket, stop, err := ctl.serve(ctx); err != nil {
-		logSocketError(logf, a.lay, err)
+		rs.socketFailed(logf, a.lay, err)
 	} else {
 		// On the way out the place is taken out of agent.json again: a
 		// recorded place nobody serves is one another account could take.
@@ -1602,7 +1885,7 @@ func (a *app) run(ctx context.Context, args []string) (retErr error) {
 	}
 	unlockSetup()
 	logf("vaultsync %s: running the sync engine", version)
-	return eng.superviseLocked(ctx, st, logf)
+	return eng.superviseLocked(ctx, st, logf, rs)
 }
 
 // errParked is what a service that does not sync beside VaultSync for Mac
@@ -1788,16 +2071,19 @@ func (a *app) olderNote(st agentState, loadErr error) string {
 // themselves (they never write it). Nothing is changed, locked or asked. The way on names
 // the program that holds the VaultSync set up here, with the command and
 // the arguments this run was given; only where none is found, the setup
-// link. Where the background service runs this very build, it parks (054):
-// nothing syncs, and only the setup link brings a current build to the
-// service — uninstall can still go through another program. uninstall and
-// pause say how syncing stops now, where that is known.
+// link. A background service of this very build parks (054): nothing
+// syncs, and only the setup link brings a current build to the service.
+// Whether the service runs this build, no look tells: a parked run never
+// answers, and the file at a program's path may have been replaced since
+// the program started (decision 093). So the refusal claims neither: where
+// the program it names is not the one the service starts, or it names none,
+// pair, pause and resume say what holds if the service runs this build.
+// uninstall and pause say how syncing stops now, where that is known.
 func (a *app) olderRefusal(command string, args []string, st agentState, loadErr error) error {
 	self, selfErr := ownProgram(a.appEnv)
 	installed := a.svc.installed()
-	serviceIsThis := selfErr == nil && installed && a.serviceRunsThisBuild(self)
 	prog, found := "", false
-	if selfErr == nil && (command == "uninstall" || !serviceIsThis) {
+	if selfErr == nil {
 		prog, found = a.setUpProgram(self, st, loadErr)
 	}
 	line := command + shellArgs(args)
@@ -1812,8 +2098,6 @@ func (a *app) olderRefusal(command string, args []string, st agentState, loadErr
 	}
 	msg := a.olderFact(st, loadErr) + " Nothing was changed — " + way
 	switch {
-	case serviceIsThis:
-		msg += " Nothing syncs here meanwhile: the background service runs this VaultSync too."
 	case command != "uninstall" && command != "pause":
 	case installed:
 		// stop is no command an older build refuses: this very program, by
@@ -1828,7 +2112,20 @@ func (a *app) olderRefusal(command string, args []string, st agentState, loadErr
 		// is stopped where it runs.
 		msg += " No background service is installed here, so stop stops nothing: a vaultsync run started by hand, in a terminal or at login, syncs until it is stopped there."
 	}
+	if installed && command != "uninstall" && (!found || prog != a.serviceProgramPath()) {
+		msg += " Where the background service runs this VaultSync too, nothing syncs until the setup link brings the current one to it."
+	}
 	return refuse("%s", msg)
+}
+
+// serviceProgramPath is the program the background service starts: the one
+// its LaunchAgent names on a Mac, VaultSync's own copy on Linux (the only
+// one setup gives the unit).
+func (a *app) serviceProgramPath() string {
+	if a.goos == "darwin" {
+		return a.svc.program()
+	}
+	return a.lay.Agent
 }
 
 // ownCommand is how a shell runs this very program (commandFor), by the
@@ -2066,7 +2363,49 @@ var beforeSocketPublish func()
 
 // --- stop / start -----------------------------------------------------------
 
-func (a *app) stopService() error {
+// startCommand is `vaultsync start`, with --state-dir naming VaultSync's
+// folder as the menu-bar app knows it (tray.StartArgs). The program the
+// menu runs inherits the menu's environment and took its folder from it: on
+// Linux, a menu started with --state-dir in a session whose XDG_STATE_HOME
+// names another place made start read another agent.json than the menu and
+// the service, and wait its whole answer wait on a socket nobody serves
+// (#290). Any other argument is refused, as setup, pair, uninstall and run
+// refuse theirs; until then start ignored all of them, and released builds
+// still do. (status, pause, resume and stop still ignore theirs.)
+func (a *app) startCommand(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("start", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	stateDir := fs.String("state-dir", "", "")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	lay, err := a.lay.AtStateDir(*stateDir)
+	if err != nil {
+		return err
+	}
+	a.lay, a.svc.lay = lay, lay
+	return a.startServiceUntil(ctx)
+}
+
+// stopService and startService are stop and start without an interrupt to
+// end their wait for start.lock: for callers without a terminal, the tests.
+func (a *app) stopService() error  { return a.stopServiceUntil(context.Background()) }
+func (a *app) startService() error { return a.startServiceUntil(context.Background()) }
+
+// say prints one line of a command's output.
+func (a *app) say(line string) { fmt.Fprintln(a.out, line) }
+
+// stopServiceUntil is vaultsync stop; ctx (Ctrl-C) ends its wait for
+// start.lock, and a stop interrupted there changed nothing.
+func (a *app) stopServiceUntil(ctx context.Context) error {
+	// One look-and-act on the service at a time (decision 098). A start
+	// holds the lock only while it loads or leaves the job, never while it
+	// waits for the agent's answer: a stop never queues behind that wait.
+	release, _, err := a.takeStartLock(ctx, "stop", a.say)
+	if err != nil {
+		return a.startLockRefusal("stop", err)
+	}
+	defer release()
 	if !a.svc.installed() {
 		return refuse("The background service is not installed.")
 	}
@@ -2077,26 +2416,26 @@ func (a *app) stopService() error {
 	return nil
 }
 
-func (a *app) startService() error {
+// startServiceUntil is vaultsync start; ctx (Ctrl-C) ends its wait for
+// start.lock, and a start interrupted there changed nothing.
+func (a *app) startServiceUntil(ctx context.Context) error {
 	// A job whose program is gone cannot start: said, not loaded in vain.
 	if prog, gone := a.svc.programGone(); gone {
 		return refuse("The background service cannot start: %s.", a.programGoneNote(prog))
 	}
-	// Whether the service runs this very build is judged before it starts
-	// and again after it, and taken only where both agree (#290). A run of
-	// VaultSync for Mac puts its own build in the copy's place as it comes
-	// up, so a copy started by its path, judged after the start alone,
-	// compared the service with the build that had just replaced it. And
-	// launchd runs whatever is at the program's path once it starts, so an
-	// app replaced meanwhile makes the look before the start alone stale.
-	// Either way a newer service that syncs was called one that does not;
-	// where the two looks differ, start says only that another build runs.
-	// Both compare the service with this build as it was when start began,
-	// read once: by the look after the start, the file at this program's
-	// path may be the newer build too.
-	self, selfErr := ownProgram(a.appEnv)
-	before := selfErr == nil && a.serviceRunsThisBuild(self)
-	left, err := a.svc.start()
+	// One look-and-act on the service at a time: two starts, or a start
+	// and a stop or a removal, each acted on the same look — a second load
+	// of the job the first had just loaded failed (launchd: "Bootstrap
+	// failed: 5"), and a load in the instant a removal took the service
+	// away brought it back (#290, decision 098). A start that waited takes
+	// what whoever held the lock left: a running job is left alone. The
+	// lock is let go before the wait for the agent's answer below.
+	release, waited, err := a.takeStartLock(ctx, "start", a.say)
+	if err != nil {
+		return a.startLockRefusal("start", err)
+	}
+	left, err := a.svc.start(waited)
+	release()
 	if err != nil {
 		return err
 	}
@@ -2104,61 +2443,124 @@ func (a *app) startService() error {
 	notRunning := func() error {
 		return refuse("VaultSync asked the system to start its background service, but it is not running. See %s, or run vaultsync setup again.", a.logHint())
 	}
+	// A vaultsync stop or uninstall while this start waited stopped or
+	// removed the service: it stays so, and this start says that rather
+	// than that it runs, does not answer or should be set up again, and
+	// loads nothing again (decision 098).
+	meanwhile := func() error {
+		if !a.svc.installed() {
+			return refuse("The background service was removed while this start waited for it (vaultsync uninstall). Run vaultsync setup to set it up again.")
+		}
+		if a.svc.stopped() {
+			return refuse("The background service was stopped while this start waited for it (vaultsync stop), and it stays stopped. Run vaultsync start to start it again.")
+		}
+		return nil
+	}
 	if !a.svc.waitRunning() {
+		if err := meanwhile(); err != nil {
+			return err
+		}
 		return notRunning()
 	}
 	// Nor "running again" for one that runs but does not sync.
 	if note := a.parkedNote(); note != "" {
 		return refuse("The background service runs, but it does not sync: %s", note)
 	}
-	st, err := loadState(a.lay.State)
-	older := olderThanSetUp(st, err)
-	thisBuild := before && a.serviceRunsThisBuild(self)
-	if thisBuild && older {
-		// What this program knows of itself holds for the service.
-		return refuse("The background service runs, but it does not sync: %s", a.olderNote(st, err))
-	}
 	// The service manager counts a run as running from its first moment;
 	// its agent answers only once it has come up, which a pin's download
 	// can delay for minutes, and a run that ends before then never does.
 	// So "running" is said only on an answer (#290, decision 085).
-	answered := a.agentAnswers()
-	if left && !answered {
+	answered, build := a.agentAnswers()
+	busy := false
+	if left && !answered && a.svc.goos == "darwin" {
 		// A run left alone that gave no answer is looked at once more: one
 		// that is gone or no longer running is loaded afresh and waited for
 		// once more, so a job launchd was still removing is never left
-		// down until the next login (decision 085's guard).
-		again, err := a.svc.startAgainIfGone()
-		if err != nil {
-			return err
-		}
-		if again {
-			left = false
-			if !a.svc.waitRunning() {
-				return notRunning()
+		// down until the next login (decision 085's guard; launchd only —
+		// under systemd enable --now leaves nothing to look at again). It
+		// is a look-and-act of its own, under the lock, and does not wait
+		// for it: a start, stop or removal that holds it acts on the
+		// service right now, and what it leaves stands.
+		release, err := a.tryStartLock()
+		switch {
+		case errors.Is(err, ErrEngineRunning):
+			busy = true
+		case err != nil:
+			return a.startLockRefusal("start", err)
+		default:
+			if err := meanwhile(); err != nil {
+				release()
+				return err
 			}
-			answered = a.agentAnswers()
+			again, err := a.svc.startAgainIfGone()
+			release()
+			if err != nil {
+				return err
+			}
+			if again {
+				left = false
+				if !a.svc.waitRunning() {
+					if err := meanwhile(); err != nil {
+						return err
+					}
+					return notRunning()
+				}
+				answered, build = a.agentAnswers()
+			}
 		}
 	}
-	if thisBuild {
-		switch {
-		case !answered:
-			fmt.Fprintln(a.out, a.noAnswerYet())
-		case left:
+	// Read after the wait: a newer run records its engine as it comes up.
+	st, err := loadState(a.lay.State)
+	older := olderThanSetUp(st, err)
+	// Which build the service runs is what its agent says (#416, decision
+	// 093): the files at this program's path and at the service's can be
+	// replaced while the programs started from them run on — a newer
+	// VaultSync for Mac's run puts its build in the copy's place as it comes
+	// up, and a run left alone above may be one whose program was replaced
+	// since. Without an answer start does not know, and names no build.
+	switch a.runningBuildOf(answered, build) {
+	case buildThis:
+		if left {
 			fmt.Fprintln(a.out, "✓ VaultSync is already running.")
-		default:
+		} else {
 			fmt.Fprintln(a.out, "✓ VaultSync is running again.")
 		}
-		return nil
-	}
-	// The service runs another build, of which this program's pin says
-	// nothing — a newer one syncs, an older one parks (#264). start says
-	// only what it knows, and leaves whether it syncs to status, which
-	// asks the running agent.
-	if answered {
+		if older {
+			// A run of this build that answers passed its own check at its
+			// start, so it runs; what was set up since is newer, and the
+			// run parks at its next start (054). The way out goes with it.
+			fmt.Fprintln(a.out, "Note: "+a.olderFact(st, err)+" Run the setup link to get the current VaultSync.")
+			return nil
+		}
+	case buildAnother:
+		// Of another build this program's pin says nothing — a newer one
+		// syncs, an older one parks (#264): whether it syncs is status's
+		// to tell, which asks the running agent. A run left alone whose
+		// program was replaced since is such a build too, and stays as it
+		// is (decision 085).
 		fmt.Fprintln(a.out, "✓ The background service is running. It runs another VaultSync build than this vaultsync — vaultsync status says whether it syncs.")
-	} else {
-		fmt.Fprintln(a.out, "The background service runs, but it does not answer yet. It runs another VaultSync build than this vaultsync — vaultsync status says whether it syncs.")
+	default:
+		if answered {
+			fmt.Fprintln(a.out, "✓ The background service is running. vaultsync status says whether it syncs.")
+			break
+		}
+		if err := meanwhile(); err != nil {
+			return err
+		}
+		if busy {
+			// The guard did not look: another start, stop or removal is
+			// acting on the service right now.
+			fmt.Fprintln(a.out, "VaultSync's background service has not answered yet, and another vaultsync start, stop or removal is at work on it right now. vaultsync status says where it stands once that is done.")
+			break
+		}
+		if older {
+			// A service of this build parks, and a parked run never
+			// answers; whether this build is the one that runs, start
+			// cannot tell — a newer one on its way up does not answer
+			// yet either. So it says what holds either way.
+			return refuse("The background service runs, but it does not answer: %s A background service of this build does not sync — run the setup link to get the current VaultSync; vaultsync status says whether the service syncs.", a.olderFact(st, err))
+		}
+		fmt.Fprintln(a.out, a.noAnswerYet())
 	}
 	if older {
 		fmt.Fprintln(a.out, "Note: "+a.olderFact(st, err))
@@ -2168,7 +2570,10 @@ func (a *app) startService() error {
 
 // noAnswerYet is start's word for a service that runs and whose agent has
 // not answered: no refusal — it may be on its way up — and the way out for
-// one that stays so, which vaultsync stop ends however it hangs. A run that
+// one that stays so, which vaultsync stop ends however it hangs. A service
+// of an older build parks and never answers, and a stop and start runs the
+// same program again; the setup link brings the current build to it (054),
+// so the way ends there (#416). A run that
 // recorded that it could not open its control socket syncs on without one
 // and never answers there; a stop and start would only make the same
 // socket fail again, so that is said instead (control-socket-error.txt goes
@@ -2177,21 +2582,5 @@ func (a *app) noAnswerYet() string {
 	if _, err := os.Stat(a.lay.SocketErrorFile()); err == nil {
 		return fmt.Sprintf("VaultSync's background service runs, but it does not answer on its control socket: it recorded that it could not open it (%s says why). vaultsync status asks the sync engine directly and says whether it syncs.", tildePath(a.home, a.lay.SocketErrorFile()))
 	}
-	return fmt.Sprintf("VaultSync's background service runs, but it does not answer yet — it may still be installing its sync engine. vaultsync status says where it stands; if it stays so, run vaultsync stop, then vaultsync start (its log: %s).", a.logHint())
-}
-
-// serviceRunsThisBuild: the background service runs this very build — the
-// program its LaunchAgent names on a Mac, VaultSync's own copy on Linux
-// (the only one setup gives the unit), byte for byte or by its code
-// directory. Either one not to be read: not known to be this build.
-func (a *app) serviceRunsThisBuild(self []byte) bool {
-	prog := a.lay.Agent
-	if a.goos == "darwin" {
-		prog = a.svc.program()
-	}
-	if prog == "" {
-		return false
-	}
-	have, err := a.appEnv.readFile(prog)
-	return err == nil && sameBuild(have, self)
+	return fmt.Sprintf("VaultSync's background service runs, but it does not answer yet — it may still be installing its sync engine. vaultsync status says what it does. If it stays so, run vaultsync stop, then vaultsync start; where that changes nothing, run the setup link, which brings the current VaultSync to the service (its log: %s).", a.logHint())
 }

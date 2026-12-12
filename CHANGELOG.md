@@ -1,466 +1,527 @@
 # Changelog
 
-All notable changes to VaultSync are documented here.
-
-VaultSync for Mac and Linux (the desktop agent and its menu-bar app, `desktop-vX.Y.Z` releases) has its own: [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
-
-The VaultSync Hub (its image and the `vaultsync-hub` program, `hub-vX.Y.Z` releases) has its own too: [hub/CHANGELOG.md](hub/CHANGELOG.md). What the setup link's **2) Hub** and the Hub's compose stack change stays here, because the setup link serves the main branch: such a change reaches Hub owners the moment it is merged.
-
----
+This file covers VaultSync for iPhone and iPad, the notification helper `vaultsync-notify`, the setup script, and the Hub's compose stack. VaultSync for Mac and Linux has its own changelog in [desktop/CHANGELOG.md](desktop/CHANGELOG.md), and the Hub's program and image in [hub/CHANGELOG.md](hub/CHANGELOG.md). Changes to the setup script and the Hub's compose stack take effect when they are merged, not with a release.
 
 ## [Unreleased]
 
 ### Added
 
-- **A tested step moves an existing Hub from Syncthing 1.x to 2.x, with a copy first** — a Hub set up before new Hubs moved to Syncthing 2.x stays on 1.30.0, the last 1.x release, until its owner moves it. `docs/hub.md` → Move your Hub to Syncthing 2.x now describes that move: download 2.x, stop the Hub, copy its Syncthing (the way back), name 2.x in `.env`, start, and wait while Syncthing converts its database — 9 to 14 seconds for 50,000 notes on a server, minutes on a slow machine. The page says what the Hub shows meanwhile, what to do when the conversion stops halfway, and how to go back to 1.x: with the copy, or, for a Hub moved without one, while Syncthing still keeps its old database. Vaults, devices, ignore patterns and pairing carry over, and devices reconnect by themselves. The setup link still never moves a Hub. Recorded in decision 090. (#363)
+- The [Hub guide](docs/hub.md#move-your-hub-to-syncthing-2x) describes how to move an existing Hub from Syncthing 1.x to 2.x, with a backup first and a way back to 1.x ([#363](https://github.com/psimaker/vaultsync/issues/363)).
 
 ### Changed
 
-- **The wake-up helper's installer and self-check point to the Plus tab** — when the installer finishes (Linux, macOS, Windows), it says the iPhone shows "Background Sync active" on the Plus tab, or "Cloud Relay active" on the Relay tab in VaultSync 3.0.0 and earlier. `vaultsync-notify --doctor` sends a device without a subscription to the Plus tab (the Relay tab in VaultSync 3.0.0 and earlier). The installer's change is live once merged, because the install link serves the main branch; the self-check's arrives with the helper's next release.
+- The notification helper's installer and `vaultsync-notify --doctor` point to the Plus tab, or to the Relay tab in VaultSync 3.0.0 and earlier.
+- The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
+- The question before syncing into a folder that contains files now says combining can leave a note as two versions, one a conflict copy, and bring back deleted notes ([#331](https://github.com/psimaker/vaultsync/issues/331)).
 
 ### Fixed
 
-- **A vault you removed is never synced back by itself, also when the removal took longer than usual** — when the sync engine needed more than 30 seconds to finish removing a vault, VaultSync reported the removal as failed ("Network Error") although it went ahead, and did not remember that you had removed the vault: once its share was offered again, VaultSync could accept it by itself and sync the vault back onto this iPhone. VaultSync now remembers the removal before it asks the engine, and whatever the engine answers, a share of a vault you removed waits under Pending Shares until you accept it. A removal counts as done as soon as the engine has taken the vault out of its settings. When the engine has not confirmed it yet, the removal may still go ahead, be refused, or be lost if the engine stops first: VaultSync says so and asks you to remove the vault again if it is still listed a minute later. Recorded in decision 006. (#343)
-- **A vault whose storage moved is never re-pointed into another vault's folder** — when iOS moves VaultSync's storage, for one after a restore, VaultSync finds each vault's folder again in its new place. It now leaves a vault where it was when its folder is another vault's folder too, or lies inside or around another vault's folder, and the vault's card says so, with the way to bring it back into a folder of its own. Two vaults that an early version had put into one folder or one inside the other both stay where they were, each with that card, until one of them is removed; then the other goes on. Before, such a vault went on there, and such a pair was set up that way again in the new place — where it was no longer paused if you had resumed it. Two vaults that overlap sync each other's notes as their own. Recorded in decision 082. (#330)
-- **Updating a Hub with the setup link no longer leaves it unable to start when an image cannot be downloaded** — run again on an existing Hub, the setup link now downloads the images first and changes `.env` and `docker-compose.yml` only after that worked. Before, a download that failed left the compose file, and `.env` after a yes to the move, naming images the server had not downloaded, so a later `docker compose up -d` failed while the registry could not be reached. The change is live once merged, because the setup link serves the main branch. (#368)
-- **A change is on disk before the sync engine has stopped** — VaultSync stops its sync engine at the end of a background run, and iOS can suspend the app right after. The stop now ends only once the engine's last configuration change is written to disk. Before, that write came about 10 milliseconds after the stop had ended (measured on a Mac), so a change made in that run could miss the file the next start reads. (#302)
-- **VaultSync on iPhone logs an answer that is no proper HTTP as one short line, when it pairs with a Hub** ([#323](https://github.com/psimaker/vaultsync/issues/323)) — when something at the Hub's address answers Add Hub with what is not HTTP, the app's log got what the HTTP library said about it, which quotes what came, as long as it came. It now gets one line of at most 300 bytes, and bytes sent behind an answer, or before the request, are no longer written out as a line of their own. Pairing reads at most 64 KiB of an answer's head and opens a connection of its own for each step. Add Hub tells a failure apart, and words it, as before. The Hub's own `vaultsync-hub pair` has the same fix: [hub/CHANGELOG.md](hub/CHANGELOG.md). Recorded in decision 062.
+- "One Vault Is Nested Inside Another" now says to copy every missing or different note from the leftover copy into the inner vault, keeping both versions, before deleting it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
+- "Two Vaults Are Sharing One Folder" now says to set aside every note written or changed since the clean copy was made, also on this iPhone, before restoring it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
+- A copy put in a vault's place is no longer synced as the vault, which could delete or overwrite newer notes on your other devices ([#329](https://github.com/psimaker/vaultsync/issues/329)).
+- A copy that is already in a vault's place when VaultSync first checks after the update is still taken for the vault, once ([#329](https://github.com/psimaker/vaultsync/issues/329)).
+- A vault whose folder was replaced by another folder stops syncing, shows "A Different Folder Is in the Vault's Place", and resumes once its own folder is back ([#329](https://github.com/psimaker/vaultsync/issues/329)).
+- A vault VaultSync cannot check shows "Folder Could Not Be Checked" and does not sync until the check succeeds ([#329](https://github.com/psimaker/vaultsync/issues/329)).
+- Removing a vault whose place holds another folder makes its share ask before it syncs into a folder that already holds files ([#329](https://github.com/psimaker/vaultsync/issues/329)).
+- A vault moved out of iCloud Drive and back into its place can stop with "A Different Folder Is in the Vault's Place"; remove it and accept it again ([#329](https://github.com/psimaker/vaultsync/issues/329)).
+- Accepting a vault again into a folder with an earlier copy no longer replaces newer notes, but it can still bring back notes deleted since ([#331](https://github.com/psimaker/vaultsync/issues/331)).
+- A yes to the question before a share is combined with a folder counts only for the folder the question named; if the target changed since, nothing is combined ([#552](https://github.com/psimaker/vaultsync/issues/552)).
+- The conflict screens label the two versions "Current Note" and "Conflict Copy" and name whose change won, instead of device labels that could be reversed ([#544](https://github.com/psimaker/vaultsync/issues/544)).
+- Shares you set aside with "Ignore for Now" stay set aside when VaultSync cannot read the list of shares, and are never accepted by themselves ([#464](https://github.com/psimaker/vaultsync/issues/464)).
+- A vault you remove stays removed when VaultSync is closed right after, because each settings change is on disk once VaultSync shows it ([#465](https://github.com/psimaker/vaultsync/issues/465)).
+- If VaultSync cannot write a settings change to disk, as on a full disk, it does not tell you yet, and a removed vault can come back ([#465](https://github.com/psimaker/vaultsync/issues/465), [#537](https://github.com/psimaker/vaultsync/issues/537)).
+- A vault you removed is never synced back by itself, also when Syncthing takes more than 30 seconds to remove it ([#343](https://github.com/psimaker/vaultsync/issues/343)).
+- Removing a vault that Syncthing is slow to remove no longer reports "Network Error"; if Syncthing never confirms it, VaultSync asks you to remove the vault again ([#343](https://github.com/psimaker/vaultsync/issues/343)).
+- After iOS moves VaultSync's storage, as after a restore, a vault is never pointed at, inside, or around another vault's folder; its card shows how to go on ([#330](https://github.com/psimaker/vaultsync/issues/330)).
+- Two vaults that an early version put into one folder, or one inside the other, both stay where they are, each with a card, until one is removed ([#330](https://github.com/psimaker/vaultsync/issues/330)).
+- A folder reached through a link, or by its name spelled in another Unicode form, counts as the same folder when VaultSync checks vaults for overlap ([#441](https://github.com/psimaker/vaultsync/issues/441)).
+- Accepting a share while Syncthing is busy is no longer reported as failed; it waits under Pending Shares as "Accept Not Confirmed Yet" ([#341](https://github.com/psimaker/vaultsync/issues/341)).
+- A vault you removed is offered again under Pending Shares right away, without restarting VaultSync, while the device that shares it is connected ([#341](https://github.com/psimaker/vaultsync/issues/341)).
+- Reconnect to Obsidian no longer cuts off vaults that still sync; another folder is offered only while no other vault is set up in the current one ([#310](https://github.com/psimaker/vaultsync/issues/310)).
+- VaultSync keeps each vault's last sync time, and does not notify you twice of the same conflicts, when Syncthing stops during a read ([#477](https://github.com/psimaker/vaultsync/issues/477)).
+- When a Hub does not start, the setup link shows the Hub's own log instead of Syncthing's, which can hold device IDs, vault names, and the server's address ([#364](https://github.com/psimaker/vaultsync/issues/364)).
+- The setup link waits while a Hub's Syncthing converts its database to 2.x and shows its progress, instead of giving up after about nine minutes ([#364](https://github.com/psimaker/vaultsync/issues/364)).
+- The setup link changes a Hub's `.env` and `docker-compose.yml` only after the images are downloaded, so a failed download no longer leaves the Hub unable to start ([#368](https://github.com/psimaker/vaultsync/issues/368)).
+- A shared vault's new folder is named without invisible or direction-changing characters and is at most 143 bytes long, and existing folders keep their names ([#320](https://github.com/psimaker/vaultsync/issues/320)).
+- A share whose name is too long for a folder on the iPhone no longer fails with "Configuration Error" ([#320](https://github.com/psimaker/vaultsync/issues/320)).
+- A change made during a background run is on disk before Syncthing stops, so the next start no longer misses it ([#302](https://github.com/psimaker/vaultsync/issues/302)).
+- A vault whose folder was moved no longer shows a "Configuration Error" after Reconnect to Obsidian; it shows only its own card ([#374](https://github.com/psimaker/vaultsync/issues/374)).
+- With only paused vaults, returning to the app no longer shows "Could Not Start Sync" ([#473](https://github.com/psimaker/vaultsync/issues/473)).
+- Cards for a vault whose folder is gone or unreadable no longer show the app's storage path ([#378](https://github.com/psimaker/vaultsync/issues/378)).
+- The widget shows its status in German, Spanish, and Chinese, and its button labels fit without being cut off ([#360](https://github.com/psimaker/vaultsync/issues/360)).
+- Add Hub's buttons keep their full color while waiting for your Hub, so the spinner and its text are readable ([#354](https://github.com/psimaker/vaultsync/issues/354)).
+- When something at a Hub's address answers Add Hub with something other than HTTP, VaultSync logs one line of at most 300 bytes ([#323](https://github.com/psimaker/vaultsync/issues/323)).
+- A rare timing error when sync stops while VaultSync asks the router to open a port is fixed ([#195](https://github.com/psimaker/vaultsync/issues/195)).
+- Syncthing in VaultSync clears a buffer before it reuses it and answers a request with only the bytes it read.
+- Vaults and devices are listed by name and no longer swap places while you look at them ([#345](https://github.com/psimaker/vaultsync/issues/345)).
+- Four buttons with hard-to-read text in dark mode use the app's button colors and meet 4.5:1 contrast ([#353](https://github.com/psimaker/vaultsync/issues/353)).
+- "Set Up Your Server" no longer offers a `docker run` command with the `latest` image tag; it shows the installer's `--dry-run` preview and links the setup guide ([#588](https://github.com/psimaker/vaultsync/issues/588)).
+- The `docker run` command in the notification helper's guide runs the helper as the owner of `config.xml`, which helper 2.0 and later need ([#588](https://github.com/psimaker/vaultsync/issues/588)).
+
+### Security
+
+- VaultSync is built with Go 1.26.12, which fixes vulnerabilities in net/http, mime, and mime/multipart.
+- Syncthing in VaultSync uses `golang.org/x/net` 0.64.0, which fixes vulnerabilities in its `http2` and `idna` packages.
+- The notification helper 2.0.3 is built with Go 1.26.12, which fixes the 12 high-severity vulnerabilities reported for 2.0.2, and its installer and `notify/docker-compose.yml` use it by default ([#266](https://github.com/psimaker/vaultsync/issues/266)).
+- New Hubs run the notification helper 2.0.3, and running the setup link again moves an existing Hub to it ([#266](https://github.com/psimaker/vaultsync/issues/266)).
 
 ## [3.0.1] — 2026-11-24
 
 ### Changed
 
-- **The subscription is now called VaultSync Plus, and what it adds is called Background Sync** — the Relay tab is now the Plus tab, and the page, the card after your first sync, the card on the home screen and the setup checklist name the plan or the feature: "Background Sync active", "Finish setting up Background Sync", "With VaultSync Plus". Your subscription and what it does stay the same: when your server has changes, this iPhone gets a wake-up, and VaultSync syncs in the background once iOS delivers it. Relay Diagnostics and the relay service's errors still call the service Cloud Relay. In the activity history, a run in the background is now titled "Background Run …", whatever started it; before, it read "Background Sync …" for everyone, and a note recorded before the update keeps its old wording until the next run in the background. Recorded in decision 070.
+- The Cloud Relay subscription is now called VaultSync Plus, what it adds is called Background Sync, and the Relay tab is now the Plus tab.
+- In the activity history, a background run is titled "Background Run", whatever started it.
 
 ### Fixed
 
-- **The yearly plan shows again how much it saves** ([#352](https://github.com/psimaker/vaultsync/issues/352)) — the "Save N%" tag on the yearly plan never appeared, because the saving was read in a way that gives 0 for any pair of prices whose ratio does not come out even. It now shows the saving against paying monthly for a year, from the prices of your App Store, rounded down so it never promises more than the plan saves.
-- **Settings offers the larger contribution too** ([#391](https://github.com/psimaker/vaultsync/issues/391)) — Support VaultSync showed only the smaller one-time contribution, because the app asked the App Store for the larger one under a product ID the store does not have. It now asks under the store's ID, so both appear. Nothing else changes: contributions still unlock nothing, and the subscription is not affected.
+- The yearly plan shows again how much it saves compared with paying monthly for a year ([#352](https://github.com/psimaker/vaultsync/issues/352)).
+- Support VaultSync in Settings shows both one-time contributions, not only the smaller one ([#391](https://github.com/psimaker/vaultsync/issues/391)).
 
 ## [3.0.0] — 2026-11-18
 
 ### Added
 
-- **Pair with your VaultSync Hub by code or QR code — no Device ID to type** ([#174](https://github.com/psimaker/vaultsync/issues/174)) — Devices → + → Add Hub (also offered during setup): type the code your Hub printed or scan its QR code, pick a vault, and it arrives in your Obsidian folder. The app finds the Hub on your network by itself; when the QR code carries the Hub's address (the Hub adds it when it knows its local address, or when you name it with `--address`), the app skips the search, and several Hubs on one network are offered to choose from. Pairing runs the same password-authenticated key exchange as the Hub's own tools (SPAKE2): nobody on the network can learn the code or pretend to be your Hub, and the app only ever sends it to an address on your local network. A wrong code counts against the code on the Hub like any other wrong try; an expired or locked code says so and how to get a new one. The vault is accepted like every other share — into its own folder, never into a folder that already holds files without asking you — and the last screen shows where it stands, pointing to Pending Shares when it needs your decision. If every vault on the Hub is already on this iPhone, Add Hub reconnects the two instead, and a Hub's QR code scanned in Add Device by ID offers Add Hub instead of an error. On the Hub, `vaultsync-hub code` now prints the QR code and the pairing link next to the code (`--no-qr` leaves the QR code out, `--address` names the Hub's address when the default one is wrong). Starting a new vault on the Hub from this iPhone comes later. Recorded in decision 045.
-- **VaultSync Hub 0.3.0 proves a vault empty before a device may join it with files** ([#214](https://github.com/psimaker/vaultsync/issues/214)) — new Hubs set up with the setup link run it. An existing Hub is offered the move when the setup link runs again on it ([#216](https://github.com/psimaker/vaultsync/issues/216)), or moves by the `.env` step in `docs/hub.md`; vaults, paired devices, ports and names carry over. Shipped as `hub-v0.3.0`.
-- **VaultSync Hub 0.3.1 carries the Hub's fixes for names and error messages** ([#292](https://github.com/psimaker/vaultsync/issues/292), [#319](https://github.com/psimaker/vaultsync/issues/319)) — new Hubs set up with the setup link run it: the two fixes under Fixed and the Go runtime under Changed. A device that pairs with it is kept under a name without line breaks, direction marks or control characters; names a Hub stored before stay as they are. An existing Hub is offered the move when the setup link runs again on it, or moves by the `.env` step in `docs/hub.md`; vaults, paired devices, ports and names carry over. Shipped as `hub-v0.3.1`.
-- **VaultSync Hub 0.2.0 puts that QR code on your Hub** ([#205](https://github.com/psimaker/vaultsync/issues/205)) — new Hubs set up with the setup link run it. An existing Hub stays on the version named in its `.env` until you move it: set `VAULTSYNC_HUB_IMAGE=ghcr.io/psimaker/vaultsync-hub:0.2.0` there and run `docker compose pull && docker compose up -d` in the Hub directory (the steps are in `docs/hub.md`). Vaults, paired devices and an open pairing code carry over unchanged. Shipped as `hub-v0.2.0`.
-- **VaultSync may ask once for an App Store rating — only when sync has worked for a while** ([#327](https://github.com/psimaker/vaultsync/issues/327)) — after sync has completed on three different days, VaultSync shows the system's own rating prompt, at most once per version and only while nothing needs you: no open issue, pending share, conflict, paused vault or vault waiting for its first sync, not during setup and never over another question. It never asks again in the same version, adds no dialog of its own and no link out of the app, and iOS may decide not to show it at all. Recorded in decision 067.
+- Add Hub pairs VaultSync with your Hub when you type its pairing code or scan its QR code, with no device ID to type ([#174](https://github.com/psimaker/vaultsync/issues/174)).
+- Pairing with a Hub uses SPAKE2, so nobody on the network can learn the code or pose as your Hub, and the code goes only to local addresses ([#174](https://github.com/psimaker/vaultsync/issues/174)).
+- A vault paired through Add Hub arrives in a folder of its own and never syncs into a folder with files without asking ([#174](https://github.com/psimaker/vaultsync/issues/174)).
+- VaultSync finds the Hub on your local network, or uses the address in its QR code, and offers a choice when several Hubs answer ([#174](https://github.com/psimaker/vaultsync/issues/174)).
+- When every vault on the Hub is already on this iPhone, Add Hub reconnects this iPhone and the Hub instead ([#174](https://github.com/psimaker/vaultsync/issues/174)).
+- Scanning a Hub's QR code in Add Device offers Add Hub instead of an error ([#174](https://github.com/psimaker/vaultsync/issues/174)).
+- `vaultsync-hub code` prints a QR code and a pairing link beside the code; `--no-qr` leaves the QR code out and `--address` sets the address ([#174](https://github.com/psimaker/vaultsync/issues/174)).
+- New Hubs set up with the setup link run VaultSync Hub 0.3.0, which checks that a vault is empty before a device joins it with files ([#214](https://github.com/psimaker/vaultsync/issues/214)).
+- New Hubs run VaultSync Hub 0.3.1, which keeps device names free of line breaks, direction marks, and control characters, and shortens error messages ([#292](https://github.com/psimaker/vaultsync/issues/292), [#319](https://github.com/psimaker/vaultsync/issues/319)).
+- VaultSync Hub 0.2.0 shows the QR code for Add Hub; an existing Hub moves by setting `VAULTSYNC_HUB_IMAGE` in `.env` ([#205](https://github.com/psimaker/vaultsync/issues/205)).
+- VaultSync may show the system's rating prompt once per version, after sync has completed on three different days and only while nothing needs your attention ([#327](https://github.com/psimaker/vaultsync/issues/327)).
 
 ### Changed
 
-- **A new VaultSync Hub starts on Syncthing 2.x; an existing Hub stays where it is** ([#301](https://github.com/psimaker/vaultsync/issues/301)) — until now the Hub's stack followed Syncthing's 1.x line, whose last release is 1.30.0 of July 2025, so every Hub set up with the setup link started on a line that gets no more fixes. A Hub set up now runs Syncthing 2.x. Its `.env` names the line (`VAULTSYNC_HUB_SYNCTHING_IMAGE`), and `docker compose pull` brings Syncthing's fixes within it. An existing Hub's `.env` has no such line, and running the setup link again on it neither adds one nor moves the Hub: Syncthing 2.x converts a 1.x database on its first start, and 1.x cannot start on it again, so that move is one way and stays the Hub owner's choice. `docs/hub.md` → Update the Hub says how to tell which line a Hub runs. Recorded in decision 068.
-- **Updated the Go runtime used by the sync engine, the Hub, the wake-up helper and the desktop agent** — Go 1.26.6 → 1.26.11 incorporates the latest standard-library security fixes (ten findings in net/http, net/textproto, crypto/tls and os that govulncheck reported against every module since 2026-10-12, one in crypto/x509 certificate verification since 2026-10-23, and one in net/http, where a server that limits the size of a request could crash, fixed in 1.26.11), and the sync engine's HTTP library `golang.org/x/net` moves 0.56.0 → 0.60.0 for the same fixes (with the `golang.org/x/crypto`, `mod`, `sync`, `text` and `tools` versions it requires). Future iOS archives, Hub images, helper and desktop releases are built with the patched runtime.
-- **Running the setup link again on an existing Hub offers the newer Hub release it ships** ([#216](https://github.com/psimaker/vaultsync/issues/216)) — the setup keeps a Hub's `.env`, so neither re-running it nor `docker compose pull` ever moved a Hub to a newer `vaultsync-hub` image. When `.env` names an older official release than the setup ships, it now says so and asks whether to move — only on a terminal, with your yes; it changes that one line of an `.env` in the plain shape it writes itself — read again after your yes and written in one piece, so `.env` is never half-written and setup never moves a Hub backwards on its own — and vaults, devices, ports and names carry over (a new pairing code is printed at the end, as on every run). A custom image is left alone, an `.env` with quoted values, a repeated image line or a link is not edited, and without a terminal the setup tells you to change the line yourself (the step is in `docs/hub.md`). An exported `VAULTSYNC_HUB_IMAGE` no longer outranks an existing Hub's `.env` when the stack restarts. A dry run only says what it would offer.
-- **A fresh, calm design: one status you can trust at a glance, everything else in quiet cards** ([#187](https://github.com/psimaker/vaultsync/issues/187)) — the home screen opens with a single status card (the same honest state as before, now with the vault count, connected devices and Cloud Relay beside it), followed by sync issues, pending shares and your vaults. Every vault shows its own status — up to date, syncing with progress, waiting for its first sync, conflicts, paused, or folder missing — the same on the home screen and on the vault's own screen, together with its files, size and devices, and the status card no longer says "All Synced" while a vault is still waiting for its first sync. Sharing a vault with a device is now a labeled switch, and on the conflict screen "Keep Both" comes first while the two choices that discard a version carry equal weight. The vault, conflict, device, Cloud Relay, Settings and setup screens share the new look in light and dark, and setup is now a single screen. Text on the new cards, chips and buttons meets WCAG AA contrast, and Increase Contrast deepens it further. Consent dialogs and all sync behavior are unchanged. Recorded in decision 044.
-- **The widget and the remaining list screens share the new design** ([#201](https://github.com/psimaker/vaultsync/issues/201)) — the Home Screen widget now sits on the same card surface as the app and shows its status in a round badge in the status's color, as the status card on the home screen does; its Sync Now button uses the app's button colors, which are easier to read than the brand teal it had. A long status such as "Needs Attention" shrinks a little in the small widget instead of being cut off. In dark mode the rows of Sync Filters, Choose Vault, Add Device, Sync Activity, the server setup, Relay Diagnostics and Controlled Diagnostics now have the color of the cards on every other screen instead of the system's gray. What the widget shows and what these screens do is unchanged.
+- A new Hub starts on Syncthing 2.x; an existing Hub stays on 1.x until its owner moves it, because 1.x cannot start on a converted database ([#301](https://github.com/psimaker/vaultsync/issues/301)).
+- Running the setup link again on an existing Hub offers to move it to the newer Hub release, and changes `.env` only after your yes ([#216](https://github.com/psimaker/vaultsync/issues/216)).
+- The setup link leaves a custom image alone, edits `.env` only in the plain form it writes itself, and without a terminal says how to change it ([#216](https://github.com/psimaker/vaultsync/issues/216)).
+- An exported `VAULTSYNC_HUB_IMAGE` no longer overrides an existing Hub's `.env` when the stack restarts ([#216](https://github.com/psimaker/vaultsync/issues/216)).
+- A new design opens the home screen with one status card, followed by sync issues, pending shares, and your vaults in cards ([#187](https://github.com/psimaker/vaultsync/issues/187)).
+- Every vault shows its own status, the same on the home screen and on its own screen, with its files, size, and devices ([#187](https://github.com/psimaker/vaultsync/issues/187)).
+- Sharing a vault with a device is a labeled switch, and on the conflict screen "Keep Both" comes first ([#187](https://github.com/psimaker/vaultsync/issues/187)).
+- Setup is a single screen, and text on the new cards, chips, and buttons meets WCAG AA contrast ([#187](https://github.com/psimaker/vaultsync/issues/187)).
+- The widget and the remaining list screens share the new design, and the widget's Sync Now button is easier to read ([#201](https://github.com/psimaker/vaultsync/issues/201)).
 
 ### Fixed
 
-- **A copy of a vault is no longer taken for the vault when the vault's folder is gone** ([#315](https://github.com/psimaker/vaultsync/issues/315)) — when a vault's folder is gone and the folder you select next holds a folder of the same name, VaultSync goes on syncing there, so a vault survives a move. It knew a vault's folder by a hidden marker inside it, and a copy made by hand can carry that marker too. Going on in an older copy would have reached your other devices as changes you made: every note the copy lacks as a deletion, every older note as the current version. VaultSync now remembers which folder a vault synced in and tells a copy made on this iPhone from it. A vault you moved to another folder under "On My iPhone" continues where it is, changes made while VaultSync was not running included. A copy is left alone: the vault stays stopped, and its card under Sync Issues and its own page say that the folder found is a copy and how to go on. The troubleshooting page has the steps. Recorded in decision 063.
-- **A vault whose folder was moved or deleted no longer gets an empty folder of its name back at its old place** ([#371](https://github.com/psimaker/vaultsync/issues/371)) — each time it starts, VaultSync adds its default sync filters to every vault (the trash folder and Obsidian's workspace files). For a vault whose folder had been moved or deleted while VaultSync was closed, writing those filters created an empty folder of the vault's name at the old place. The vault then showed "Vault Folder Was Moved or Deleted" without "Reconnect to Obsidian", and selecting the folder you had moved it into did not let it go on there. VaultSync now writes filters only into a vault's own folder — when it starts and when you change a vault's Sync Filters — and creates no folder. A vault whose folder is gone keeps "Folder Path Missing" with "Reconnect to Obsidian", and a vault you moved goes on where you moved it once you select the folder it is in. A folder an earlier version created this way is not removed by VaultSync; the troubleshooting page says what to do. Recorded in decision 069.
-- **The question before a share is combined with a folder that holds files no longer recommends combining with an earlier copy** ([#308](https://github.com/psimaker/vaultsync/issues/308)) — it named "after removing the vault, reopening VaultSync and accepting its share again" as the case to accept. That is also the way back for a vault that synced straight into the folder you selected, where a folder of the vault's name is most likely part of the copy left there, and for a vault whose folder was replaced by a copy. Combining with a copy does more than show its notes twice: where it holds an older version of a note, the older version can replace the newer one on every device. The question no longer gives that example. It says to accept only for the folder the vault synced in on this iPhone, unchanged since, or for notes you want to add, never for a copy, and to give the vault another folder name with "Choose Vault…" otherwise. When the folder you selected still holds a vault's earlier copy, the question says the folder is most likely part of it and not to combine them, and the pending share keeps saying so after Cancel. "Folder Path Missing" no longer says to recreate the folder: it says to move the folder back, or to remove the vault and accept it again. Recorded in decision 066.
-- **A vault always arrives in a folder of its own inside the folder you selected — where Obsidian lists it** ([#270](https://github.com/psimaker/vaultsync/issues/270)) — two shortcuts could sync a vault straight into the selected folder instead: when the vault's name matched that folder's name on disk (for Obsidian's folder that name is "Documents"), and when the folder held a leftover `.obsidian` configuration and no vault. The files arrived and the count rose, but Obsidian shows only the folders inside its folder as vaults, so the vault never appeared there. Every vault now gets its own folder. If the folder you selected is itself a vault, VaultSync declines a new share and says how to select the folder that contains your vaults instead. The sync engine enforces the same rule on its own and refuses a name of "." or "..". A vault that already syncs stays where it is; nothing is moved.
-- **VaultSync only connects to a folder Obsidian shows vaults from** ([#270](https://github.com/psimaker/vaultsync/issues/270)) — "Obsidian" is missing under "On My iPhone" until Obsidian holds a vault on the iPhone, and a folder created by hand under that name used to satisfy VaultSync: setup completed, the vault arrived, and Obsidian never showed it, because Obsidian opens vaults only from its own folder. The first folder you connect now has to be Obsidian's own folder with a vault in it. A folder you made yourself, a single vault picked instead of the folder above it, and a folder without a vault are each declined with the steps that lead to the right one — the help under "Can't find the Obsidian folder?" and the troubleshooting page say the same. An install that already syncs is not asked to change anything: the folder its vaults live in can still be reconnected.
-- **The way to Obsidian's folder works when you made a folder named "Obsidian" yourself** ([#317](https://github.com/psimaker/vaultsync/issues/317)) — once Obsidian holds a vault, "On My iPhone" then shows two folders named "Obsidian", and the help only said to choose "Obsidian", so picking the wrong one again led back to the same message. The setup help, the message for a folder that is not Obsidian's own and the notice about such a folder now say how to get there from wherever the folder picker opens (tap Browse at the bottom), how to tell the two apart (Obsidian's own holds the vault you created in Obsidian on this iPhone), and that if none does, a vault has to be created in Obsidian first, stored on the iPhone. The other messages for a folder VaultSync declines say how to get back to the list of locations too. The troubleshooting page says the same.
-- **A vault Obsidian cannot show is pointed out, with the way to fix it** ([#270](https://github.com/psimaker/vaultsync/issues/270)) — an install set up before this version can hold a vault in a place Obsidian does not list: straight in the selected folder instead of in a folder of its own, or in a folder that is not Obsidian's own. Such a vault keeps syncing exactly as before, and VaultSync moves nothing. Under Sync Issues it now says which vault is affected and how to bring it into Obsidian: remove it on the iPhone, select Obsidian's folder where that is needed, accept the share again. The notice offers the folder picker once no vault syncs in the old folder, so no vault is cut off from the folder it lives in. While VaultSync is connected to a folder that is not Obsidian's own, a new share is no longer accepted by itself: it waits under Pending Shares and says why. If the setup is intended, "Keep It This Way" puts the notice away and lets shares arrive there as before. A whole-folder sync that holds your vaults as subfolders is left alone: Obsidian shows those. Every pending share now also says where it will arrive before you accept it: the folder it gets, whether that folder already holds files, and when Obsidian will not list it as a vault. The troubleshooting page has the same steps. Recorded in decision 060.
-- **When VaultSync declines a folder or a share, it says why and what to do** ([#270](https://github.com/psimaker/vaultsync/issues/270)) — the explanation was there, but the app showed "VaultSync reported an unexpected error" in its place, with "retry" as the only advice: on a folder it would not connect to, on a share it would not accept, and in the Choose Vault sheet. The reason and the next step are now shown as written, in all four languages.
-- **A vault you placed by hand is not merged into another folder of the same name** ([#270](https://github.com/psimaker/vaultsync/issues/270)) — a folder chosen with "Choose Vault…" is remembered so the vault returns to it after you remove and accept it again. The memory was only the folder's name. Under a different selected folder that name can belong to another vault, and the share would have synced into it without asking. The choice now counts for the selected folder it was made in; anywhere else, a folder that already holds files needs your confirmation first. A choice remembered by an earlier version asks once.
-- **The steps that bring a vault back say to reopen VaultSync before you accept it again** ([#316](https://github.com/psimaker/vaultsync/issues/316)) — after you remove a vault on this iPhone, its share is offered again under Pending Shares once VaultSync has been closed in the app switcher and opened again and the device that shares the vault is connected; switching to another app and back does not reliably bring it. The notices and cards that tell you to remove a vault and accept it again did not say so, and whoever followed them found Pending Shares empty. They now include that step, with ten seconds of waiting before VaultSync is closed, so that the removal is written down first; so do the question before a vault is removed, the notice left after the vaults of a folder were removed, and the troubleshooting page. Nothing was lost or moved meanwhile: the vault stayed off until the app started anew.
-- **Pending shares stay in place while you look at them** ([#342](https://github.com/psimaker/vaultsync/issues/342)) — with two or more shares waiting under Pending Shares, the rows could swap places every couple of seconds, so a tap meant for Accept, Choose Vault… or Ignore on one share could land on another. The shares are now listed by name — a letter with an accent next to its base letter, numbers by their value — and the devices that offer a share always in the same order. When two devices offer the same vault under different names, the share keeps one of them, also when a device is renamed, instead of switching between them.
-- **Cloud Relay no longer promises that changes arrive the moment they happen** ([#200](https://github.com/psimaker/vaultsync/issues/200)) — iOS delivers a background wake-up when it decides to, and not at all after the app was force-quit, so the Relay screen, the card after your first sync, the setup hints, the Setup Status checklist and one error message said more than the Relay can keep. They now all say the same: when your server has changes, Cloud Relay sends a wake-up, and VaultSync syncs in the background once iOS delivers it — usually within moments; iOS decides when a wake-up arrives, and after a force-quit, wake-ups resume when you open the app again. "Get instant updates" is now "Get faster updates". Nothing about how the Relay works changed.
-- **The Cloud Relay plan picker is easy to read in light, dark and with Increase Contrast** ([#199](https://github.com/psimaker/vaultsync/issues/199)) — it kept its colors when the new design came, and some of its text fell short of WCAG AA contrast: the Subscribe button in dark mode, Restore Purchases, the prices and the renewal terms. They now use the same colors as the rest of the app, the savings tag takes the Subscribe button's colors, and the spinner shown while a purchase runs stays visible on the dimmed button. What the picker offers, and how a purchase or a restore runs, is unchanged.
-- **Buttons and links that take the app's color are easier to read in light mode** ([#208](https://github.com/psimaker/vaultsync/issues/208)) — Done, Cancel, the back button, the selected tab and links used the brand teal as their text color, which falls short of WCAG AA contrast on white. They now use the deeper teal the app's other text already uses, and Increase Contrast deepens it further. Switches and other filled controls keep the brand teal; dark mode is unchanged. Recorded in decision 065.
-- **A vault's Location no longer calls Obsidian's folder "Documents"** ([#307](https://github.com/psimaker/vaultsync/issues/307)) — Obsidian's folder is called "Documents" on disk, so a vault in it read "Documents › Notes" on its page, while a vault in a folder you made yourself and named "Obsidian" — a place Obsidian never lists — read "Obsidian › Notes". A vault in an app's own folder now reads "On My iPhone › App Folder › Notes" (or "iCloud Drive › App Folder › …"): the place where the Files app lists that folder, under the app's name. VaultSync cannot tell from the folder which app it belongs to, so the title says "App Folder" instead of the name Files shows. A folder you made keeps its own name. The full path below the title is unchanged.
-- **Icons no longer run into the text beside them at large text sizes** ([#209](https://github.com/psimaker/vaultsync/issues/209)) — at the largest Dynamic Type sizes, the folder and device icons in Add Hub's vault list, the Devices list, the vault rows and the cards under Sync Issues and Pending Shares grew wider than the space kept for them and touched their titles. The space now grows with the text size, so the gap stays.
-- **"Background Sync Found No Vaults" goes away once your vaults are there** ([#210](https://github.com/psimaker/vaultsync/issues/210)) — a background sync that ran before you accepted your first vault, for example right after pairing with a Hub, left this warning and "Action Needed" above a vault that was up to date until another background sync ran. The warning now goes as soon as VaultSync, open and running, reads its vaults after that background run — never from what it remembered, and never while the sync engine is stopped. The run itself stays in Activity as it happened, and a later background sync that finds no vaults warns again. When a background sync finds no vaults because the sync engine had stopped or its list could not be read, its message now says so instead of only "no folders were available", and the advice no longer assumes you have no vault.
-- **A Hub's or a device's name can no longer break a line or move the address shown beside it** ([#292](https://github.com/psimaker/vaultsync/issues/292)) — a Hub's name comes from whatever answers on the network, and it kept characters that are not part of a name: a line separator, a mark that reverses the text after it, control characters. Add Hub on the iPhone, the Hub's own tools and the names the Hub keeps for paired devices now drop them. What a name is written with stays: letters of any script, emoji, and the joiners some of them need. `vaultsync-hub pair` shows each Hub that answered with its address first: a name can hold anything that looks like an address, and one in Hebrew or Arabic letters drew the real address behind itself in a terminal that follows a text's direction. The command also no longer prints a Hub's name, or hands it to the local Syncthing, as it came. Pairing itself is unchanged: Hubs and devices with and without this fix pair with each other as before. Recorded in decision 061.
-- **A Hub's error message is printed as one short line** ([#319](https://github.com/psimaker/vaultsync/issues/319)) — when pairing fails, `vaultsync-hub pair` prints the message of the Hub's answer. That message comes from whatever answers at the address that was dialled, and it was printed as it came: with control characters, line breaks or a mark that reverses the text after it, and as long as an answer may be. It is now one line without those characters, cut to 300 bytes. The same holds for the reason a Hub gives when it could not share a vault or register a device, where it passes on what its Syncthing said. The messages a Hub words itself read as before, a name in them with its spaces as written; one of more than 300 bytes ends in "…". The iPhone app, which shows its own words for each kind of failure, tells them apart as before. Recorded in decision 062.
-- **The Hub no longer reports a vault as empty unless it has proof** ([#214](https://github.com/psimaker/vaultsync/issues/214)) — a device that pairs a folder with files into an existing Hub vault relies on the Hub's file count, and that count was 0 while an adopted vault's first scan was still running, while the Hub's database could not be read, and for files other devices had announced but the Hub had not downloaded yet. The Hub now counts what it holds or expects, and reports 0 only when its index knows of no file, folder or link anywhere, the vault's directory on the Hub is empty at that moment (and not reached through a link) and the folder is running; otherwise it says it does not know, which the desktop agent and `vaultsync-hub pair` treat as "not empty" — the merge is refused with a retry hint — and the iPhone shows as no count. Starting a new vault from a computer keeps working: the vault the Hub just created is empty on disk from the first moment. `vaultsync-hub status` and `vault list` show "unknown" for a vault the Hub cannot prove empty (a vault it just created empty counts 0), and "1 file" instead of "1 files" ([#223](https://github.com/psimaker/vaultsync/issues/223)). Recorded in decision 047.
-- **`vaultsync-hub pair` no longer spends your code on every Hub that answers** ([#204](https://github.com/psimaker/vaultsync/issues/204)) — the command tried the code on each Hub on the network in turn, so a second Hub counted a wrong code (five lock it) for a code that was never meant for it. It now asks which Hub printed the code when several answer, and without a terminal it stops and asks for `--hub`, like VaultSync on iPhone.
-- **Stopping sync while the engine is still probing the network no longer leaves a data race behind** ([#152](https://github.com/psimaker/vaultsync/issues/152)) — after every start, the embedded Syncthing detects the network's NAT type over STUN, which takes several seconds; when the engine stopped during that probe, the probe finished afterwards and wrote an error value that the stopping code was still assigning, reading and returning. No crash or sync problem has been traced to it; at worst the stopping code could read a half-written value. A small patch to the embedded Syncthing gives the probe its own error value — upstream Syncthing still has the race (checked up to 2.1.6-rc.4). Recorded in decision 043.
+- A copy of a vault made on this iPhone is no longer taken for the vault when its folder is gone, which could delete notes on other devices ([#315](https://github.com/psimaker/vaultsync/issues/315)).
+- When the folder found in a vault's place is a copy, the vault stays stopped and its card under Sync Issues explains how to go on ([#315](https://github.com/psimaker/vaultsync/issues/315)).
+- A vault you moved to another folder under "On My iPhone" continues syncing where it is ([#315](https://github.com/psimaker/vaultsync/issues/315)).
+- The question before combining a share with a folder that holds files no longer recommends combining with an earlier copy, which can replace newer notes ([#308](https://github.com/psimaker/vaultsync/issues/308)).
+- A folder you chose with "Choose Vault…" is reused only while the same Obsidian folder is selected; elsewhere, syncing into a folder with files asks first ([#270](https://github.com/psimaker/vaultsync/issues/270)).
+- A vault whose folder was moved or deleted no longer gets an empty folder of its name at the old place, so it can continue where you moved it ([#371](https://github.com/psimaker/vaultsync/issues/371)).
+- A vault always arrives in a folder of its own inside the folder you gave VaultSync access to, where Obsidian lists it ([#270](https://github.com/psimaker/vaultsync/issues/270)).
+- On a new install, the first folder you connect must be Obsidian's own folder with a vault in it; other folders are declined with the right steps ([#270](https://github.com/psimaker/vaultsync/issues/270)).
+- A vault Obsidian cannot show is pointed out under Sync Issues, with the steps to bring it into Obsidian; nothing is moved ([#270](https://github.com/psimaker/vaultsync/issues/270)).
+- While VaultSync uses a folder that is not Obsidian's own, new shares wait under Pending Shares until you choose "Keep It This Way" ([#270](https://github.com/psimaker/vaultsync/issues/270)).
+- Every pending share says where it will arrive, whether that folder holds files, and when Obsidian will not list it ([#270](https://github.com/psimaker/vaultsync/issues/270)).
+- When VaultSync declines a folder or a share, it shows the reason and the next step instead of "unexpected error" ([#270](https://github.com/psimaker/vaultsync/issues/270)).
+- "Folder Path Missing" says to move the folder back, or to remove the vault and accept it again, instead of recreating the folder ([#308](https://github.com/psimaker/vaultsync/issues/308)).
+- The help for finding Obsidian's folder explains how to tell it apart from a folder named "Obsidian" that you made yourself ([#317](https://github.com/psimaker/vaultsync/issues/317)).
+- The steps to bring a vault back say to reopen VaultSync before you accept it again under Pending Shares ([#316](https://github.com/psimaker/vaultsync/issues/316)).
+- Pending shares are listed by name and no longer swap places while you look at them ([#342](https://github.com/psimaker/vaultsync/issues/342)).
+- The status card no longer says "All Synced" while a vault is still waiting for its first sync ([#187](https://github.com/psimaker/vaultsync/issues/187)).
+- Cloud Relay texts no longer promise that changes arrive the moment they happen; iOS decides when a wake-up arrives ([#200](https://github.com/psimaker/vaultsync/issues/200)).
+- The Cloud Relay plan picker's text meets WCAG AA contrast in light mode, dark mode, and with Increase Contrast ([#199](https://github.com/psimaker/vaultsync/issues/199)).
+- Buttons and links in the app's color use a deeper teal in light mode, which meets WCAG AA contrast ([#208](https://github.com/psimaker/vaultsync/issues/208)).
+- A vault's Location reads "On My iPhone › App Folder › Notes" instead of calling Obsidian's folder "Documents" ([#307](https://github.com/psimaker/vaultsync/issues/307)).
+- Icons no longer touch the text beside them at the largest text sizes ([#209](https://github.com/psimaker/vaultsync/issues/209)).
+- "Background Sync Found No Vaults" goes away once VaultSync reads your vaults after that background run ([#210](https://github.com/psimaker/vaultsync/issues/210)).
+- Hub and device names drop line separators, direction marks, and control characters, so a name can no longer break a line or move an address ([#292](https://github.com/psimaker/vaultsync/issues/292)).
+- `vaultsync-hub pair` shows each Hub's address before its name ([#292](https://github.com/psimaker/vaultsync/issues/292)).
+- `vaultsync-hub pair` prints a Hub's error message as one line of at most 300 bytes without control characters ([#319](https://github.com/psimaker/vaultsync/issues/319)).
+- The Hub reports a vault as empty only when it can confirm it; otherwise VaultSync for Mac and Linux and `vaultsync-hub pair` refuse to merge files into it ([#214](https://github.com/psimaker/vaultsync/issues/214)).
+- `vaultsync-hub status` and `vault list` show "unknown" for a vault the Hub cannot confirm as empty, and "1 file" instead of "1 files" ([#223](https://github.com/psimaker/vaultsync/issues/223)).
+- `vaultsync-hub pair` asks which Hub printed the code when several answer, instead of trying the code on each ([#204](https://github.com/psimaker/vaultsync/issues/204)).
+- A rare timing error when sync stops while Syncthing is still checking the network is fixed ([#152](https://github.com/psimaker/vaultsync/issues/152)).
+
+### Security
+
+- VaultSync, the Hub, and VaultSync for Mac and Linux are built with Go 1.26.11, which fixes vulnerabilities in net/http, net/textproto, crypto/tls, crypto/x509, and os.
+- The notification helper gets the Go 1.26.11 security fixes with its next release.
+- Syncthing in VaultSync uses `golang.org/x/net` 0.60.0, which fixes vulnerabilities in its HTTP library.
 
 ## [2.1.0] — 2026-09-30
 
 ### Added
 
-- **VaultSync Hub: a self-hosted stack you install with one link and pair with a short code** — `curl -fsSL https://vaultsync.eu/setup.sh | sh` asks `1) Obsidian device / 2) Hub`. The Hub path starts the Hub's own Syncthing, the new `vaultsync-hub` coordinator and the `notify` wake-up helper as a Docker Compose stack under `/srv/vaultsync` (plain bind mounts: `vaults/`, `syncthing/`, `hub/`), applies Hub defaults (unlimited conflict copies, staggered versions kept for 30 days, no usage reporting) and prints a pairing code such as `TULIP-ANCHOR-42`. The device path finds the Hub on the local network, turns the code into a session key with SPAKE2 (RFC 9382), lets the Hub create or share a vault and accepts it into an empty directory. Guards match the app's doctrine: vaults live only under one root, never overlap, are never created over existing content without an explicit `vault adopt`, and the Hub never changes a folder's path or deletes anything. Codes expire after 24 hours and lock after five wrong attempts; the pairing port answers only private, loopback and link-local source addresses and must not be forwarded. The iPhone app pairs with a Hub by Device ID for now; pairing by code or QR from the app is a follow-up. Documented in `docs/hub.md`; decisions 035–037. Shipped as `hub-v0.1.0`.
+- VaultSync Hub is a self-hosted server you install with `curl -fsSL https://vaultsync.eu/setup.sh | sh`; computers pair with it by a short code, VaultSync on iPhone by device ID.
+- The Hub runs its own Syncthing, which keeps unlimited conflict copies and 30 days of versions and sends no usage reports.
+- The Hub keeps vaults from overlapping, never creates one over existing files without `vault adopt`, and never changes a folder's path or deletes anything.
+- Hub pairing codes expire after 24 hours and lock after five wrong attempts, and the pairing port answers only private, loopback, and link-local addresses.
 
 ### Changed
 
-- **The withdrawn 2.0.2 "containment" candidate is not the release line** ([#150](https://github.com/psimaker/vaultsync/issues/150), [#167](https://github.com/psimaker/vaultsync/issues/167), [#168](https://github.com/psimaker/vaultsync/pull/168), [#169](https://github.com/psimaker/vaultsync/issues/169)) — the branch that froze receive-capable vaults and disabled vault creation to avoid Syncthing's conflict-copy limit is not merged. Conflict retention on devices follows upstream Syncthing; the Hub keeps every conflict copy and 30 days of versions, which is where lost edits are recovered from. Recorded in decision 035.
+- Devices keep conflict copies up to Syncthing's own limit, and the Hub keeps every conflict copy and 30 days of versions for recovering lost edits ([#150](https://github.com/psimaker/vaultsync/issues/150), [#167](https://github.com/psimaker/vaultsync/issues/167), [#168](https://github.com/psimaker/vaultsync/issues/168), [#169](https://github.com/psimaker/vaultsync/issues/169)).
 
 ### Fixed
 
-- **Vaults with a long deletion history on the server no longer drop the connection over and over at index exchange** ([#185](https://github.com/psimaker/vaultsync/issues/185), reported in [#135](https://github.com/psimaker/vaultsync/issues/135)) — the app now keeps exactly one connection to each device, and closes a second one that two devices dialling each other at the same moment can open. Syncthing 2 opens several and can end up sending the folder index over a connection the other side is not listening on, which closed the connection right after connect; a heavy index made that window wide enough to never finish. Existing devices are updated automatically on the next start. Recorded in decision 042.
-- **A share is no longer accepted when its offer cannot be read, and sync filters no longer show as empty when the filter file cannot be read** ([#182](https://github.com/psimaker/vaultsync/issues/182)) — accepting a share used to go ahead on a failed read of the pending offers and create a local vault that no device shares, looking exactly like a successful accept; the accept is now refused with the error. An unreadable `.stignore` used to display as “no filters”; the Sync Filters screen now says the filters are unavailable and hides the toggles, so nothing rewrites the file from that false picture. Recorded in decision 039.
-- **The app now notices when the sync engine stops on its own, instead of showing “Ready” over a dead engine** ([#181](https://github.com/psimaker/vaultsync/issues/181)) — the engine’s “running” state follows its supervisor’s real state, so the one automatic restart (decision 009) actually runs and a second stop shows why the engine exited. Every wait in starting and stopping the engine has a deadline and reports a timeout as an error rather than freezing every later call; a stop that overruns its deadline keeps a second engine from starting over the same data until it has finished. Recorded in decision 038.
-- **Foreground and background no longer fight over the sync engine** ([#183](https://github.com/psimaker/vaultsync/issues/183)) — a background wake-up that is stopping the engine now claims that stop first, so opening the app in that moment cold-starts a fresh engine instead of attaching to one about to stop; after the app goes to the background, a stop by a background wake-up no longer triggers a foreground restart; and when two background wake-ups overlap, the second reports what the first actually achieved instead of a stand-in “already idle”. Recorded in decision 040.
-- **Very large conflicting notes no longer freeze the app when opened for comparison** ([#184](https://github.com/psimaker/vaultsync/issues/184)) — a note above 1 MB is not loaded for comparison; the conflict screen says so, names both sizes and keeps the Keep This / Keep Both / Keep Other choices, so you compare the versions in Obsidian and decide here. Skipping a file with its conflict copies and the foreground rescans no longer run on the main thread. Recorded in decision 041.
+- A share is no longer accepted when its offer cannot be read, which created a local vault that no device shares ([#182](https://github.com/psimaker/vaultsync/issues/182)).
+- Sync Filters says the filters are unavailable when `.stignore` cannot be read, instead of showing no filters ([#182](https://github.com/psimaker/vaultsync/issues/182)).
+- Vaults with a long deletion history on the server no longer lose their connection over and over while devices compare file lists ([#185](https://github.com/psimaker/vaultsync/issues/185), [#135](https://github.com/psimaker/vaultsync/issues/135)).
+- VaultSync notices when Syncthing stops on its own, restarts it once, and shows why it stopped instead of "Ready" ([#181](https://github.com/psimaker/vaultsync/issues/181)).
+- Opening the app while a background run stops Syncthing starts a fresh one, instead of attaching to the one that is stopping ([#183](https://github.com/psimaker/vaultsync/issues/183)).
+- Conflicting notes over 1 MB are no longer loaded for comparison, so they no longer freeze the app ([#184](https://github.com/psimaker/vaultsync/issues/184)).
 
 ## [2.0.2] — 2026-08-27
 
-### Privacy
+### Changed
 
-- **The Privacy Policy now describes optional Controlled Diagnostics as available in VaultSync 2.0.0 and later** ([#149](https://github.com/psimaker/vaultsync/issues/149)) — the correction keeps pairing and checks explicit, confirms that ordinary or background sync does not start them, and preserves the existing retention and physical-device evidence limits.
+- The privacy policy describes Controlled Diagnostics as available in VaultSync 2.0.0 and later, and started only by explicit pairing and checks ([#149](https://github.com/psimaker/vaultsync/issues/149)).
 
 ### Fixed
 
-- **Cloud Relay no longer continues from malformed saved Relay device IDs** ([#161](https://github.com/psimaker/vaultsync/issues/161)) — VaultSync reports that Cloud Relay provisioning did not complete and sends no provisioning request, without rewriting or deleting the stored value. Valid existing JSON and legacy records remain unchanged.
-- **Push and Cloud Relay registration details now survive failed secure-storage updates** ([#148](https://github.com/psimaker/vaultsync/issues/148)) — VaultSync keeps the last valid value when a replacement cannot be saved and reports the failure instead of continuing as if registration succeeded.
-- **Folder access now stays intact when reconnecting or syncing in the background** ([#147](https://github.com/psimaker/vaultsync/issues/147)) — reselecting the same Obsidian folder no longer accumulates access claims. Switching folders takes effect only after the new location is readable, scanned, and its permission is saved; any failure keeps the previous folder connected. Background runs release only their own access on completion, restart, or cancellation.
-- **Background sync no longer reports unfinished work as completed** ([#146](https://github.com/psimaker/vaultsync/issues/146)) — continued processing now reports success only after every expected vault is confirmed fully idle. If the sync engine stops, vault status cannot be read, a vault reports an error, the run expires or is cancelled, or the app returns to the foreground, the background run reports failure instead; conflict checks happen only after idle is proven.
-- **Conflicting Obsidian settings now wait for your decision** ([#145](https://github.com/psimaker/vaultsync/issues/145)) — VaultSync no longer automatically deletes, replaces, or promotes `.obsidian` conflict copies by modification time. The legacy preference stays stored but cannot re-enable the retired behavior, and detected conflicts remain visible for manual review. Syncthing's separate conflict-copy retention is not guaranteed.
-- **Keep Both no longer overwrites an existing conflict copy** ([#144](https://github.com/psimaker/vaultsync/issues/144)) — when the intended copy name is already occupied, VaultSync leaves all existing files untouched instead of replacing previously saved bytes.
-- **Manual conflict resolution preserves unrelated temporary files** ([#143](https://github.com/psimaker/vaultsync/issues/143)) — choosing the conflicting version no longer reuses or overwrites a pre-existing temporary file next to the note.
+- Conflicting Obsidian settings in `.obsidian` wait for your decision instead of being resolved by modification time ([#145](https://github.com/psimaker/vaultsync/issues/145)).
+- Keep Both no longer overwrites an existing conflict copy ([#144](https://github.com/psimaker/vaultsync/issues/144)).
+- Resolving a conflict no longer overwrites a temporary file next to the note ([#143](https://github.com/psimaker/vaultsync/issues/143)).
+- Folder access stays intact when you reconnect the Obsidian folder or sync in the background, and a failed folder switch keeps the previous folder ([#147](https://github.com/psimaker/vaultsync/issues/147)).
+- Background sync reports success only after every vault is fully up to date, and failure when Syncthing stops, the run expires, or a vault fails ([#146](https://github.com/psimaker/vaultsync/issues/146)).
+- Push and Cloud Relay registration details survive a failed secure-storage update ([#148](https://github.com/psimaker/vaultsync/issues/148)).
+- Cloud Relay no longer continues from malformed saved device IDs and reports that provisioning did not complete ([#161](https://github.com/psimaker/vaultsync/issues/161)).
 
 ### Security
 
-- **Updated the Go runtime used by the sync engine and self-hosted helper** — Go 1.26.5 → 1.26.6 incorporates the latest standard-library security fixes. Future iOS archives and helper releases are built with the patched runtime.
+- Syncthing in VaultSync is built with Go 1.26.6, which includes standard-library security fixes.
+- The notification helper gets the Go 1.26.6 security fixes with its next release.
 
 ## [2.0.1] — 2026-07-22
 
 ### Fixed
 
-- **Your device identity can no longer silently change after a crash or a failed engine start** ([#135](https://github.com/psimaker/vaultsync/issues/135)) — the sync engine previously generated a brand-new device identity whenever its stored certificate failed to load (for example after a hard crash, or while the files were briefly unreadable), which invalidated every existing pairing and appeared on your server as an endless stream of new unknown devices. The engine now creates an identity only on a confirmed first launch; on any ambiguous state it refuses to start and reports the error instead of quietly replacing your identity.
+- Your device identity no longer changes after a crash or a failed start; VaultSync reports the error instead of creating a new identity ([#135](https://github.com/psimaker/vaultsync/issues/135)).
 
 ### Security
 
-- **Updated the sync engine's text-processing library** — `golang.org/x/text` 0.37.0 → 0.39.0 fixes a publicly disclosed denial-of-service issue ([GO-2026-5970](https://pkg.go.dev/vuln/GO-2026-5970), infinite loop on invalid input) in Unicode normalization code that the embedded sync engine does reach; flagged by the merge-blocking govulncheck gate on this release's PR. `golang.org/x/sys` and `golang.org/x/tools` moved along as transitive requirements.
+- Syncthing in VaultSync uses `golang.org/x/text` 0.39.0, which fixes a denial-of-service issue in Unicode normalization ([GO-2026-5970](https://pkg.go.dev/vuln/GO-2026-5970)).
 
 ## [2.0.0] — 2026-07-15
 
 ### Added
 
-- **An explicit Controlled Diagnostics check can prove an honest end-to-end roundtrip with your own server helper** ([#125](https://github.com/psimaker/vaultsync/pull/125), [#126](https://github.com/psimaker/vaultsync/pull/126), [#127](https://github.com/psimaker/vaultsync/pull/127), [#128](https://github.com/psimaker/vaultsync/pull/128)) — after explicit QR pairing, an operator-side one-shot creation of the visible `VaultSync Diagnostics` area, and localized consent, one tap creates one signed 256-byte test file, accepts only the paired helper's exact signed confirmation as upload evidence, then authorizes exactly one signed helper response file and accepts only its fresh synchronized arrival with complete validation as download evidence. A causal roundtrip is confirmed solely from that one check's upload and download; results never claim global sync health, partial and failed outcomes stay visible without upgrades, and a late, copied, stale, or tampered artifact can never change a result. Nothing is created, paired, trusted, or changed without these explicit steps; upgrading alone changes nothing, and old helpers report the capability as unavailable instead of failing. Localized in English, German, Spanish, and Simplified Chinese.
-
-- **A dormant response and authenticated-cleanup foundation implements Decision 024 message types 6–9 for local testing** — exact app-signed response authorization can bind the confined M5 request and helper attestation, create one immutable helper-signed response containing exactly 256 random payload bytes before acceptance, and drive digest-targeted, identity-checked, idempotent cleanup with a signed per-target acknowledgement. Go/Swift golden, parser, fuzz, model, privacy, Linux crash/restart/race, and confinement tests cover this test-only boundary. It has no listener, endpoint, advertised capability, app callsite, packaging, publication, controlled-download evidence, or roundtrip claim.
-- **A dormant upload-attestation foundation implements the Decision 024 upload leg for local testing** — helper-only code can open and validate one exact app-signed 256-byte request through the confined M4 namespace, enforce canonical CBOR, Ed25519, digest, binding, epoch, TTL, rate, replay, and single-flight rules, atomically persist one immutable helper attestation, and return those same bytes idempotently. Go/Swift golden vectors, parser/fuzz/model/privacy tests, Linux crash/race/restart tests, and a network-isolated two-instance Syncthing E2E cover this upload-only boundary. It is not called by the installed helper or app, advertises no capability, exposes no endpoint or listener, and implements no response authorization, download, cleanup protocol, or roundtrip evidence.
-- **A dormant diagnostics-namespace safety foundation is available for review and testing** — internal helper code now models the fixed `VaultSync Diagnostics` ownership records, stable opaque installation bindings, a separate atomic state store, collision-safe explicit preparation, descriptor-relative Linux confinement, and bounded create-once cleanup. A local Docker harness proves only an exact existing host-bind subdirectory with a read-only container root, separate state, read-only config, dropped capabilities, no network, and mount-swap rejection. The installed app/helper does not call this code, creates no folder or state, changes no Syncthing configuration, and exposes no listener or product flow. Named-volume Docker, rootless Docker, NAS, Linux host packaging, macOS, and Windows remain unsupported for this future capability.
-- **Relay Diagnostics can run an honest, finite synchronization-path check** — only after an explicit tap, VaultSync takes a fresh event baseline and checks each eligible server/folder pair independently. A successful incoming file application during that check confirms local data progress; scans, index activity, engine reachability, and an idle or up-to-date folder do not. Paused, offline, ambiguous multi-peer, and unsupported folder configurations remain visibly partial or unsupported. The passive check is cancellable, stops with the view or app lifecycle, uses five bounded attempts, creates no probe file, performs no rescan or write, changes no folder mapping, and keeps upload, controlled download, and full-roundtrip proof explicitly unconfirmed. Localized in English, German, Spanish, and Simplified Chinese.
-- **Cloud Relay now shows which step is still waiting** ([#91](https://github.com/psimaker/vaultsync/issues/91)) — while the Relay screen is open, VaultSync can securely check each known server for the last wake-up signal seen by the Relay. It distinguishes “waiting for the server,” “server reached the Relay but this iPhone is still waiting,” a wake-up actually received on this iPhone, temporary status errors, and normal quiet periods without claiming that a signal proves completed sync. Checks require a locally confirmed active purchase, use a slow five-attempt maximum, stop when leaving the screen or receiving a wake-up, and keep multi-server results independent. Localized in English, German, Spanish, and Simplified Chinese.
+- Controlled Diagnostics checks upload and download with your server's notification helper after QR pairing, a one-time setup of the `VaultSync Diagnostics` folder, and your consent ([#125](https://github.com/psimaker/vaultsync/issues/125), [#126](https://github.com/psimaker/vaultsync/issues/126), [#127](https://github.com/psimaker/vaultsync/issues/127), [#128](https://github.com/psimaker/vaultsync/issues/128)).
+- Controlled Diagnostics creates, pairs, or changes nothing without explicit steps, and older notification helpers report it as unavailable ([#125](https://github.com/psimaker/vaultsync/issues/125), [#126](https://github.com/psimaker/vaultsync/issues/126), [#127](https://github.com/psimaker/vaultsync/issues/127), [#128](https://github.com/psimaker/vaultsync/issues/128)).
+- Relay Diagnostics can run a check, on your tap, that shows whether files arrive from each server, without writing or rescanning anything.
+- The Cloud Relay screen shows which step is still waiting: your server, the relay, or the wake-up on this iPhone ([#91](https://github.com/psimaker/vaultsync/issues/91)).
 
 ### Changed
 
-- **Background-sync success no longer overstates data progress** — merely reaching `idle` or “up to date” still completes the background run, but no longer writes the stronger local-data-progress proof. That proof now requires a fresh, successful incoming file application; scan, state, and index events remain weaker diagnostics.
-- **Cloud Relay subscriptions update safely after installing this version** — existing subscribers are re-registered with a currently confirmed App Store entitlement for every known homeserver, without repeating onboarding or changing devices, vaults, folders, or paths. Purchase, Restore Purchases, renewals, and push-token changes use the same per-server update. A temporary network problem keeps the existing setup intact and retries later; if the App Store confirmation is unavailable, VaultSync sends no registration request and offers Restore Purchases instead. Multi-server progress is saved independently, so one unavailable server does not undo another server's success. Localized in English, German, Spanish, and Simplified Chinese.
-
-### Privacy
-
-- **Future diagnostics-namespace visibility and retention are disclosed before runtime work** — the policy and dormant consent copy explain that `VaultSync Diagnostics` would be visible in Obsidian, Files, configured peers, backups, versions, remote history, conflict copies, and tombstones; retained copies may outlive live cleanup or TTL. The namespace foundation stores no note content, user-derived filename, local display label, Syncthing credential, or Cloud Relay contract data, and no current product flow creates it.
-- **Server-helper logs now retain only operational categories** — `vaultsync-notify` no longer writes Syncthing Device IDs, folder IDs, local or Relay endpoint URLs, event markers, config paths, raw dependency errors, or HTTP response bodies to service logs. Fixed error categories, status codes, bounded counts, and durations preserve troubleshooting without exposing routing or filesystem context.
-- **Synchronization diagnostics no longer retain raw identifiers, paths, or server bodies** — check results and random check identifiers stay in memory and never reach Cloud Relay. Free-form Relay response bodies and legacy background error details are discarded or migrated to structured categories; app diagnostics log only generic states/counts, and unfiltered embedded Syncthing logging is disabled because upstream attributes can include file, folder, or peer values.
-- **Relay data handling is documented at the field level** — the Privacy Policy now lists the limited StoreKit verification and operational timestamps retained by Relay 1.2.0, and clarifies that the signed transaction is verified but not stored as a complete token.
-- **The Relay’s last-signal timestamp is documented honestly** — it is stored only to explain which wake-up step is pending, carries no file or vault metadata, does not authenticate the server helper, and is not proof of Apple delivery or completed synchronization. Deletion requests remove it with the other Relay data.
+- The notification helper's logs no longer contain device IDs, folder IDs, URLs, config paths, or server response bodies.
+- Synchronization diagnostics keep no raw identifiers, paths, or server responses, and Syncthing's unfiltered logging is off.
+- Background sync counts as having received data only when a file actually arrives, not when a vault merely reports "up to date".
+- Cloud Relay subscribers are registered again for every known server after the update, without repeating setup or changing vaults.
+- When the App Store cannot confirm a Cloud Relay subscription, VaultSync sends no registration and offers Restore Purchases.
+- The privacy policy lists the StoreKit data and timestamps the relay keeps, and explains its last-signal timestamp.
+- The privacy policy explains where a future `VaultSync Diagnostics` folder would be visible and that copies of it may outlive its cleanup.
 
 ## [1.8.2] — 2026-07-11
 
 ### Added
 
-- **The server-setup screen now has a "nothing happened" path** ([#91](https://github.com/psimaker/vaultsync/issues/91)) — if you ran the one-line installer but Cloud Relay never flipped to active, the setup screen used to end at the success story. A new "Already ran it and nothing happened?" section surfaces the helper's built-in `--doctor` self-check with a copyable command and links straight to the relay quick-triage guide; the relay diagnostics hint mentions the self-check too. Localized in English, German, Spanish, and Simplified Chinese.
+- The server setup screen has an "Already ran it and nothing happened?" section with the helper's `--doctor` self-check and a link to troubleshooting ([#91](https://github.com/psimaker/vaultsync/issues/91)).
 
 ### Changed
 
-- **The Subscribe button recovers from a bad start** ([#96](https://github.com/psimaker/vaultsync/issues/96)) — if the App Store plans fail to load at launch, the Cloud Relay picker now offers Try Again and reloads automatically when you revisit the tab, instead of staying dead until an app restart. Ask to Buy is no longer silent: a purchase waiting for family approval shows a "Waiting for approval" notice and activates automatically once approved. Restore Purchases now answers — a failed restore shows the error, and a restore that finds nothing says "No Purchases Found" instead of doing nothing. Purchases that fail App Store verification are explained instead of silently reading as "not subscribed". "Cloud Relay went quiet" no longer implies a broken server when there was simply nothing to sync, and push-registration errors point at the real fix (network / Apple Account) instead of the notification permission, which silent wake-ups never needed. Localized in English, German, Spanish, and Simplified Chinese.
-- **Clearer onboarding guidance end-to-end** ([#95](https://github.com/psimaker/vaultsync/issues/95)) — after adding a device, VaultSync now explains the missing confirmation step on your computer; the status header opens the setup checklist directly when setup is unfinished; the checklist points at "Restore Share" when the only vault offer was ignored (re-sharing from the desktop cannot help there); vaults created in Obsidian are detected when you return to the app (no restart needed); picking an iCloud Drive folder warns about placeholder files before syncing stalls; an engine start failure is now visible during onboarding; the QR scanner explains itself instead of showing a black screen when the camera cannot start; and a share that stays refused no longer re-alerts on every app start (once per reason — the share row keeps the explanation). Localized in English, German, Spanish, and Simplified Chinese.
+- If plans fail to load, the Cloud Relay picker offers Try Again and reloads when you return to the tab ([#96](https://github.com/psimaker/vaultsync/issues/96)).
+- A purchase waiting for Ask to Buy approval shows "Waiting for approval" and activates once approved ([#96](https://github.com/psimaker/vaultsync/issues/96)).
+- Restore Purchases shows an error when it fails and "No Purchases Found" when it finds nothing ([#96](https://github.com/psimaker/vaultsync/issues/96)).
+- Failed App Store verification and push registration errors are explained, with the actual fix ([#96](https://github.com/psimaker/vaultsync/issues/96)).
+- After you add a device, VaultSync explains the confirmation step on your computer ([#95](https://github.com/psimaker/vaultsync/issues/95)).
+- Vaults created in Obsidian are detected when you return to the app, without a restart ([#95](https://github.com/psimaker/vaultsync/issues/95)).
+- Picking an iCloud Drive folder warns about placeholder files, and the QR scanner explains when the camera cannot start ([#95](https://github.com/psimaker/vaultsync/issues/95)).
+- The status header opens the setup checklist while setup is unfinished, and a refused share alerts once per reason ([#95](https://github.com/psimaker/vaultsync/issues/95)).
 
 ### Fixed
 
-- **"Last sync" and the first-sync moment are now honest** ([#94](https://github.com/psimaker/vaultsync/issues/94)) — a folder only counts as synced while a device sharing it is actually connected. A fresh, still-empty vault whose peer is offline no longer shows "Up to Date" or "Last sync: a minute ago" and no longer triggers the Cloud Relay offer before a single note has arrived; it shows "Waiting for first sync" and the existing "no successful sync recorded" notice instead. Long-offline devices now correctly show the stale-sync warning where they previously saw a perpetually fresh "Last sync". Localized in English, German, Spanish, and Simplified Chinese.
-- **A mistyped or mis-scanned device ID now gets clear guidance instead of "unexpected error — restart the app"** ([#93](https://github.com/psimaker/vaultsync/issues/93)) — during pairing, an invalid device ID, an already-added device, and scanning this device's own ID each explain what happened and how to fix it (check the ID, or use Syncthing → Actions → Show ID on the other device). The QR scanner also rejects non-Syncthing QR codes immediately instead of failing later with a generic error. Localized in English, German, Spanish, and Simplified Chinese.
-- **Your first shared vault is now accepted while the setup screen is still open** ([#92](https://github.com/psimaker/vaultsync/issues/92)) — setup step 3 promised "VaultSync accepts it automatically", but the accept logic only ran on the home screen, which isn't active during setup: the incoming share sat invisible until "Finish Setup Later" was tapped. The same accept pass — with the same safety gates (settled vault locations, Obsidian access, never merging into a folder that already has content without your explicit decision) — now also runs during setup, and step 3 shows the offer's live status, including when it needs your decision on the home screen. Localized in English, German, Spanish, and Simplified Chinese.
+- A vault counts as synced only while a device sharing it is connected, so an empty vault with an offline peer shows "Waiting for first sync" ([#94](https://github.com/psimaker/vaultsync/issues/94)).
+- An invalid, duplicate, or own device ID gets an explanation of how to fix it, and QR codes not from Syncthing are rejected at once ([#93](https://github.com/psimaker/vaultsync/issues/93)).
+- Your first shared vault is accepted while the setup screen is still open, with the same safety checks ([#92](https://github.com/psimaker/vaultsync/issues/92)).
 
 ### Security
 
-- **Updated the sync engine's cryptography library and the Go runtime** — `golang.org/x/crypto` 0.51.0 → 0.52.0 ([#80](https://github.com/psimaker/vaultsync/pull/80), resolves all open dependency alerts; the affected SSH code paths are not used by VaultSync) and Go 1.26.4 → 1.26.5, which fixes a publicly disclosed TLS issue ([GO-2026-5856](https://pkg.go.dev/vuln/GO-2026-5856)) in the standard library that the device-to-device sync connections do reach. The self-hosted notify helper picks up the same Go fix with its next release.
+- Syncthing in VaultSync uses Go 1.26.5, which fixes a TLS issue that sync connections reach ([GO-2026-5856](https://pkg.go.dev/vuln/GO-2026-5856)), and `golang.org/x/crypto` 0.52.0 ([#80](https://github.com/psimaker/vaultsync/issues/80)).
+- The notification helper gets the Go 1.26.5 fix with its next release.
 
 ## [1.8.1] — 2026-07-08
 
 ### Added
 
-- **Vaults that aren't syncing yet now show up in the vault list** ([#79](https://github.com/psimaker/vaultsync/issues/79)) — a detected vault without a sync folder used to be invisible: the list stayed empty and only said "No folders syncing yet", which read as if detection were broken. Detected vaults now appear as inactive rows that explain the missing step — share the vault from your computer. Localized in English, German, Spanish, and Simplified Chinese.
+- Vaults that do not sync yet appear in the vault list as inactive rows that explain the missing step ([#79](https://github.com/psimaker/vaultsync/issues/79)).
 
 ### Fixed
 
-- **A leftover `.obsidian` folder no longer makes VaultSync mistake your Obsidian folder for a single vault** ([#79](https://github.com/psimaker/vaultsync/issues/79)) — an earlier whole-folder sync setup could leave a stray `.obsidian` folder at the top level of the Obsidian directory. VaultSync then warned "the folder you selected is itself a vault" when connecting, and the next incoming share would have been proposed to sync into the Obsidian folder itself instead of its own subfolder — putting your existing vaults inside that share's synced tree behind a single confirmation. A folder that contains vaults now always counts as the container, regardless of stray files next to them.
+- A leftover `.obsidian` folder no longer makes VaultSync treat your Obsidian folder as a single vault and sync a share into it ([#79](https://github.com/psimaker/vaultsync/issues/79)).
 
 ## [1.8.0] — 2026-07-07
 
-### Changed
-
-- **The status header no longer says "All Synced" while something needs your attention** ([#66](https://github.com/psimaker/vaultsync/issues/66)) — a share waiting for your decision, a required device offline beyond its grace period, or unresolved conflicts could all sit in the issue list while the header above them kept a green check mark; likewise, a green "Ready" showed before any vault existed. The header now derives from the same issue list the app shows you: it reads "Action Needed" when something waits for you, and "Ready" only when VaultSync could actually accept a share (Obsidian folder connected and a vault exists). Localized in English, German, Spanish, and Simplified Chinese.
-- **Notifications are asked for at the right moment — and explained first** ([#69](https://github.com/psimaker/vaultsync/issues/69)) — the iOS notification permission dialog used to appear unannounced over the still-empty home screen the instant setup completed. VaultSync now asks after your first completed sync, with a card that explains what the notifications are for (conflict alerts); the system dialog appears only when you tap "Enable Notifications", and either decision is final — nothing asks again.
-- **Subscribing to Cloud Relay is an explicit two-step choice** ([#70](https://github.com/psimaker/vaultsync/issues/70)) — tapping a plan used to start the App Store purchase immediately, while the row also showed a navigation chevron as if it merely led to another screen. A tap now only selects a plan; the purchase starts exclusively from the new Subscribe button beneath the plans (Apple's own confirmation sheet still follows, as before).
-- **Onboarding explains the one step that happens on your computer** ([#69](https://github.com/psimaker/vaultsync/issues/69)) — the "Sync your first vault" step said to share the vault from your computer but not how; it now links to the step-by-step guide. The final button is honest too: it reads "Finish Setup Later" until every setup step is actually done, and the help link under "Can't find the Obsidian folder?" is comfortably tappable now.
-
-- **A vault you remove now stays removed** ([#52](https://github.com/psimaker/vaultsync/issues/52)) — as long as another device still shares a removed folder, its share request reappears within moments, and VaultSync used to accept it again automatically — silently undoing the removal. A share whose vault you removed now stays under "Pending Shares" until you accept it yourself. The recovery steps for overlapping vaults are now explicit for the same reason: remove the affected vault, then accept the returning share — nothing is re-added behind your back.
-
 ### Added
 
-- **Choose where a share syncs** ([#52](https://github.com/psimaker/vaultsync/issues/52)) — a new "Choose Vault…" option on every pending share lets you pick an existing *empty* vault (create the vault in Obsidian first, then link the share to it) or create a folder with a name of your choice, instead of the automatic folder named after the share — share names like "Obsidian-Vault-Life" no longer dictate your local vault name. VaultSync remembers the choice: remove the vault and accept the share again, and it returns to the folder you picked — never silently to the automatic one. Locations that overlap another vault's folder are refused at every layer, and only empty vaults can be linked, so two vaults can never mix (the #45 guarantees are untouched). Localized in English, German, Spanish, and Simplified Chinese.
+- "Choose Vault…" on a pending share lets you pick an empty vault or name a new folder, and refuses one that overlaps another vault ([#52](https://github.com/psimaker/vaultsync/issues/52), [#45](https://github.com/psimaker/vaultsync/issues/45)).
+- VaultSync remembers a location picked with "Choose Vault…" when you remove the vault and accept its share again ([#52](https://github.com/psimaker/vaultsync/issues/52)).
+
+### Changed
+
+- A vault you remove stays removed: its returning share waits under Pending Shares until you accept it ([#52](https://github.com/psimaker/vaultsync/issues/52)).
+- The status header says "Action Needed" when something waits for you, and "Ready" only when VaultSync can accept a share ([#66](https://github.com/psimaker/vaultsync/issues/66)).
+- VaultSync asks for notification permission after your first completed sync, with a card that explains it first ([#69](https://github.com/psimaker/vaultsync/issues/69)).
+- Onboarding links to the guide for sharing a vault from your computer, and its last button reads "Finish Setup Later" until setup is done ([#69](https://github.com/psimaker/vaultsync/issues/69)).
+- Tapping a Cloud Relay plan only selects it; the purchase starts from the Subscribe button ([#70](https://github.com/psimaker/vaultsync/issues/70)).
 
 ### Fixed
 
-- **The home-screen widget no longer shows a green check while something needs your attention** ([#73](https://github.com/psimaker/vaultsync/issues/73)) — the widget only knew "all good", "syncing", and "error", so a share waiting for your decision or a required device offline beyond its grace period left the green check standing. The widget status now derives from the same issue list as the in-app header ([#66](https://github.com/psimaker/vaultsync/issues/66)) and shows "Needs Attention" the moment something waits for you.
-- **The widget stays honest after background syncs too** ([#76](https://github.com/psimaker/vaultsync/issues/76)) — a sync running in the background (scheduled refresh, overnight catch-up, or a Cloud Relay wake-up) wrote its result to the widget directly as "all good" or "error", bypassing the issue-derived status above: a successful background run could replace an honest "Needs Attention" — a share still waiting for your decision, a required device still offline — with a false green check until the app was next opened. Background results now run through the same status logic as the app and keep the issues a background sync cannot resolve on its own. A failed background sync also shows "Needs Attention" now, matching what the app itself shows for it, instead of a red "Sync Error".
-- **The widget no longer flashes "Syncing" for a finished sync** ([#77](https://github.com/psimaker/vaultsync/issues/77)) — the moment a sync completed, the widget first received a stale "Syncing" snapshot that a second write corrected an instant later. The completed status is now written once, correctly.
-- **The widget's numbers survive background runs** ([#76](https://github.com/psimaker/vaultsync/issues/76) follow-up) — after a background sync the widget could show "Vaults: 0" and lose the synced-file count, because the numbers were read only after the sync engine had already been shut down; and a failed background run stamped its own time as "last synced" as if it had succeeded. The numbers are now read while the engine is still up, and a failed run keeps the last real sync time instead of its own.
-- **Warning colors are readable in light mode** ([#68](https://github.com/psimaker/vaultsync/issues/68)) — the amber used for warnings and failure explanations was too faint on white backgrounds (below the WCAG contrast minimum); it is now a darker amber that clears it, and all status colors gained dedicated high-contrast variants, so the iOS "Increase Contrast" setting now actually increases their contrast.
-- **The green status color is readable in light mode too** ([#74](https://github.com/psimaker/vaultsync/issues/74)) — same class as the amber above: the light-mode green coloring the "devices connected" line was below the WCAG contrast minimum (3.38:1); it is now a darker green (5.47:1) with a deeper high-contrast variant, so "Increase Contrast" keeps having an effect. Dark mode is unchanged.
-- **Onboarding titles no longer truncate at large accessibility text sizes** ([#67](https://github.com/psimaker/vaultsync/issues/67)) — with very large Dynamic Type (German and Spanish especially), step titles cut off mid-word ("Deinen Obsidian-O…") instead of wrapping.
-- **Small wording and VoiceOver polish** ([#71](https://github.com/psimaker/vaultsync/issues/71)) — a parked share's button now says "Review and Accept" (it used to say "Retry Accept" although the user never attempted anything); the issue-list button drops the "First" qualifier when there is only one pending share; a fully synced vault shows "Up to Date" instead of the contradictory-sounding "Idle"; generic "Error" alert titles are replaced with descriptive ones; and the unreachable-vault card reads as one coherent VoiceOver element. Localized in English, German, Spanish, and Simplified Chinese.
-- **A share can no longer sync into a folder that already contains other files without asking** ([#54](https://github.com/psimaker/vaultsync/issues/54)) — if a folder under your Obsidian directory happened to have the same name as an incoming share (or the folder selected for VaultSync was itself a vault), the share was accepted straight into it — silently combining two sets of files and syncing the result to your other devices. VaultSync now stops before that happens: the share waits under "Pending Shares" with an explanation, and only you can approve the merge — in a dialog that spells out exactly what will be combined and where it will be synced. Approving is right when the folder holds this same vault's earlier notes (for example after removing the vault and accepting it again); for anything else, "Choose Vault…" picks a safe location. Enforced in the sync engine itself as well, so no code path can merge silently. Localized in English, German, Spanish, and Simplified Chinese.
-- **The merge confirmation shows a visible Cancel button on iOS 26 again** ([#64](https://github.com/psimaker/vaultsync/issues/64)) — on iOS 26 the dialog asking whether a share may sync into a folder that already contains files rendered with the red "Merge and Sync" as its only visible button; canceling was possible only by tapping outside the dialog. The vault-removal question was affected the same way, as were the device-removal confirmation (which offered no Cancel at all on iOS 26) and the conflict-resolution confirmation. All four are now standard alerts whose full explanation, destructive action, and Cancel button render on every iOS version (verified on iOS 18 and iOS 26); the wording is unchanged.
-- **Shares are no longer accepted while vault locations are still being checked after launch** ([#56](https://github.com/psimaker/vaultsync/issues/56)) — right after starting, VaultSync briefly re-checks where every vault lives on this iPhone (that is what repairs sync when iOS has moved the app's storage). A share arriving in exactly that window could be judged against the not-yet-repaired locations — in the worst case it took the very folder an existing vault was about to be restored to, mixing the two. All accept decisions — automatic and manual, including the merge confirmation — now wait until that check has finished: automatic accepts simply continue on their own a moment later, and tapping an accept button during the window asks you to try again in a moment. Nothing is ever moved automatically. Localized in English, German, Spanish, and Simplified Chinese.
-- **Waiting shares are picked up right after reconnecting the Obsidian folder** ([#53](https://github.com/psimaker/vaultsync/issues/53)) — after re-selecting the Obsidian folder, a share that had been waiting (for example because the folder connection was broken, or because there was no safe location under the previously selected folder) was not retried until some unrelated event — often not before an app restart. Reconnecting now retries waiting shares immediately — and only after the vault locations have settled against the newly selected folder, so the safety checks judge against current locations, never stale ones.
-- **The "vault folder was moved or deleted" error now explains itself — in your language** ([#65](https://github.com/psimaker/vaultsync/issues/65)) — when a vault's folder was moved, renamed, replaced, or deleted outside VaultSync, the app showed Syncthing's raw English developer text ("folder marker missing …") in every language, paired with a rescan suggestion that cannot help in that situation. The error now explains what happened and how to recover, in plain language: move the folder back, or remove the vault and accept its share again — VaultSync never moves, recreates, or deletes folders on its own. The technical engine text remains available in the details, the "Rescan Failed Vaults" button is no longer offered when no rescan can help, and the troubleshooting guide gained a dedicated section. Localized in English, German, Spanish, and Simplified Chinese.
-- **Opening the app during a background sync no longer shows a stopped engine — or silently stops it** ([#60](https://github.com/psimaker/vaultsync/issues/60)) — when iOS woke VaultSync in the background (scheduled refresh, overnight catch-up, or a Cloud Relay wake-up) and you opened the app while that run was still going, the app failed to attach to the already-running sync engine: the vault list stayed empty and the status looked stopped — and when the background run then finished, it shut the engine down right under the open app, leaving sync dead until the next reopen. The app now adopts the running engine the moment it comes to the foreground: status and vaults load normally, the engine keeps running, and share accepts keep waiting until vault locations have settled, exactly as after a normal start.
-- **The welcome setup no longer shows a "sync already running" error** ([#61](https://github.com/psimaker/vaultsync/issues/61)) — opening or completing setup while a background wake-up had already started the sync engine could surface a confusing error in the very first moments of use. The app now attaches to the running engine instead — at setup start, at setup completion, and on every foreground return, all through the same logic.
-- **The status no longer claims "Ready" while the sync engine is actually stopped** ([#61](https://github.com/psimaker/vaultsync/issues/61)) — in a rare timing window, a finishing background run could stop the engine right under the open app; the header then kept showing a healthy "Ready" although nothing was syncing (your notes were never at risk — sync simply wasn't running). The app now notices the stopped engine within seconds and restarts it once automatically; should it stop again, the status says so honestly and explains how to restart. Localized in English, German, Spanish, and Simplified Chinese.
+- A share no longer syncs into a folder that already holds files without your confirmation, in a dialog that names what will be combined ([#54](https://github.com/psimaker/vaultsync/issues/54)).
+- Shares are not accepted while VaultSync is still checking vault locations after launch, so a share cannot take a vault's folder ([#56](https://github.com/psimaker/vaultsync/issues/56)).
+- The merge, removal, and conflict confirmations show a visible Cancel button on iOS 26 ([#64](https://github.com/psimaker/vaultsync/issues/64)).
+- Waiting shares are retried right after you reconnect the Obsidian folder ([#53](https://github.com/psimaker/vaultsync/issues/53)).
+- Opening the app during a background sync attaches to the running Syncthing instead of showing it stopped or stopping it ([#60](https://github.com/psimaker/vaultsync/issues/60)).
+- Setup no longer shows a "sync already running" error when a background wake-up started Syncthing ([#61](https://github.com/psimaker/vaultsync/issues/61)).
+- The status no longer shows "Ready" while Syncthing is stopped; VaultSync restarts it once and explains if it stops again ([#61](https://github.com/psimaker/vaultsync/issues/61)).
+- The "vault folder was moved or deleted" error explains in your language how to recover, and no longer offers a rescan that cannot help ([#65](https://github.com/psimaker/vaultsync/issues/65)).
+- The widget shows "Needs Attention" while something waits for you, instead of a green check ([#73](https://github.com/psimaker/vaultsync/issues/73), [#66](https://github.com/psimaker/vaultsync/issues/66)).
+- Background syncs no longer replace the widget's "Needs Attention" with a green check, and a failed background sync shows "Needs Attention" ([#76](https://github.com/psimaker/vaultsync/issues/76)).
+- The widget keeps its vault and file counts after a background sync, and a failed run keeps the last real sync time ([#76](https://github.com/psimaker/vaultsync/issues/76)).
+- The widget no longer flashes "Syncing" after a sync completes ([#77](https://github.com/psimaker/vaultsync/issues/77)).
+- The warning amber meets WCAG contrast in light mode, and Increase Contrast deepens all status colors ([#68](https://github.com/psimaker/vaultsync/issues/68)).
+- The green status color meets WCAG contrast in light mode ([#74](https://github.com/psimaker/vaultsync/issues/74)).
+- Onboarding titles wrap instead of being cut off at large text sizes ([#67](https://github.com/psimaker/vaultsync/issues/67)).
+- A parked share's button reads "Review and Accept", a synced vault shows "Up to Date" instead of "Idle", and alerts have descriptive titles ([#71](https://github.com/psimaker/vaultsync/issues/71)).
 
 ## [1.7.2] — 2026-07-07
 
 ### Fixed
 
-- **A new vault can no longer end up *inside* an existing vault** ([#45](https://github.com/psimaker/vaultsync/issues/45) follow-up) — when the folder selected for VaultSync was itself a vault (instead of the Obsidian folder that contains your vaults), 1.7.1 gave a second share a subfolder *inside* that vault. Obsidian then treated the new vault as part of the old one, and the outer vault synced the inner vault's notes to its own devices — deleting that stray copy anywhere would have deleted the inner vault everywhere. Folder locations that overlap an existing vault's folder are now refused at every layer (share auto-accept, the sync engine itself), and the app explains the fix: select the folder that *contains* your vaults ("On My iPhone" → "Obsidian") — every new share then syncs into its own folder next to the others.
-- **Vaults already nested by 1.7.1 are now caught and paused** — the launch-time shield that catches same-folder merges now also detects one vault's folder lying inside another's, pauses both once to stop the mixing, and shows a critical "One Vault Is Nested Inside Another" prompt with the recovery steps (re-select the container folder, remove the inner vault so it is re-added into its own folder, and only then clean up the leftover copy). Localized in English, German, Spanish, and Simplified Chinese.
-- **Re-selecting a different Obsidian folder no longer tries to re-point healthy vaults** — after changing VaultSync's Obsidian folder, the launch-time path repair could try to move a vault that was still syncing fine onto the newly selected location (the engine's safety marker check blocked it, but it retried with a warning on every launch). A vault whose folder is alive on disk now always keeps its location, and its stored position is refreshed from reality instead.
-- **Picking a single vault as the Obsidian folder now says so up front** — selecting a folder that is itself a vault still works for that one vault, but the app now explains immediately that additional vaults will need the containing folder, instead of failing later when the second share arrives.
+- A new vault can no longer end up inside an existing vault when the selected folder is itself a vault ([#45](https://github.com/psimaker/vaultsync/issues/45)).
+- Vaults that 1.7.1 already nested are paused once, with a "One Vault Is Nested Inside Another" prompt and the recovery steps.
+- Selecting a different Obsidian folder no longer tries to re-point vaults that still sync.
+- Selecting a single vault as the Obsidian folder explains at once that more vaults need the folder that contains them.
 
 ## [1.7.1] — 2026-06-15
 
-### Fixed
-
-- **Multiple vaults from one server no longer merge into the same folder** ([#45](https://github.com/psimaker/vaultsync/issues/45)) — when a server shared more than one vault, the second vault could be assigned the same local location as the first, so Syncthing merged their contents and pushed the mixed result back to both peers — silently. Each vault now always syncs into its own folder under your Obsidian directory, and two vaults can never be pointed at the same location (a same-named second vault gets its own distinct folder instead of being merged). Existing single-vault setups are unchanged.
-- **Vaults an older version already merged into one folder are now caught and paused** ([#45](https://github.com/psimaker/vaultsync/issues/45)) — the change above stops *new* collisions, but a device that had already merged two vaults onto one folder under 1.6.0 or 1.7.0 kept mixing them on every sync. VaultSync now detects that on launch, pauses the affected vaults once to stop the bleeding (and never re-pauses one you deliberately resume to recover), and shows a clear, critical prompt for separating them: remove the affected vault and it is re-added into its own folder — restore the clean copy on your computer first if the files are already mixed. Localized in English, German, Spanish, and Simplified Chinese.
-- **Pasting a block of sync filters now works** ([#43](https://github.com/psimaker/vaultsync/issues/43)) — the Sync Filters "Add pattern" field was single-line, so pasting a multi-line list of patterns collapsed into one unusable entry — and because such a paste usually begins with a `//` comment, it silently matched nothing. The field is now multi-line and adds **one pattern per line**: blank lines and `//` comments are skipped, and patterns that contain spaces stay intact.
-- **Editing one filter no longer reshuffles the rest** — removing a custom pattern, or turning off a detected one, used to rewrite the entire `.stignore` in an arbitrary order. Syncthing applies patterns top to bottom (so an earlier `!`-include can override a later rule), so the original line order is now preserved on every change.
-
 ### Changed
 
-- **More reliable local discovery on the same Wi-Fi** — now that Apple has approved the multicast networking entitlement, VaultSync uses multicast for Syncthing's local peer discovery, so your other devices on the same network are found directly and quickly instead of leaning on global discovery or a relay. This completes the local-network work started in 1.7.0 (the Local Network permission and direct dialing).
+- Devices on the same Wi-Fi are found directly through Syncthing's multicast local discovery.
+
+### Fixed
+
+- Several vaults from one server no longer merge into the same folder; each vault syncs into a folder of its own ([#45](https://github.com/psimaker/vaultsync/issues/45)).
+- Vaults that 1.6.0 or 1.7.0 already merged are paused once, with a prompt that explains how to separate them ([#45](https://github.com/psimaker/vaultsync/issues/45)).
+- Editing one sync filter keeps the order of the others in `.stignore`.
+- Pasting several sync filters adds one pattern per line and skips blank lines and `//` comments ([#43](https://github.com/psimaker/vaultsync/issues/43)).
 
 ## [1.7.0] — 2026-06-12
 
 ### Added
 
-- **Settings conflicts now resolve themselves** — conflicts in Obsidian's app settings and plugin state (anything inside `.obsidian/`) are resolved automatically, the newest version wins. These files change constantly on every device and were the main source of "Conflicts Need Resolution" noise; your notes are never touched — a real note conflict still waits for your decision. Runs during normal use and before background-sync notifications, so the iPhone no longer lights up for conflicts the app can settle on its own. Opt out anytime in Settings → Conflicts. Localized in English, German, Spanish, and Simplified Chinese.
+- Conflicts inside `.obsidian/` are resolved automatically by keeping the newest version; note conflicts still wait for you, and Settings → Conflicts turns this off.
 
 ### Changed
 
-- **Cloud Relay now reads as the one-step setup it is** — the in-app server setup screen leads with the single installer line and folds the manual `docker run` path into a collapsed "Manual & advanced setup" section that links to the full guide; the Relay pitch and the "not active yet" state now say plainly that a single line on your server finishes the job. The README and the helper guide follow the same shape: the one-liner front and center, every manual path (Docker Compose, `docker run`, prebuilt binaries, environment variables) behind expandable sections. Localized in English, German, Spanish, and Simplified Chinese.
-- **Calmer conflict counts** — the home-screen issue banner, vault badges, and conflict notifications now count conflicted *files* instead of every conflict copy, so one churn-prone file with many saved copies no longer reads as "10 conflicts" when there is a single decision to make.
-
-- **Much faster reconnect after a cold start** — three layers: the app now asks for the iOS *Local Network* permission — without it, iOS blocks direct connections to devices on the same Wi-Fi and that traffic detours through a relay; VaultSync remembers where each device was last reached and dials that address immediately on launch instead of waiting for a discovery round trip; and the embedded sync engine retries failed dials every second (was 5 s) while warming up and gives up on dead addresses twice as fast, so the relay fallback kicks in sooner when it is genuinely needed.
-- **A calm launch instead of false alarms** — reconnecting after a cold start is normal warm-up, and the app now treats it that way. The status header keeps its positive state with a small spinner and "Connecting to *device*…" instead of switching to "Reconnecting…"; the dashboard shows a neutral "Connecting to devices…" instead of an orange "0 of 1 devices connected"; and the Devices list shows a spinner + "Connecting…" while a reconnect is in progress. A device that stays away reads as a neutral gray "Offline" (the ✕ badge is gone — disconnected peers are a normal state for an offline-first sync tool), and paused devices are labeled "Paused". After a cold start, nothing is reported as a problem for 60 seconds (mid-session disconnects keep the 30-second window). Localized in English, German, Spanish, and Simplified Chinese.
-- **Smoother launch** — the sync engine's startup work (certificates, config, index database) no longer runs on the UI thread.
+- The server setup screen leads with the one-line installer and moves the manual `docker run` path into an advanced section.
+- The issue banner, vault badges, and notifications count conflicted files, not conflict copies.
+- VaultSync asks for Local Network permission and dials each device's last known address at once, so it reconnects faster after a cold start.
+- Syncthing retries failed connections every second while starting, so the relay fallback starts sooner.
+- Reconnecting after a cold start shows "Connecting to devices…" instead of a warning, and an absent device reads as a gray "Offline".
+- No connection problem is reported for 60 seconds after a cold start.
+- Launch is smoother because Syncthing's startup work no longer runs on the UI thread.
 
 ## [1.6.0] — 2026-06-10
 
 ### Added
 
-- **Cloud Relay server setup is now one line** — `curl -fsSL https://vaultsync.eu/notify.sh | sh` on the server replaces the edit-this-command Docker snippet: the installer finds Syncthing's `config.xml` on its own, runs the helper as exactly the user that owns it (the #1 setup failure), starts it via Docker — or, without Docker, installs a prebuilt binary behind a systemd service (Linux) or launchd agent (macOS) — and finishes with the helper's `--doctor` preflight so problems surface immediately with the fix spelled out. Skeptics can append `--dry-run` to preview every action without changing anything. The in-app setup screen now leads with the one-liner; the manual `docker run` command remains as the alternative. Localized in English, German, Spanish, and Simplified Chinese.
-- **Prebuilt `vaultsync-notify` binaries** — every `notify-v*` release now ships static helper binaries for linux/amd64, linux/arm64, macOS (Intel and Apple silicon), and Windows, with a `SHA256SUMS` file — running the helper without Docker no longer requires a Go toolchain.
-- **Helper permission errors now spell out the exact fix** — when the helper cannot read `config.xml`, the error names the file's actual owner and the exact `-u uid:gid` flag to use, instead of a generic "match the owner" hint (it also resolves the owner through an unreadable config directory).
-- **Missed wake-ups now catch up on their own** — A device that misses a Cloud Relay wake-up (offline too long, push expired) no longer stays stale until the next vault change: the server helper (`vaultsync-notify`) now re-sends a wake-up on a slow cadence while any of your devices still needs data (default every 6 hours; `STALE_RETRIGGER_SECONDS`, `0` disables). Fully synced devices never cause a push, and a wake-up that is already on its way is never duplicated.
-- **Overnight catch-up sync** — VaultSync now also schedules a long-running background task that iOS runs while the iPhone is charging with a network connection — typically overnight. It gets a multi-minute budget instead of the ~30 seconds of a normal background refresh, so large catch-ups complete on the charger instead of timing out.
-- **See what Cloud Relay actually delivers** — Relay Diagnostics now counts the wake-ups received in the last 7 days (stored only on your device, never reported anywhere), warns live when Low Power Mode is deferring silent pushes, and explains the most common silent killer: force-quitting VaultSync from the app switcher stops all wake-ups until the next manual launch. Localized in English, German, Spanish, and Simplified Chinese.
-- **Instant iPhone → server uploads, automated** — A new guide ([docs/instant-upload.md](docs/instant-upload.md)) shows the one-time Shortcuts automation that opens VaultSync every time you leave Obsidian, so your edits reach the server seconds after you close the app. The home-screen and lock-screen widgets are already tap-to-sync.
+- Cloud Relay server setup is one line, `curl -fsSL https://vaultsync.eu/notify.sh | sh`, which runs the helper with Docker or as a service; `--dry-run` previews it.
+- Every `notify-v*` release ships `vaultsync-notify` binaries for Linux, macOS, and Windows with a `SHA256SUMS` file.
+- When the notification helper cannot read `config.xml`, the error names the file's owner and the exact `-u uid:gid` flag to use.
+- The notification helper re-sends a wake-up every 6 hours while a device still needs data; `STALE_RETRIGGER_SECONDS` changes the interval, and `0` turns it off.
+- VaultSync schedules a longer background sync that iOS runs while the iPhone charges on a network, typically overnight.
+- Relay Diagnostics counts the wake-ups received in the last 7 days, stored only on your device, and warns when Low Power Mode defers them.
+- A new guide shows a Shortcuts automation that opens VaultSync whenever you leave Obsidian, so your edits reach the server seconds later.
 
 ### Changed
 
-- **A calmer, more consistent home screen** — the dashboard's Cloud Relay hints, sync errors, and the Obsidian connection prompt now share the app's standard card and row styles, and every error card carries a real action button instead of prose directions. Vaults get the same full-size status treatment as devices, with conflict counts as a clear badge.
-- **Friendlier first run** — "no vaults yet" and "no devices yet" are now proper empty-state screens with guidance and an **Add Device** button; adding a device moved to the navigation bar of the Devices tab.
-- **The Cloud Relay offer no longer switches tabs on its own** — after your first successful sync it appears as a dismissable card on the Sync tab (**View Cloud Relay** / **Not now**) instead of pulling you out of what you were doing.
-- **Tappable setup checklist** — checklist steps with an in-app fix (connect your Obsidian folder, add a device, open the Relay tab) now carry a button that takes you straight there.
-- **Design and accessibility polish** — onboarding, badges, spacing, and monospaced text now come from the shared design tokens (correct in light, dark, and increased-contrast mode), action buttons meet the 44pt touch-target minimum, renaming a device shows a saved confirmation, and the widget's last-sync time is labeled for VoiceOver. Localized in English, German, Spanish, and Simplified Chinese.
-- **Honest self-hosted relay documentation** — The relay specification no longer advertises a free self-hosted relay tier as roadmap. It now explains the real constraint: Apple's push service only accepts wake-ups for the App Store app signed with VaultSync's own key, which can never be distributed. Building the entire stack from source with your own Apple Developer account remains possible under MPL-2.0.
+- The Cloud Relay offer after your first sync appears as a card on the Sync tab instead of switching tabs.
+- The home screen's Cloud Relay hints, errors, and Obsidian prompt use the app's standard cards, and every error card has an action button.
+- Empty vault and device lists show guidance and an Add Device button, which moved to the Devices tab's navigation bar.
+- Setup checklist steps with an in-app fix carry a button that leads there.
+- Action buttons meet the 44 pt touch-target minimum, renaming a device confirms the save, and the widget's last-sync time has a VoiceOver label.
+- The relay specification no longer lists a free self-hosted relay as planned, and explains why Apple's push service rules it out.
 
 ## [1.5.1] — 2026-06-01
 
 ### Added
 
-- **Cloud Relay activates itself** — after you subscribe, VaultSync registers your devices with the relay automatically, and the server helper (`vaultsync-notify`) now confirms activation on its own: the moment it starts it sends one wake-up, and the app flips to **Cloud Relay active** on its own the moment that wake-up arrives — no extra step or change needed. A reactivation card reaches subscribers whose server has never woken their iPhone, and the Cloud Relay screen shows honest live states — **not active yet**, **active**, or **went quiet** — instead of guessing. Localized in English, German, Spanish, and Simplified Chinese.
-- **No API key to copy when setting up the server helper** — `vaultsync-notify` reads the Syncthing API key (and address) straight from Syncthing's `config.xml`, so server setup no longer asks you to open the Syncthing web UI and paste a key. The in-app command and `docker compose up -d` are key-free; running next to Syncthing, the only value you supply is the relay URL (which stays explicit, so the helper never wakes a relay you didn't choose). A first-boot wait lets the helper ride out a fresh `docker compose up` while Syncthing is still writing its config.
-
-### Fixed
-
-- **A vault stuck on "VaultSync cannot access this folder" can now recover** ([#25](https://github.com/psimaker/vaultsync/issues/25)) — iOS can change an app's private storage location (on reinstall, restore, or device migration), which left an older vault pointing at a path that no longer exists and stuck in a permanent error with no way out. VaultSync now re-derives every vault's location from your Obsidian folder each time it starts: a change to the app's own storage is repaired automatically, and after a device restore or migration you reconnect the Obsidian folder once and every vault is rebased onto its existing data — no re-download and no lost history. A vault that still can't be reached shows a clear **Remove this vault** (and, where possible, **Reconnect to Obsidian**) instead of an inert error, and every vault detail screen gained a **Remove Vault** action. Localized in English, German, Spanish, and Simplified Chinese.
+- Cloud Relay activates itself: VaultSync registers your devices, and the helper sends one wake-up when it starts to confirm activation.
+- The Cloud Relay screen shows "not active yet", "active", or "went quiet", and a card reaches subscribers whose server never woke their iPhone.
+- `vaultsync-notify` reads the Syncthing API key and address from `config.xml`, so server setup no longer asks for an API key.
 
 ### Changed
 
-- **Sync Filters are safer to write** — applying the default ignore patterns now reads, merges, and writes your `.stignore` in one step and refuses to write if it can't first read the current rules, so a transient read error can never overwrite your custom filters with just the defaults.
+- Applying the default sync filters reads and merges `.stignore` first and refuses to write when it cannot read it, so a read error cannot overwrite your filters.
+
+### Fixed
+
+- A vault stuck on "VaultSync cannot access this folder" after iOS moved the app's storage recovers on the next start ([#25](https://github.com/psimaker/vaultsync/issues/25)).
+- After a restore or migration, reconnecting the Obsidian folder once brings every vault back onto its existing data, with no new download ([#25](https://github.com/psimaker/vaultsync/issues/25)).
+- A vault that still cannot be reached offers "Remove this vault", and every vault's screen has a Remove Vault action ([#25](https://github.com/psimaker/vaultsync/issues/25)).
 
 ## [1.5.0] — 2026-05-31
 
 ### Added
 
-- **A complete visual redesign** — VaultSync moves to a coherent design system: a single brand accent (instead of stray system blue), a status palette that resolves correctly in light and dark mode, and a shared component kit used across the app and the home-screen widget.
-- **Tabbed home screen** — the single overloaded screen is split into **Sync**, **Devices**, and **Cloud Relay** tabs, led by a persistent status header that states one glanceable truth ("All Synced" / "Syncing…" / "Needs Attention").
-- **Onboarding that does it for you** — onboarding steps now launch the real task (choose your Obsidian folder, pair a device, scan a QR code) and turn green as you complete them, instead of describing setup in prose.
-- **Guided Cloud Relay server setup** — Cloud Relay needs a small helper (`vaultsync-notify`) on your server, and the app now says so clearly. A new **Set Up Your Server** screen explains the step and offers a copyable one-line command (with the relay URL pre-filled); it appears right after you subscribe and from the Cloud Relay tab. Localized in English, German, Spanish, and Simplified Chinese.
-- **Yearly Cloud Relay plan** — Cloud Relay is now available as a yearly subscription in addition to monthly, at a lower effective monthly price. Both prices are read from StoreKit and shown correctly per storefront.
-- **In-context Cloud Relay offer** — After your first successful sync, VaultSync offers Cloud Relay in context (with a one-tap path into server setup), and the home screen shows an unobtrusive upgrade row for non-subscribers.
+- A new design with one accent color, status colors for light and dark mode, and shared components across the app and the widget.
+- The home screen has Sync, Devices, and Cloud Relay tabs under a status header.
+- Onboarding steps start the real task, such as choosing the Obsidian folder or pairing a device, and turn green when done.
+- A Set Up Your Server screen explains the Cloud Relay helper and offers a one-line command with the relay URL filled in.
+- Cloud Relay is available as a yearly subscription besides the monthly one.
+- After your first sync, VaultSync offers Cloud Relay, and the home screen shows non-subscribers an upgrade row.
 
 ### Changed
 
-- **Cloud Relay has its own tab** — Cloud Relay moved out of Settings into a dedicated tab that brings the subscribe offer, server-helper setup, delivery status, diagnostics, and manage-subscription together. When you're not subscribed it leads with a focused, privacy-first pitch — a tiny wake-up on top of your already-free peer-to-peer sync, not cloud storage — and lists the monthly plan first with the yearly plan shown as savings.
-- **Status is never color-only** — every sync state pairs an icon and a text label with its color, so it is clear for VoiceOver and color-blind users and reads identically on the home screen, the activity log, and the widget.
-- **Clearer conflict resolution and honest progress** — Keep This / Keep Both / Keep Other are full-width buttons that always confirm before changing any files (previously "Keep Both" applied with none); the home screen lists your actual Obsidian vaults instead of the raw sync folder; and the vault rescan reflects the real scan state instead of a fixed timer.
-- **Honest Cloud Relay status** — The setup checklist and the Cloud Relay tab no longer call Cloud Relay "ready" just because you subscribed. They now reflect real delivery: *waiting for your server* until a wake-up actually arrives, then *delivering wake-ups*.
-- **Cloud Relay monthly price** — The monthly price was raised; the app always shows the live, storefront-correct price from StoreKit and never hard-codes an amount.
-- **Verified subscriptions** — The relay now verifies the App Store signed transaction against Apple's certificate chain and enforces the subscription expiry server-side, so an expired or cancelled subscription stops receiving wake-ups.
+- Conflict buttons always confirm before changing files; before, Keep Both applied without asking.
+- Cloud Relay has its own tab with the subscription, server setup, delivery status, and diagnostics.
+- Every sync state pairs an icon and a label with its color, for VoiceOver and color-blind users.
+- The home screen lists your Obsidian vaults, and the vault rescan shows the real scan state.
+- Cloud Relay shows "waiting for your server" until a wake-up arrives, instead of "ready" after you subscribe.
+- The monthly Cloud Relay price is higher, and the app shows the App Store price for your storefront.
+- The relay checks the App Store transaction with Apple, so an expired or cancelled subscription stops receiving wake-ups.
 
 ### Fixed
 
-- **Cloud Relay server helper no longer crash-loops** — when a subscription is inactive the relay replies with a 4xx; the `vaultsync-notify` helper treated that as fatal and, under `restart: unless-stopped`, restarted in a loop. It now logs the response and keeps running.
-- **The widget can't show a false "all good"** — an unrecognised sync status now surfaces as *needs attention* instead of silently falling back to the green idle state, and the widget gained VoiceOver labels.
-- **Localization** — the redesign's new strings are translated to German, Spanish, and Simplified Chinese with full key parity across all four languages, and existing translation errors and relay terminology drift were corrected.
-- **iPhone and iPad both get wake-ups** — When an iPhone and iPad shared the same server, they could displace each other's push registration so only one received Cloud Relay wake-ups. Both are now kept, and tokens Apple reports as invalid are cleaned up automatically.
+- The notification helper no longer restarts in a loop when the relay rejects an inactive subscription.
+- The widget shows "needs attention" for an unknown status instead of a green check, and has VoiceOver labels.
+- German, Spanish, and Simplified Chinese translations cover all new strings, with earlier errors corrected.
+- An iPhone and an iPad on the same server both receive Cloud Relay wake-ups.
 
 ## [1.4.0] — 2026-05-30
 
 ### Added
 
-- **Turn off conflict notifications** ([#10](https://github.com/psimaker/vaultsync/issues/10)) — A new Settings → Notifications toggle mutes the sync-conflict banner without touching anything else. It gates only the banner, so Cloud Relay wake-ups and background sync keep working, and turning it off no longer requires disabling iOS notifications for the whole app. Defaults on; existing installs keep their current behaviour.
-- **Support VaultSync** — An optional "Support VaultSync" section in Settings offers two one-time contributions (Small and Big). They unlock nothing — VaultSync stays fully functional without them — and you can contribute as often as you like. Localized for English, German, Spanish, and Simplified Chinese.
-- **Spanish localization** — VaultSync is now fully localized in Spanish (`es`), joining English, German, and Simplified Chinese across the app and the home-screen widget.
+- Settings → Notifications can turn off the conflict banner without affecting Cloud Relay or background sync ([#10](https://github.com/psimaker/vaultsync/issues/10)).
+- Settings offers two optional one-time contributions, which unlock nothing.
+- VaultSync and its widget are available in Spanish.
 
 ### Changed
 
-- **Cloud Relay price shown correctly per region** — The subscribe button and the subscription details previously mixed the localized App Store price with a hard-coded "$0.99/month", so non-US storefronts saw two different currencies. Both now show a single price taken straight from StoreKit (for example "0,99 € / month" or "A$1.99 / month"), so the displayed price is always correct for the user's storefront.
-- **Clearer Support and Cloud Relay wording** — The Settings → Support footer now frames a contribution around keeping VaultSync independent, open-source (MPL-2.0), and ad-free — it still unlocks nothing. The Cloud Relay description explains the silent-push wake-up more plainly and honestly: changes on your server wake the app the moment they happen so incoming sync feels instant, and the relay only sends a wake-up signal — it never sees your notes. The German, Spanish, and Simplified Chinese translations were polished for terminology and punctuation consistency in the same pass.
+- The Cloud Relay price appears once, in your App Store currency, instead of beside a fixed US dollar amount.
+- The Support and Cloud Relay texts are clearer, and the German, Spanish, and Chinese translations are more consistent.
 
 ### Fixed
 
-- **Conflict notifications no longer spam the screen** ([#10](https://github.com/psimaker/vaultsync/issues/10)) — The conflict banner was posted with a fresh identifier on every background sync that reached idle, so iOS never coalesced them: the same "28 conflicts" message re-lit the screen over and over and drained battery. VaultSync now uses a stable notification that replaces itself in place, only alerts (with sound) when the conflict count actually grows, refreshes quietly when it shrinks, and clears when the last conflict is resolved.
-- **Disabling notifications no longer reports Cloud Relay as broken** ([#10](https://github.com/psimaker/vaultsync/issues/10)) — Silent push wake-ups do not need alert permission, but the app used to flag APNs/relay as "failed" purely because notifications were turned off, cascading a misleading "relay broken" message across diagnostics. Relay health is now judged from the things that actually matter (subscription, APNs token, provisioning, and a recent silent-push trigger), and the alert-permission state is shown as a separate, informational row.
-- **More reliable background sync** — Two background wake-ups that fired at the same time could tear down each other's sync mid-transfer; a single-flight guard now prevents that. The silent-push time budget is measured from the start of the run so long setups can't overrun iOS's window and get future wake-ups throttled. And a folder stuck in an error state no longer spins out the full background deadline or raises a misleading "Background Sync Timed Out".
-- **Localized conflict notification text** — The conflict banner body was English-only on German and Simplified Chinese devices; it is now translated.
-
----
+- The conflict notification replaces itself instead of repeating, alerts only when the count grows, and clears when the last conflict is resolved ([#10](https://github.com/psimaker/vaultsync/issues/10)).
+- Turning off notifications no longer makes Cloud Relay look broken in diagnostics ([#10](https://github.com/psimaker/vaultsync/issues/10)).
+- Two background wake-ups at the same time no longer interrupt each other's sync, and a folder in an error state no longer causes "Background Sync Timed Out".
+- The conflict notification is translated into German and Simplified Chinese.
 
 ## [1.3.2] — 2026-05-23
 
 ### Fixed
 
-- **Skip on iPhone now actually skips returning conflicts** ([#8](https://github.com/psimaker/vaultsync/issues/8)) — Tapping "Always skip on this iPhone" in the conflict resolver previously added only the original file's path to `.stignore`, so a fresh `sync-conflict-…` copy with a new timestamp would arrive from the desktop and the conflict reappeared. The Skip flow now also writes a `<path>.sync-conflict-*` glob, deletes any conflict copies of the file already sitting in the vault, and rescans so the conflict disappears from the Sync Issues list immediately. The Sync Filters → Custom Patterns list groups the pair as a single row with a "+ conflict copies" caption.
-- **"Reconnecting…" replaces the transient "device disconnected" warning** — When VaultSync resumes after the app has been away from the foreground for a while, the home screen no longer briefly flashes a "1 Required Device Is Disconnected" warning while the embedded Syncthing process is still rebuilding its connection. Instead, the sync status reads "Reconnecting…" with a calm system spinner for up to 30 seconds. If the peer is genuinely offline beyond that window, the existing warning surfaces normally.
-
----
+- "Always skip on this iPhone" also ignores future conflict copies of the file and removes existing ones, so the conflict no longer returns ([#8](https://github.com/psimaker/vaultsync/issues/8)).
+- After you return to the app, the status reads "Reconnecting…" for up to 30 seconds instead of warning that a device is disconnected.
 
 ## [1.3.1] — 2026-05-17
 
-### Fixed
-
-- **Conflict button no longer also opens the browser** ([#6](https://github.com/psimaker/vaultsync/issues/6)) — Tapping "Resolve Conflicts" in the home-screen Sync Issues section pushed the conflict list **and** opened Safari at the same time, because the "Learn how to fix" link shared a list row with the navigation control. The link is now a dedicated button that consumes the tap, so the two gestures no longer collide. The same pattern was rolled out to every "Learn how to fix" spot in the app.
-- **Missing German and Simplified Chinese translations for Sync Issue titles** — Strings like "1 Conflict Needs Resolution" appeared in English on non-English locales because the keys were absent from `Localizable.strings`. Added the missing entries for all four issue kinds (folder errors, disconnected devices, pending shares, conflicts).
-
 ### Changed
 
-- **Home screen reads as content, not chrome** — The large "VaultSync" navigation title is gone; the bar stays inline so the dashboard and vault list lead the eye.
-- **Device list shows just the name** — The long Syncthing Device ID no longer appears under each peer on the home screen. Tap a device to see the full ID in the detail view.
-- **Cloud Relay settings declutter** — Per-device provisioning rows are now hidden when the device is already provisioned, so only devices that need attention surface. The "Retry Provisioning" button has been removed from Settings; the same action stays available in Relay Diagnostics where the other advanced controls live.
-- **Settings → This Device tightened** — The standalone Device ID display has been removed. The "Copy Device ID" button is sufficient on its own.
+- The home screen drops the large navigation title.
+- The device list shows only names; a device's ID is on its detail screen.
+- Cloud Relay settings show only devices that need provisioning, and Retry Provisioning moved to Relay Diagnostics.
+- Settings → This Device keeps the Copy Device ID button and drops the ID display.
 
----
+### Fixed
+
+- Tapping Resolve Conflicts no longer also opens Safari ([#6](https://github.com/psimaker/vaultsync/issues/6)).
+- Sync Issue titles are translated into German and Simplified Chinese.
 
 ## [1.3.0] — 2026-05-11
 
 ### Added
 
-- **Pull-to-refresh on the main screen** — Swipe down on the vault list to trigger an immediate sync, the same gesture you use in Mail or Files. Useful when you've just edited a note in Obsidian and want it on your desktop right away.
-- **Automatic rescan when returning to VaultSync** — If you've been away from the app for more than five seconds, opening it again triggers a fresh scan of your vaults. The "close VaultSync and reopen it" workaround is no longer needed to see recent edits sync through.
+- Pull down on the vault list to sync right away.
+- Returning to VaultSync after more than five seconds starts a fresh scan of your vaults.
 
 ### Changed
 
-- **Faster fallback rescan interval** — The safety-net rescan that catches changes the iOS file-system watcher misses (for example edits made in Obsidian's sandbox while VaultSync is in the background) now runs every minute instead of every hour. Existing vaults are migrated on first launch; vaults with a user-customised interval keep their value.
-
----
+- The fallback rescan runs every minute instead of every hour; vaults with a custom interval keep it.
 
 ## [1.2.0] — 2026-05-09
 
 ### Added
 
-- **Sync Filters per vault** — A new "Sync Filters" screen on each vault's detail page lets you toggle preset ignore-pattern groups in plain language: Workspace state, Trash, Git repository, macOS metadata (`.DS_Store`), Copilot index, and Obsidian app cache. No need to learn `.stignore` syntax to skip the obvious stuff.
-- **Vault scan with size figures** — When you open Sync Filters, VaultSync scans the folder for known heavy directories (`.git`, `.copilot-index`, `node_modules`, `.obsidian/cache`) and shows their actual size in MB and file count. "Git repository — 45.2 MB, 1,847 files" makes the choice concrete. Matches are aggregated across all vault subdirectories in multi-vault Obsidian-root setups.
-- **Always skip on this iPhone** — A new menu item in the conflict resolver lets you add the conflicting file's exact path to the folder's ignore list with one tap. The fastest way from "this file conflicts every time" to a permanent fix.
-- **First-run recommendation sheet** — On first opening a vault's detail screen, a sheet pre-checks the recommended presets (Workspace state + Trash) and any heavy folders the scan found. Done applies everything; Skip dismisses without changes. Shown once per vault.
-- **Custom patterns editor** — A section in Sync Filters for free-form `.stignore` patterns with swipe-to-delete and a footer link to the Syncthing pattern docs.
-- **Sync Filters localization** — All new strings translated to English, German, and Simplified Chinese.
+- Each vault has a Sync Filters screen with preset groups such as Workspace state, Trash, Git repository, and `.DS_Store`.
+- Sync Filters shows the size and file count of heavy folders such as `.git` and `node_modules`.
+- "Always skip on this iPhone" in the conflict resolver adds the file to the vault's ignore list.
+- The first time you open a vault, a sheet suggests the recommended filters and the heavy folders to skip.
+- A custom patterns editor takes free-form `.stignore` patterns.
+- Sync Filters is available in English, German, and Simplified Chinese.
 
 ### Changed
 
-- **Default ignore patterns** — Now derived from the new `IgnorePreset.recommended` set (Workspace state + Trash) instead of being hardcoded. Existing vaults keep their current `.stignore` lines untouched; the new UI just shows the corresponding presets as already-active.
-
----
+- Existing vaults keep their `.stignore` lines, and Sync Filters shows the matching presets as active.
 
 ## [1.1.0] — 2026-04-22
 
 ### Added
 
-- **Localized setup surfaces** — The new onboarding and setup-status copy now ships in English, German, and Simplified Chinese.
+- Onboarding and setup status are available in English, German, and Simplified Chinese.
 
 ### Changed
 
-- **Calmer first launch** — First-run onboarding is now a short, informational 2-screen introduction. Real setup stays on the VaultSync home screen, where pairing, pending shares, vault activity, and sync status already live.
-- **Setup Guide -> Setup Status** — Settings now open a live setup-status and troubleshooting view instead of the old onboarding-style guide. It focuses on essential sync readiness and points users back to the home screen for action.
-- **More honest vault-sync status** — A pending share no longer counts as “done”. Setup Status now keeps vault syncing marked as needing attention until at least one vault is actually active.
-- **Cleaner Settings** — Discovery controls were removed from Settings to reduce noise. Discovery remains enabled by default.
-- **iOS support messaging corrected** — Project docs and release metadata now consistently reflect VaultSync’s iOS/iPadOS 18+ support, while `BGContinuedProcessingTask` remains an iOS 26+ enhancement when available.
+- First-run onboarding is a short two-screen introduction, and setup happens on the home screen.
+- Settings opens a live Setup Status view instead of the old setup guide.
+- Setup Status shows vault syncing as needing attention until a vault is active, not when a share is only pending.
+- Discovery controls are removed from Settings; discovery stays on.
+- The documentation names iOS and iPadOS 18 as the minimum, with continued background processing on iOS 26 and later.
 
 ## [1.0.2] — 2026-04-12
 
-### Fixed
-
-- **Silent-push sync reliability** — Silent pushes from Cloud Relay are now reliably acted upon even after iOS has suspended the process. A stale lifecycle lock previously caused the background sync handler to skip the bridge restart, leaving dead TCP sockets unreconnected. Pushes delivered but never produced a sync.
-- **Direct homeserver edits now wake iPhone again** — `vaultsync-notify` no longer relies on `ItemFinished` alone. It now triggers on real outgoing-change markers (`LocalIndexUpdated`) and on `FolderCompletion` only when a peer is actually behind, so edits made directly on the homeserver once again produce a silent push without reintroducing the old `StateChanged` push storm.
-- **Silent-push recovery fallback** — The iOS background sync path now treats folder rescans as the fast path, but if a silent push produces no real peer or sync activity within a short window it force-restarts the embedded Syncthing bridge and retries inside the same background execution budget. This closes the remaining gap where APNs delivery succeeded but Syncthing stayed on dead suspended sockets.
-- **iOS suspend grace period** — The app now acquires a `UIApplication` background-task assertion when entering the background, giving pending Syncthing operations up to ~30 seconds to complete instead of being suspended within ~5 seconds.
-- **Relay DB-reset recovery** — Re-provisioning interval reduced from 24 hours to 6 hours, and a re-provision probe is now triggered whenever Relay Diagnostics is opened. Restores push delivery automatically within 6h after a server-side token reset (e.g. from self-healing cleanup).
-- **Cloud Relay push expiration** — Silent pushes were sent with `apns-expiration=0`, causing APNs to drop them after a single failed delivery attempt when the iPhone was briefly unreachable. Expiration is now set to +1 hour so APNs retries delivery until the device wakes.
-- **Vault path nesting** — Accepting a pending share no longer creates a redundant subdirectory when the selected Obsidian root is itself a vault or when its folder name matches the share label (case-insensitive). Previously selecting `On My iPhone/Obsidian/` with a desktop share labelled `obsidian` produced `Obsidian/obsidian/` — Obsidian then couldn't see the synced files as part of the vault.
-- **Background sync completion detection** — The idle-state check used by the silent-push and BGAppRefresh handlers now verifies that folders have no outstanding `needFiles`, `needBytes`, or `inProgressBytes` before declaring success. Previously Syncthing's momentary `idle` state between scan and sync phases was treated as "done", causing the handler to shut Syncthing down before any file was actually pulled. This matches the peer-side observation of connections lasting only ~1 second after a silent push.
-- **vaultsync-notify trigger deduplication** — Trigger delivery is now deduplicated per folder/marker so repeated scan/completion cycles do not fan out into redundant APNs wake-ups for the same logical change.
-
 ### Changed
 
-- **Relay Diagnostics cleanup** — Temporary per-run debug timeline UI used during the v1.0.2 reliability investigation has been removed again. Relay Diagnostics now keeps the operator-facing relay health and provisioning tools, while low-level tracing stays in app logs instead of persistent user-visible debug storage.
-- **Transparent iOS limits** — Product docs now explicitly state that Cloud Relay is designed for near-realtime `server -> iPhone` wake-ups, while `iPhone -> server` remains most reliable when VaultSync is opened.
+- Relay Diagnostics no longer shows the temporary debug timeline; detailed tracing stays in the app's logs.
+- The documentation says that Cloud Relay wakes the iPhone when the server changes, while iPhone-to-server sync is most reliable with VaultSync open.
 
----
+### Fixed
+
+- Accepting a share no longer creates an extra folder when the selected folder is a vault or matches the share's name.
+- Cloud Relay pushes start a sync even after iOS has suspended VaultSync.
+- Edits made directly on the server wake the iPhone again.
+- If a push brings no sync activity, VaultSync restarts Syncthing and retries within the same background time.
+- Going to the background gives pending sync work up to about 30 seconds to finish.
+- Background sync waits until files are downloaded before it stops Syncthing.
+- VaultSync re-registers with the relay every 6 hours and when Relay Diagnostics opens, which restores pushes after a relay reset.
+- Pushes stay deliverable for an hour while the iPhone is briefly unreachable.
+- The notification helper sends one wake-up per change instead of several.
 
 ## [1.0.1] — 2026-04-11
 
 ### Added
 
-- **Auto-ignore patterns for Obsidian vaults** — `.Trash`, `.obsidian/workspace.json`, and `.obsidian/workspace-mobile.json` are automatically added to `.stignore` when a vault is created, accepted, or on first app launch after update. Prevents the most common sync conflicts.
-- **Automatic relay re-provisioning** — When iOS rotates the APNs device token, the app now detects the change and re-provisions with the Cloud Relay automatically. A periodic startup check (every 24h) ensures provisioning stays current even if the token doesn't change.
-- **Relay self-healing** — The Cloud Relay server now removes device tokens rejected by APNs (`BadDeviceToken`, `Unregistered`) and cleans up stale tokens when a new token is registered.
+- `.Trash`, `.obsidian/workspace.json`, and `.obsidian/workspace-mobile.json` are added to `.stignore` automatically to prevent common conflicts.
+- VaultSync registers with Cloud Relay again when iOS changes its push token, and checks the registration every 24 hours.
+- The relay removes push tokens that Apple rejects.
 
 ### Changed
 
-- **Home screen activity section** — Replaced inline preview rows with a single "Open activity timeline" link for a cleaner layout.
+- The home screen's activity section is a single link to the activity timeline.
 
 ### Fixed
 
-- **AcceptPendingFolder missing IgnorePerms** — Accepted folder shares now set `IgnorePerms: true`, matching the existing behavior of manually added folders. Fixes `chmod: operation not permitted` errors in Docker/containerized Syncthing environments.
-
----
+- Accepted shares ignore file permissions like manually added folders, which fixes `chmod: operation not permitted` errors with Syncthing in Docker.
 
 ## [1.0.0] — 2026-04-07
 
-### Initial Release
+### Added
 
-- Embedded Syncthing v2.x via gomobile xcframework
-- 5-step interactive setup checklist with QR code pairing
-- Direct Obsidian vault folder access and synchronization
-- Sync conflict resolver with side-by-side Markdown diffs
-- Cloud Relay push-based instant sync via APNs ($0.99/month)
-- vaultsync-notify Docker sidecar for homeserver integration
-- Real-time sync activity timeline
-- Sync issues panel with actionable remediation
-- Relay diagnostics and health checks
-- iOS Background Refresh and BGContinuedProcessingTask support
-- Full VoiceOver and Dynamic Type accessibility
-- MPL-2.0 open source license
+- Syncthing 2.x runs inside VaultSync.
+- A five-step setup checklist with QR code pairing guides the first setup.
+- VaultSync syncs your Obsidian vault folders directly.
+- A conflict resolver compares versions with side-by-side Markdown diffs.
+- Cloud Relay, an optional subscription, wakes VaultSync through push notifications when your server has changes.
+- `vaultsync-notify` runs in Docker beside Syncthing on your home server.
+- A sync activity timeline shows what happened.
+- A sync issues panel explains each issue and how to fix it.
+- Relay diagnostics and health checks are available.
+- VaultSync syncs with Background Refresh and continued background processing.
+- VoiceOver and Dynamic Type are fully supported.
+- VaultSync is open source under MPL-2.0.

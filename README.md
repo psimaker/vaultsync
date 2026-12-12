@@ -1,22 +1,23 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/psimaker/vaultsync/main/ios/VaultSync/Resources/AppIcon.svg" width="108" height="108" alt="VaultSync">
+<img src="https://raw.githubusercontent.com/psimaker/vaultsync/main/ios/VaultSync/Resources/AppIcon.svg" width="96" height="96" alt="">
 
-# [VaultSync](https://apps.apple.com/app/vaultsync/id6761845197)
+# VaultSync
 
-**Obsidian on your iPhone and iPad, in sync with your own devices.**<br>
-Your notes sync device to device — between your iPhone, your computer and your own server or NAS — straight into Obsidian's folder. No iCloud, no note cloud, no account, no tracking.
+**Self-hosted sync for Obsidian.**
 
-<a href="https://apps.apple.com/de/app/vaultsync-for-obsidian/id6761845197">
+An open-source alternative to Obsidian Sync that keeps your vaults on hardware you control:<br>
+an app for iPhone and iPad, a Hub for your server, and apps for Mac and Linux.
+
+<a href="https://apps.apple.com/app/vaultsync-for-obsidian/id6761845197">
   <img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" height="44" alt="Download on the App Store">
 </a>
 
-<br><br>
+[Website](https://vaultsync.eu) · [Hub guide](docs/hub.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
-[![Stars](https://img.shields.io/github/stars/psimaker/vaultsync?style=flat-square&logo=github&color=2AB5B3&label=Stars)](https://github.com/psimaker/vaultsync/stargazers)
 [![License: MPL-2.0](https://img.shields.io/badge/License-MPL_2.0-blue.svg?style=flat-square)](LICENSE)
-[![iOS 18+](https://img.shields.io/badge/iOS-18%2B-007AFF?style=flat-square&logo=apple&logoColor=white)](https://developer.apple.com/ios/)
-[![CI](https://img.shields.io/github/actions/workflow/status/psimaker/vaultsync/ci.yml?style=flat-square&logo=github-actions&logoColor=white&label=Build)](https://github.com/psimaker/vaultsync/actions/workflows/ci.yml)
+[![iOS 18+](https://img.shields.io/badge/iOS-18%2B-007AFF?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/app/vaultsync-for-obsidian/id6761845197)
+[![Build](https://img.shields.io/github/actions/workflow/status/psimaker/vaultsync/ci.yml?style=flat-square&label=Build)](https://github.com/psimaker/vaultsync/actions/workflows/ci.yml)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-home-dark.png">
@@ -33,192 +34,120 @@ Your notes sync device to device — between your iPhone, your computer and your
 
 </div>
 
----
+## Why VaultSync
 
-## 🔭 Why VaultSync
+- **Your notes stay on hardware you control.** Vaults sync between your own devices and your Hub, encrypted in transit. There is no account, and no server of ours stores a note.
+- **No limits.** Any number of vaults, any file size, and as much storage as your disk holds. Syncing is free.
+- **Made for Obsidian on iPhone and iPad.** Notes sync into Obsidian's own folder, so Obsidian opens them like any local vault.
+- **Pair with a code.** One command sets up the Hub and prints a short pairing code. There are no device IDs to copy and no web interface to configure.
+- **Conflicts you can see.** When a note changed on two devices, VaultSync keeps both versions and shows them side by side. You choose which to keep. The Hub keeps overwritten and deleted versions for 30 days.
+- **Background Sync.** With the optional VaultSync Plus subscription, your server wakes your iPhone when notes change, and VaultSync syncs in the background.
+- **Open and compatible.** The source is published under MPL-2.0. VaultSync is built on [Syncthing](https://syncthing.net/), so any Syncthing device can sync the same vaults, including computers running Windows and phones running Android.
 
-- **Peer-to-peer & private** — syncs directly between your own devices over [Syncthing](https://syncthing.net/). No note cloud, no account, no tracking.
-- **Lands in Obsidian** — files sync into Obsidian's iOS sandbox, where the app already looks for them.
-- **Pair with a code, resolve conflicts** — add your VaultSync Hub by the short code it prints or its QR code, or any Syncthing device by its Device ID; settle Markdown conflicts with side-by-side diffs.
-- **Server changes can wake your iPhone** — Background Sync, with the optional VaultSync Plus subscription, asks iOS to wake the app after the helper observes a server change. The activity timeline shows local sync activity, while Diagnostics keeps Relay, delivery, and local-data evidence separate.
+VaultSync supports VoiceOver and Dynamic Type, and is available in English, German, Spanish, and Simplified Chinese.
 
-*VoiceOver and Dynamic Type throughout. Localized in English, German, Spanish, and Simplified Chinese. Independent project — not affiliated with Obsidian or Syncthing.*
+## Get started
 
----
+You need an iPhone or iPad with Obsidian, and a Linux server or NAS with Docker.
 
-## 🧭 How it works
-
-<div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/vaultsync-architecture-dark.svg">
-  <img alt="VaultSync architecture: your server with Syncthing syncs peer-to-peer with the VaultSync iOS app, which writes notes into your Obsidian vault. An optional Cloud Relay sends silent push wake-ups." src="docs/images/vaultsync-architecture-light.svg" width="100%">
-</picture>
-
-</div>
-
-Syncthing runs on a machine you keep on; VaultSync joins as a peer and syncs into Obsidian. After a server change, the optional sidecar + Cloud Relay can request an iOS background wake-up; iOS decides whether and when VaultSync runs.
-
----
-
-## 🚀 Quick start
-
-1. **Install** VaultSync from the [App Store](https://apps.apple.com/de/app/vaultsync-for-obsidian/id6761845197).
-2. **Pair your server** — with a [VaultSync Hub](#-vaultsync-hub-one-link-no-web-ui), tap **Add Hub** and type the code it printed or scan its QR code. With your own Syncthing, scan its Device ID by QR (or paste it), then accept the connection in that Syncthing instance.
-3. **Sync your vault** — VaultSync detects your Obsidian vaults, connects the share, and runs the first sync. Open Obsidian; your notes are there.
-4. **(Optional)** Get **VaultSync Plus** on the **Plus** tab and set up Background Sync for faster server→iPhone updates — see below.
-
----
-
-## 🏠 VaultSync Hub (one link, no Web UI)
-
-Run your own Hub on a Linux server or NAS with Docker, then pair every device
-with a short code instead of device IDs:
+**1. Set up the Hub.** On the server, run:
 
 ```sh
 curl -fsSL https://vaultsync.eu/setup.sh | sh
 ```
 
-Choose **2) Hub** on the server (once) and **1) Obsidian device** on every
-computer. The Hub keeps every vault as plain files under `/srv/vaultsync/vaults`,
-keeps every conflict copy and 30 days of versions, and never merges, deletes or
-moves anything on its own. Details, ports and commands: [docs/hub.md](docs/hub.md).
-"Bring your own Syncthing" keeps working unchanged.
-
-On a new server it looks like this (shortened; your Device ID, code and
-address differ):
+Choose **2) Hub**. The script starts the Hub with Docker Compose and prints a pairing code:
 
 ```text
-$ curl -fsSL https://vaultsync.eu/setup.sh | sh
-
-  VaultSync setup
-
-  1) Obsidian device   — this computer edits notes and syncs them with your Hub
-  2) Hub               — a server or NAS that keeps every vault (set up once)
-
-  Choice [1]: 2
-Hub directory: /srv/vaultsync (vaults live in /srv/vaultsync/vaults)
-Starting the Hub (this pulls three images on first run)...
-…
 ✓ Hub is running.
-Device ID:   XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX
 
   Pairing code (valid 24 hours, on this network only):
 
       TULIP-ANCHOR-42
-
-  On the next device:  curl -fsSL https://vaultsync.eu/setup.sh | sh
-  In VaultSync on iPhone: Add Hub, then enter this code or scan the QR code:
-
-  [QR code]
-
-  Pairing link: vaultsync://pair?code=TULIP-ANCHOR-42&hub=192.168.1.20%3A8390
-
-  Web UI (advanced):  ssh -L 8384:127.0.0.1:8384 <this host>, then http://127.0.0.1:8384
-  New code any time:  cd /srv/vaultsync && docker compose exec hub vaultsync-hub code
 ```
 
-If your user needs `sudo` for Docker on that server, put `sudo` in front of
-`docker compose` in these commands.
+To preview every step without changing anything, append `-s -- --dry-run`, or read [the script](hub/scripts/setup.sh) first.
 
-### 💻 VaultSync for Mac and Linux (preview)
+**2. Add your computers.** On a Mac or Linux computer, run the same command and choose **1) Obsidian device**. It installs VaultSync for Mac and Linux, asks for the pairing code, and syncs the vault you choose. The first computer can start a vault on the Hub from a folder it already has. VaultSync for Mac and Linux is a preview; on a Mac it needs macOS 12 or later.
 
-Run the same command on a Mac or Linux computer and choose **1) Obsidian
-device**: it installs VaultSync for Mac and Linux, pairs with your Hub by code
-and keeps your Obsidian vaults in sync in the background. On a Mac it needs
-macOS 12 or newer. Details: [docs/hub.md](docs/hub.md#desktop-agent-macos-and-linux).
+**3. Add your iPhone or iPad.** Install [VaultSync from the App Store](https://apps.apple.com/app/vaultsync-for-obsidian/id6761845197), tap **Add Hub**, and enter the pairing code or scan its QR code. Choose a vault, then open Obsidian: your notes are there.
 
-## ☁️ VaultSync Plus (optional)
+Pairing works on the same network as the Hub. After that, devices sync wherever they have a connection.
 
-Without it, VaultSync syncs server changes when you open the app. **With it, Background Sync can request a background wake-up after your server changes**, through our Cloud Relay — iOS still decides whether and when to run the app.
+Already running Syncthing? VaultSync also pairs with any Syncthing device by its device ID. The [Hub guide](docs/hub.md) covers ports, updates, backups, and every command.
 
-### ⚡ One-step setup
-
-Subscribe in the app (monthly or yearly, at your local App Store price), then run this one line on the computer or NAS that runs Syncthing — the app shows it with a **Copy** button:
+## How it works
 
 <div align="center">
 
-```bash
-curl -fsSL https://vaultsync.eu/notify.sh | sh
-```
-
-**That's the whole setup — nothing to edit, no API key to copy.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/vaultsync-architecture-dark.svg">
+  <img alt="VaultSync architecture: iPhone, iPad, Mac and Linux devices sync with the VaultSync Hub on your server. Optionally, the Hub asks the VaultSync relay to send the iPhone a wake-up through Apple's push service." src="docs/images/vaultsync-architecture-light.svg" width="100%">
+</picture>
 
 </div>
 
-The installer finds your Syncthing config, sets the right permissions, and starts the helper. The helper sends one startup wake-up request. Relay Diagnostics reports Relay-side request observation and wake-ups received on this iPhone as separate evidence; one does not prove the other. iOS controls delivery, and sending edits *from* your iPhone stays most reliable with the app open. The relay receives the routing data and StoreKit proof needed to verify access and route a wake-up — never your notes, file or folder names, or vault structure ([PRIVACY.md](PRIVACY.md)).
+The Hub is a Docker Compose stack that runs Syncthing, a pairing service, and the notification helper. It keeps every vault as plain files in one directory on your server. Each device runs Syncthing too: embedded in the app on iPhone and iPad, and installed by VaultSync for Mac and Linux on a computer.
 
-<details>
-<summary><b>🔧 Manual &amp; advanced setup</b> — Docker Compose, <code>docker run</code>, prebuilt binaries, NAS notes, <code>--dry-run</code></summary>
-<br>
+Devices connect to the Hub over TLS, on your network or across the internet. Outside your network they find the Hub through Syncthing's discovery service and can connect through its relays. Note content stays encrypted between your devices.
 
-- **Skeptical of `curl | sh`?** Append `-s -- --dry-run` to preview every action without changing anything, or read [the script](notify/scripts/install.sh) first.
-- **Syncthing config in a non-standard place** (typical on Synology/QNAP)? Prefix the installer with the path: `curl -fsSL https://vaultsync.eu/notify.sh | SYNCTHING_CONFIG=/path/to/config.xml sh`
-- **Prefer to run things yourself?** The [manual & advanced guide](notify/README.md#-manual--advanced-setup) covers Docker Compose, a paste-and-go `docker run`, prebuilt binaries for Linux/macOS/Windows, every environment variable, and NAS specifics.
+iOS does not let an app sync continuously in the background. Without VaultSync Plus, VaultSync syncs when you open it. Changes you make on the iPhone upload when VaultSync runs; a [Shortcuts automation](docs/instant-upload.md) can open it each time you leave Obsidian.
 
-</details>
+## VaultSync Plus
 
----
+Syncing is free. VaultSync Plus is an optional subscription that adds Background Sync on iPhone and iPad: when a vault changes on your server, the notification helper asks the VaultSync relay to send your iPhone a silent push, and VaultSync syncs in the background once iOS delivers it. This usually takes moments, and iOS decides when.
 
-## 📋 Requirements
+The relay receives your server's device ID, your iPhone's push token, and your App Store subscription record. It never receives notes, file or folder names, or the structure of a vault. The [privacy policy](PRIVACY.md) has the details.
 
-| Requirement | Details |
-|---|---|
-| iPhone / iPad | iOS / iPadOS 18 or later |
-| Obsidian | Installed on iOS / iPadOS |
-| Syncthing | Running on a Mac, Linux machine, NAS, or homeserver |
-| VaultSync for Mac and Linux | Optional preview — macOS 12 or newer, or Linux |
-| VaultSync Plus | Optional — monthly or yearly in-app subscription for Background Sync |
-| vaultsync-notify | Optional Docker sidecar for server-side wake-ups |
+Subscribe on the **Plus** tab in the app. A Hub already runs the notification helper. If you sync with your own Syncthing instead, install the helper on that machine:
 
----
-
-## 🔨 Build from source
-
-Requires **Xcode 26+**, **Go 1.26+**, **gomobile**, **XcodeGen**, **Make**.
-
-```bash
-git clone https://github.com/psimaker/vaultsync.git && cd vaultsync
-cd go && make patch && make xcframework && cd ..   # Go xcframework (~160 MB, bundles Syncthing)
-cd ios && xcodegen generate && open VaultSync.xcodeproj
+```sh
+curl -fsSL https://vaultsync.eu/notify.sh | sh
 ```
 
-Full build, signing, and test steps: [docs/setup.md](docs/setup.md).
+The [helper guide](notify/README.md) covers Docker Compose, prebuilt binaries, NAS systems, and `--dry-run`.
+
+## Requirements
 
 | | |
 |---|---|
-| Platform | iOS / iPadOS 18+ |
-| Language | Swift 6, SwiftUI |
-| Sync engine | Syncthing 2.x via Go/gomobile `.xcframework` |
-| Background | `BGAppRefreshTask` + `BGContinuedProcessingTask` (iOS 26+ when available) |
-| Push | APNs silent push via Cloud Relay |
-| License | [MPL-2.0](LICENSE) |
+| iPhone or iPad | iOS or iPadOS 18 or later, with Obsidian installed |
+| Hub | A Linux server or NAS with Docker and the Compose plugin |
+| Mac or Linux computer (optional) | macOS 12 or later, or Linux. VaultSync for Mac and Linux is a preview. |
+| Instead of a Hub | Any computer that runs Syncthing and stays on |
 
----
+## Documentation
 
-## 📚 Documentation
-
-| Doc | What it covers |
+| Guide | Covers |
 |---|---|
-| [docs/hub.md](docs/hub.md) | VaultSync Hub: one-link server stack, pairing codes, guarantees |
-| [hub/README.md](hub/README.md) | The Hub's coordinator: its parts, tests, environment and releases |
-| [desktop/README.md](desktop/README.md) | VaultSync for Mac and Linux: the desktop agent and its menu-bar app — parts, tests and releases |
-| [docs/setup.md](docs/setup.md) | Build and development setup |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | Common failures and exact fixes |
-| [docs/architecture.md](docs/architecture.md) | Codebase structure and sync strategy |
-| [docs/relay-spec.md](docs/relay-spec.md) | Cloud Relay protocol reference |
-| [docs/instant-upload.md](docs/instant-upload.md) | Instant iPhone → server uploads via a Shortcuts automation |
-| [notify/README.md](notify/README.md) | Notify sidecar setup and diagnostics |
-| [PRIVACY.md](PRIVACY.md) · [TERMS.md](TERMS.md) | Privacy policy and license terms |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute — setup, tests, and PR conventions |
-| [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Vulnerability reporting and community standards |
+| [Hub guide](docs/hub.md) | Setting up and updating the Hub, pairing devices, VaultSync for Mac and Linux, what the Hub guarantees |
+| [Troubleshooting](docs/troubleshooting.md) | Common problems and how to fix them |
+| [Faster uploads from iPhone](docs/instant-upload.md) | A Shortcuts automation that syncs each time you leave Obsidian |
+| [Notification helper](notify/README.md) | Installing and checking `vaultsync-notify` |
+| [Architecture](docs/architecture.md) | How the app, the Hub, and the relay fit together |
+| [Relay protocol](docs/relay-spec.md) | The protocol between the helper, the relay, and the app |
+| [Building from source](docs/setup.md) | Toolchain, signing, and tests |
+| [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) | What is planned and what has shipped |
+| [Privacy](PRIVACY.md) · [Terms](TERMS.md) · [Security](SECURITY.md) | Policies and how to report a vulnerability |
 
-Filing a bug? Include your iOS and VaultSync versions, your server's Syncthing version, whether VaultSync Plus is active and `vaultsync-notify` is running, and relevant logs or screenshots.
+## Build from source
 
----
+The app is written in Swift 6 with SwiftUI. Syncthing 2.x is embedded through a Go bridge built with gomobile. Building requires Xcode 26 or later, Go 1.26 or later, gomobile, XcodeGen, and Make.
 
-## License & acknowledgments
+```sh
+git clone https://github.com/psimaker/vaultsync.git && cd vaultsync
+cd go && make patch && make xcframework && cd ..
+cd ios && xcodegen generate && open VaultSync.xcodeproj
+```
 
-[MPL-2.0](LICENSE) — use, modify, and distribute under the Mozilla Public License 2.0.
+[Building from source](docs/setup.md) has the full steps. The [Hub](hub/README.md), [VaultSync for Mac and Linux](desktop/README.md), and the [notification helper](notify/README.md) are separate Go modules with their own guides.
 
-Built on [Syncthing](https://syncthing.net/) (the file-sync engine) and [gomobile](https://github.com/golang/mobile) (which embeds it on iOS), for [Obsidian](https://obsidian.md). VaultSync is independent and not affiliated with, endorsed by, or sponsored by Obsidian or Syncthing.
+## Contributing
+
+Bug reports and feature requests are welcome in the [issue tracker](https://github.com/psimaker/vaultsync/issues). [CONTRIBUTING.md](CONTRIBUTING.md) explains the development setup, the tests, and the conventions for pull requests. To report a security issue, follow [SECURITY.md](SECURITY.md).
+
+## License
+
+VaultSync is published under the [Mozilla Public License 2.0](LICENSE).
+
+It is built on [Syncthing](https://syncthing.net/) and [gomobile](https://github.com/golang/mobile), for [Obsidian](https://obsidian.md). VaultSync is an independent project and is not affiliated with, endorsed by, or sponsored by Obsidian or Syncthing.
