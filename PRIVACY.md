@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective date:** December 1, 2026
+**Effective date:** December 12, 2026
 
 VaultSync is designed to keep your data on your devices. This policy explains what information is — and isn't — collected.
 
@@ -103,7 +103,7 @@ file or vault path, file content, or diagnostic check identifier.
 
 ### Optional Helper Diagnostics Runtime
 
-The published helper 2.0.2 contains an optional local runtime for the
+The published helper 2.0.3 contains an optional local runtime for the
 authenticated diagnostics protocol. Publication or installation alone does not
 activate it. VaultSync 2.0.0 and later include the separately user-initiated
 Controlled Diagnostics flow described below; the app still cannot activate an
