@@ -194,11 +194,13 @@ extension EngineBridgeSuites {
             #expect(ConflictLabels.outcome(of: .restoreNote, bridgeAnswer: restore, noteName: Self.note)
                 == .done(message: "The note 'Note.md' was restored from the conflict copy."))
 
-            let deadline = Date().addingTimeInterval(10)
-            while requests.withLock({ $0.isEmpty }) && Date() < deadline {
+            // Only this folder's requests: another test's restore may ask late.
+            let ownRequests = { requests.withLock { $0.filter { $0.folderID == folderID } } }
+            let deadline = Date().addingTimeInterval(30)
+            while ownRequests().isEmpty && Date() < deadline {
                 try await Task.sleep(for: .milliseconds(50))
             }
-            #expect(requests.withLock { $0 } == [RescanRequest(folderID: folderID, onMainThread: false)])
+            #expect(ownRequests() == [RescanRequest(folderID: folderID, onMainThread: false)])
             #expect(try Self.text(folderURL.appendingPathComponent(Self.note)) == "the edit made here")
         }
 

@@ -14,7 +14,7 @@ Each of these actions checks in the bridge, when it acts, the state the user cho
 - "Delete Conflict Copy" removes the copy only while nothing is at the note's name.
 - The skip checks the note before writing the filters, after it, and before each removal; a note missing after the write takes the added lines out again.
 
-A refusal removes nothing further and keeps the copies left. Its answer carries no path or name (decision 095); after its alert the page reloads, or closes if a skip removed a copy.
+A refusal removes nothing further and keeps the copies left. Its answer carries no path or name (decision 095); with its alert the page reloads, or closes if a skip removed a copy.
 
 Rejected: offering only "Restore Note" and leaving a deletion to Files, where nothing is shown or asked. Restoring the note automatically, which would undo another device's deletion without the user's act (decision 002).
 

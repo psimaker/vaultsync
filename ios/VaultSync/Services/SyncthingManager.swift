@@ -1741,7 +1741,7 @@ final class SyncthingManager {
         if result == nil {
             // The watcher may wait: a rescan offers the note to the other
             // devices now. It runs off the main actor and changes nothing shown.
-            Task.detached(priority: .utility) { Self.rescanAfterRestore(folderID: folderID) }
+            Task.detached(priority: .userInitiated) { Self.rescanAfterRestore(folderID: folderID) }
         }
         return result
     }
