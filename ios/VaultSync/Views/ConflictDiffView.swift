@@ -25,9 +25,12 @@ struct ConflictDiffView: View {
     @State private var skipErrorMessage: String?
     @State private var showSkipError = false
 
-    // A refusal: nothing changed, and the page reloads (#604)
+    // A refusal: one alert, then the page reloads or closes (#604)
     @State private var refusal: ConflictLabels.AlertText?
     @State private var showRefusal = false
+    @State private var closesAfterRefusal = false
+    // Only the newest load sets the page (#604)
+    @State private var pageLoad = 0
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -103,7 +106,9 @@ struct ConflictDiffView: View {
             Text(ConflictLabels.confirmation(action))
         }
         .alert(refusal?.title ?? "", isPresented: $showRefusal, presenting: refusal) { _ in
-            Button("OK") { }
+            Button("OK") {
+                if closesAfterRefusal { dismiss() }
+            }
         } message: { refusal in
             Text(refusal.message)
         }
@@ -213,12 +218,9 @@ struct ConflictDiffView: View {
         }
     }
 
-    /// Keep Both — the one choice that discards nothing — leads. The two
-    /// single-version choices sit side by side with equal weight: either one
-    /// discards a version, so neither may look like the safe default
-    /// (decisions 027/028, #187 review). For a copy whose note no longer
-    /// exists, Restore Note leads and Delete Conflict Copy follows (#604).
-    /// Every choice still confirms in an alert with Cancel.
+    /// Keep Both, which discards nothing, leads; the two single-version choices
+    /// share a row so neither looks safer (decisions 027/028). For a note that no
+    /// longer exists Restore Note leads (#604). Each choice confirms with Cancel.
     @ViewBuilder
     private var resolutionButtons: some View {
         let choices = page.choices
@@ -360,8 +362,8 @@ struct ConflictDiffView: View {
             case .skipped(let message):
                 skipMessage = message
                 showSkipConfirmation = true
-            case .refused(let text):
-                showRefused(text)
+            case .refused(let text, let next):
+                showRefused(text, then: next)
             case .failed(let message):
                 skipErrorMessage = message
                 showSkipError = true
@@ -445,6 +447,8 @@ struct ConflictDiffView: View {
     }
 
     private func loadContent() async {
+        pageLoad += 1
+        let load = pageLoad
         page = .loading
         #if DEBUG
         // LAB: the design-preview fixture runs without an engine, so there
@@ -460,9 +464,12 @@ struct ConflictDiffView: View {
         #endif
         let capturedFolderID = folderID
         let capturedConflict = conflict
-        page = await Task.detached {
+        let read = await Task.detached {
             Self.readPage(folderID: capturedFolderID, conflict: capturedConflict)
         }.value
+        // A load started earlier and ending later would show an older page.
+        guard load == pageLoad else { return }
+        page = read
     }
 
     /// Both bounded reads, and the page they give.
@@ -514,18 +521,21 @@ struct ConflictDiffView: View {
             resultSummaryMessage = message
             showResultSummary = true
         case .refused(let text):
-            showRefused(text)
+            showRefused(text, then: .reload)
         case .failed(let message):
             alertMessage = message
             showAlert = true
         }
     }
 
-    /// The bridge found the note in another state than the page showed and
-    /// changed nothing: one alert, and the page shows what is there now (#604).
-    private func showRefused(_ text: ConflictLabels.AlertText) {
+    /// The bridge found the note in another state than the page showed: one
+    /// alert, then the page shows what is there now, or closes (#604).
+    private func showRefused(_ text: ConflictLabels.AlertText, then next: ConflictLabels.AfterRefusal) {
         refusal = text
+        closesAfterRefusal = next == .close
         showRefusal = true
-        Task { await loadContent() }
+        if next == .reload {
+            Task { await loadContent() }
+        }
     }
 }

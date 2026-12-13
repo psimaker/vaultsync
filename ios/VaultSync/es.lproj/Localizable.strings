@@ -1083,8 +1083,8 @@
 "VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do." = "VaultSync todavía no puede saber qué Vaults están configurados en esta carpeta. En cuanto pueda, este aviso te dirá qué hacer.";
 
 /* #604: a conflict copy whose note no longer exists (decision 106) */
-"Restore Note" = "Restaurar nota";
-"Delete Conflict Copy" = "Eliminar copia de conflicto";
+"Restore Note" = "Restaurar la nota";
+"Delete Conflict Copy" = "Eliminar la copia de conflicto";
 "Creates the note again from the conflict copy." = "Crea de nuevo la nota a partir de la copia de conflicto.";
 "Deletes the conflict copy and its text. The note is not restored." = "Elimina la copia de conflicto y su texto. La nota no se restaura.";
 "This creates the note again from the conflict copy, and the note syncs to your other devices again. Nothing is discarded." = "Esto crea de nuevo la nota a partir de la copia de conflicto, y la nota vuelve a sincronizarse con tus otros dispositivos. No se descarta nada.";

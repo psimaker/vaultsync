@@ -249,29 +249,39 @@ struct ConflictLabels: Equatable, Sendable {
         }
     }
 
+    /// What the page does once a refusal's alert is read (#604).
+    enum AfterRefusal: Equatable, Sendable {
+        /// Nothing was removed: the page loads what is there now.
+        case reload
+        /// A copy was removed and may be the one shown: the page closes, as
+        /// after a finished skip.
+        case close
+    }
+
     /// How "Always skip on this iPhone" ends.
     enum SkipOutcome: Equatable, Sendable {
         case skipped(message: String)
-        case refused(AlertText)
+        case refused(AlertText, then: AfterRefusal)
         case failed(message: String)
     }
 
-    /// A refused skip says that copies were kept only when none was removed,
-    /// and is titled "Nothing Changed" only then.
+    /// A refused skip says that copies were kept and is titled "Nothing
+    /// Changed" only when none was removed; after one that removed a copy the
+    /// page closes instead of loading again.
     static func skipOutcome(error: SyncUserError?, refusal: Refusal?, removed: Int, originalPath: String) -> SkipOutcome {
         if let refusal {
             guard removed > 0 else {
                 let message = refusal == .noteMissing
                     ? L10n.tr("The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept.")
                     : refusalMessage(.noteNotRegular)
-                return .refused(AlertText(title: L10n.tr("Nothing Changed"), message: message))
+                return .refused(AlertText(title: L10n.tr("Nothing Changed"), message: message), then: .reload)
             }
             let reason = refusal == .noteMissing
                 ? L10n.tr("The note no longer exists on this iPhone, so it was not skipped.")
                 : L10n.tr("The note on this iPhone changed while this page was open, so it was not skipped.")
             let message = [reason, removedCopies(removed), L10n.tr("The remaining conflict copies were kept.")]
                 .joined(separator: "\n\n")
-            return .refused(AlertText(title: L10n.tr("Not Skipped"), message: message))
+            return .refused(AlertText(title: L10n.tr("Not Skipped"), message: message), then: .close)
         }
         if let error {
             return .failed(message: error.message)

@@ -143,33 +143,33 @@ struct Issue604ConflictPageTests {
         #expect(ConflictLabels.outcome(of: .keepNote, bridgeAnswer: other, noteName: "note.md") == .failed(message: expected))
     }
 
-    @Test("A refused skip is titled Nothing Changed only when no copy was removed, and never says a removed copy was kept")
+    @Test("A refused skip is titled Nothing Changed and reloads only when no copy was removed, closes the page otherwise, and never says a removed copy was kept")
     func skipOutcomes() {
         #expect(ConflictLabels.skipOutcome(error: nil, refusal: .noteMissing, removed: 0, originalPath: "Note.md")
             == .refused(.init(
                 title: "Nothing Changed",
                 message: "The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept."
-            )))
+            ), then: .reload))
         #expect(ConflictLabels.skipOutcome(error: nil, refusal: .noteMissing, removed: 2, originalPath: "Note.md")
             == .refused(.init(
                 title: "Not Skipped",
                 message: "The note no longer exists on this iPhone, so it was not skipped.\n\n2 existing conflict copies were removed.\n\nThe remaining conflict copies were kept."
-            )))
+            ), then: .close))
         #expect(ConflictLabels.skipOutcome(error: nil, refusal: .noteMissing, removed: 1, originalPath: "Note.md")
             == .refused(.init(
                 title: "Not Skipped",
                 message: "The note no longer exists on this iPhone, so it was not skipped.\n\n1 existing conflict copy was removed.\n\nThe remaining conflict copies were kept."
-            )))
+            ), then: .close))
         #expect(ConflictLabels.skipOutcome(error: nil, refusal: .noteNotRegular, removed: 0, originalPath: "Note.md")
             == .refused(.init(
                 title: "Nothing Changed",
                 message: "The note on this iPhone changed while this page was open, so nothing was changed."
-            )))
+            ), then: .reload))
         #expect(ConflictLabels.skipOutcome(error: nil, refusal: .noteNotRegular, removed: 1, originalPath: "Note.md")
             == .refused(.init(
                 title: "Not Skipped",
                 message: "The note on this iPhone changed while this page was open, so it was not skipped.\n\n1 existing conflict copy was removed.\n\nThe remaining conflict copies were kept."
-            )))
+            ), then: .close))
 
         let base = "'Note.md' and its conflict copies will no longer sync to this iPhone. You can undo this in Sync Filters."
         #expect(ConflictLabels.skipOutcome(error: nil, refusal: nil, removed: 0, originalPath: "Note.md") == .skipped(message: base))

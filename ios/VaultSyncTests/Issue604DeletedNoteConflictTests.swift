@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import VaultSync
 
@@ -35,6 +36,25 @@ extension EngineBridgeSuites {
 
         private static func text(_ url: URL) throws -> String {
             try String(contentsOf: url, encoding: .utf8)
+        }
+
+        /// Lists the folder in `manager`, whose conflict list is read per
+        /// listed folder.
+        @MainActor
+        private static func listFolder(_ manager: SyncthingManager, _ folderID: String, _ folderURL: URL) throws {
+            let json = #"[{"id":"\#(folderID)","label":"Issue 604","path":"\#(folderURL.path)","type":"sendreceive","paused":false,"deviceIDs":[]}]"#
+            manager._testSetFolders(try JSONDecoder().decode([SyncthingManager.FolderInfo].self, from: Data(json.utf8)))
+        }
+
+        /// The copies the manager lists for the folder, by name.
+        @MainActor
+        private static func listedCopies(_ manager: SyncthingManager, _ folderID: String) -> Set<String> {
+            Set((manager.conflictFiles[folderID] ?? []).map { ($0.conflictPath as NSString).lastPathComponent })
+        }
+
+        struct RescanRequest: Equatable, Sendable {
+            let folderID: String
+            let onMainThread: Bool
         }
 
         @MainActor
@@ -147,6 +167,85 @@ extension EngineBridgeSuites {
             let after = ConflictDiffView.readPage(folderID: folderID, conflict: Self.conflict)
             #expect(after == .noteMissing(copy: "the edit made here"))
             #expect(after.choices == [.restoreNote, .deleteCopy])
+        }
+
+        @MainActor
+        @Test("Restore asks for a rescan of the folder off the main actor, and a failed rescan keeps its success")
+        func restoreAsksForARescan() async throws {
+            let manager = SyncthingManager()
+            let (folderID, folderURL) = try await Self.startWithAFolder(manager, "rescan")
+            let requests = OSAllocatedUnfairLock(initialState: [RescanRequest]())
+            SyncthingManager._testRescanAfterRestore.withLock {
+                $0 = { id in
+                    requests.withLock { $0.append(RescanRequest(folderID: id, onMainThread: Thread.isMainThread)) }
+                    return "rescan refused"
+                }
+            }
+            defer {
+                SyncthingManager._testRescanAfterRestore.withLock { $0 = nil }
+                manager.stop()
+                TestSupport.resetSyncthingState()
+                try? FileManager.default.removeItem(at: folderURL)
+            }
+            try "the edit made here".write(to: folderURL.appendingPathComponent(Self.copy), atomically: true, encoding: .utf8)
+
+            let restore = manager.restoreNoteFromConflictCopy(folderID: folderID, conflictFileName: Self.copy)
+            #expect(restore == nil)
+            #expect(ConflictLabels.outcome(of: .restoreNote, bridgeAnswer: restore, noteName: Self.note)
+                == .done(message: "The note 'Note.md' was restored from the conflict copy."))
+
+            let deadline = Date().addingTimeInterval(10)
+            while requests.withLock({ $0.isEmpty }) && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(requests.withLock { $0 } == [RescanRequest(folderID: folderID, onMainThread: false)])
+            #expect(try Self.text(folderURL.appendingPathComponent(Self.note)) == "the edit made here")
+        }
+
+        /// The list the manager last read is set before each action; a copy
+        /// put on disk after it shows whether a refusal read the list again.
+        @MainActor
+        @Test("The conflict list is read again after Restore, after Delete and after a refusal")
+        func conflictListIsReadAgainAfterEachAnswer() async throws {
+            let manager = SyncthingManager()
+            let (folderID, folderURL) = try await Self.startWithAFolder(manager, "list")
+            defer {
+                manager.stop()
+                TestSupport.resetSyncthingState()
+                try? FileManager.default.removeItem(at: folderURL)
+            }
+            try Self.listFolder(manager, folderID, folderURL)
+            let copyURL = folderURL.appendingPathComponent(Self.copy)
+
+            // Restore: the copy is the note now, so the note has no conflict left.
+            try "the edit made here".write(to: copyURL, atomically: true, encoding: .utf8)
+            manager._testSetConflictFiles([folderID: [Self.conflict]])
+            #expect(manager.restoreNoteFromConflictCopy(folderID: folderID, conflictFileName: Self.copy) == nil)
+            #expect(Self.listedCopies(manager, folderID).isEmpty)
+
+            // A refusal: the note exists again, and a second copy arrived
+            // after the list was last read.
+            try "another edit".write(to: copyURL, atomically: true, encoding: .utf8)
+            manager._testSetConflictFiles([folderID: [Self.conflict]])
+            let second = "Note.sync-conflict-20261212-080000-GZOZEW2.md"
+            try "a later edit".write(to: folderURL.appendingPathComponent(second), atomically: true, encoding: .utf8)
+            #expect(manager.restoreNoteFromConflictCopy(folderID: folderID, conflictFileName: Self.copy)
+                == SyncBridgeService.conflictNoteExistsRefusal)
+            #expect(Self.listedCopies(manager, folderID) == [Self.copy, second])
+
+            // Delete: a copy whose note is gone, the only one listed for it.
+            let otherCopy = "Other.sync-conflict-20261211-072541-GZOZEW2.md"
+            try "an edit of another note".write(to: folderURL.appendingPathComponent(otherCopy), atomically: true, encoding: .utf8)
+            manager._testSetConflictFiles([folderID: [
+                SyncthingManager.ConflictInfo(
+                    originalPath: "Other.md",
+                    conflictPath: otherCopy,
+                    conflictDate: "20261211-072541",
+                    deviceShortID: "GZOZEW2"
+                )
+            ]])
+            #expect(manager.deleteConflictCopyOfMissingNote(folderID: folderID, conflictFileName: otherCopy) == nil)
+            #expect(Self.listedCopies(manager, folderID) == [Self.copy, second])
         }
     }
 }

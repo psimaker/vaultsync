@@ -1738,7 +1738,27 @@ final class SyncthingManager {
     func restoreNoteFromConflictCopy(folderID: String, conflictFileName: String) -> String? {
         let result = SyncBridgeService.restoreNoteFromConflictCopy(folderID: folderID, conflictFileName: conflictFileName)
         refreshConflictsAfter(result)
+        if result == nil {
+            // The watcher may wait: a rescan offers the note to the other
+            // devices now. It runs off the main actor and changes nothing shown.
+            Task.detached(priority: .utility) { Self.rescanAfterRestore(folderID: folderID) }
+        }
         return result
+    }
+
+    /// The rescan a restored note asks for; a failure is only logged (#604).
+    private nonisolated static func rescanAfterRestore(folderID: String) {
+        if bridgeRescanAfterRestore(folderID) != nil {
+            logger.error("Rescan after a restored note failed")
+        }
+    }
+
+    /// The bridge's rescan, or what a test put in its place (#604).
+    private nonisolated static func bridgeRescanAfterRestore(_ folderID: String) -> String? {
+        #if DEBUG
+        if let rescan = _testRescanAfterRestore.withLock({ $0 }) { return rescan(folderID) }
+        #endif
+        return SyncBridgeService.rescanFolder(folderID: folderID)
     }
 
     /// Delete a conflict copy whose note no longer exists (#604). Returns nil
@@ -4004,6 +4024,10 @@ final class SyncthingManager {
         userRemovedFolderIDs = Self.loadUserRemovedFolderIDs(from: defaults)
         hasSeenPendingFolderOffer = defaults.bool(forKey: Self.hasSeenPendingOfferDefaultsKey)
     }
+
+    /// Answers the rescan a restored note asks for instead of the engine
+    /// (#604). Compiled for tests only.
+    nonisolated static let _testRescanAfterRestore = OSAllocatedUnfairLock<(@Sendable (String) -> String?)?>(initialState: nil)
 
     /// What `_testUseAccept` put in the place of the bridge's accept.
     /// Compiled for tests only.

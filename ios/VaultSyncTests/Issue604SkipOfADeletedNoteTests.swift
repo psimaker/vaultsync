@@ -52,7 +52,7 @@ extension EngineBridgeSuites {
             ) == .refused(.init(
                 title: "Nothing Changed",
                 message: "The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept."
-            )))
+            ), then: .reload))
             let after = try #require(manager.ignorePatterns(folderID: folderID))
             #expect(after == before)
             #expect(try String(contentsOf: folderURL.appendingPathComponent(copy), encoding: .utf8) == "the edit made here")

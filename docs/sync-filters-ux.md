@@ -128,7 +128,7 @@ Tapping it performs a **Skip Family** action (added in v1.3.2, see issue [#8](ht
 
 1. Checks that the note is still on disk as a regular file. If it is not, nothing is written or removed, and the alert "Nothing Changed" says why ([#604](https://github.com/psimaker/vaultsync/issues/604)).
 2. Writes a *pair* of patterns to `.stignore`: the file's exact relative path and a matching `<path>.sync-conflict-*` glob.
-3. Deletes any sync-conflict copies of that file currently on disk, checking the note again before each one. If the note is gone by then, the two patterns are taken out again and the remaining copies are kept; the alert says how many copies were removed and is titled "Nothing Changed" only when none was.
+3. Deletes any sync-conflict copies of that file currently on disk, checking the note again before each one. If the note is gone by then, the two patterns are taken out again and the remaining copies are kept; the alert says how many copies were removed and is titled "Nothing Changed" only when none was. After that alert the page loads again when no copy was removed, and closes when one was, since the copy it showed may be gone.
 4. Rescans the folder and refreshes the conflict cache so the conflict disappears from the home-screen Sync Issues list immediately.
 
 Confirmation alert:
@@ -176,13 +176,18 @@ a winner automatically:
   comparison shows the copy's text, says under "Current Note" that the note no
   longer exists on this iPhone, and offers two choices, each confirmed in an
   alert with Cancel: **Restore Note** gives the copy the note's name, only while
-  nothing is at that name, and **Delete Conflict Copy** deletes the copy, only
-  while the note is still missing. Keep Both, the line diff and the menu are
-  left out. A copy too large to show offers Restore Note only.
-- **Each choice checks the note when it acts.** Keep Current Note deletes the
-  copy only while the note is a regular file. When the note is no longer in the
-  state the page showed, the choice changes nothing, the alert "Nothing Changed"
-  says why, and the page loads again.
+  nothing is at that name, and asks for a rescan so the note is offered to the
+  other devices at once; **Delete Conflict Copy** deletes the copy, only while
+  the note is still missing. Keep Both, the line diff and the menu are left
+  out. A copy too large to show offers Restore Note only.
+- **Four choices check the note when they act.** Keep Current Note deletes the
+  copy only while the note is a regular file; Restore Note and Delete Conflict
+  Copy act only while nothing is at the note's name; the skip checks as §6
+  describes. When the note is no longer in the state the page showed, the
+  choice changes nothing, the alert "Nothing Changed" says why, and the page
+  loads again. Keep Conflict Copy and Keep Both are unchanged and do not check:
+  from a page loaded earlier, Keep Conflict Copy writes the copy over whatever
+  the note holds then.
 - **Counts mean files now.** The home banner, vault badges, and notifications
   count distinct conflicted files instead of conflict copies — with
   `MaxConflicts: 10` a single churn-prone file used to read as "10 conflicts".

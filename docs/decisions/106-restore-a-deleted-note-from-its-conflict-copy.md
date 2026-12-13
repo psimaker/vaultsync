@@ -14,10 +14,10 @@ Each of these actions checks in the bridge, when it acts, the state the user cho
 - "Delete Conflict Copy" removes the copy only while nothing is at the note's name.
 - The skip checks the note before writing the filters, after it, and before each removal; a note missing after the write takes the added lines out again.
 
-A refusal removes nothing further and keeps the copies left. Its answer carries no path or name (decision 095), and the app shows an alert and reloads the page.
+A refusal removes nothing further and keeps the copies left. Its answer carries no path or name (decision 095); after its alert the page reloads, or closes if a skip removed a copy.
 
 Rejected: offering only "Restore Note" and leaving a deletion to Files, where nothing is shown or asked. Restoring the note automatically, which would undo another device's deletion without the user's act (decision 002).
 
-**Consequences.** A note deleted on purpose elsewhere stays deleted until restored here; then it syncs to the other devices again. "Keep Current Note" and "Delete Conflict Copy" check the note, then remove the copy; a change in between is not caught. The page reloads only after a refusal. "Keep Conflict Copy" and Keep Both are unchanged: from a page loaded earlier, "Keep Conflict Copy" writes the copy over whatever the note holds then.
+**Consequences.** A note deleted on purpose elsewhere stays deleted until restored here; then it syncs to the other devices again. "Keep Current Note" and "Delete Conflict Copy" check the note, then remove the copy; a change in between is not caught. Nothing else reloads the page. "Keep Conflict Copy" and Keep Both are unchanged: from a page loaded earlier, "Keep Conflict Copy" writes the copy over whatever the note holds then.
 
 **Links.** #604; decisions 002, 095, 103.
