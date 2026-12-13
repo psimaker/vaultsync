@@ -46,12 +46,12 @@ func AddFolder(id, label, path string) string {
 		return "folder ID is required"
 	}
 
-	// Check if folder already exists — or is on its way, an accept of it
-	// still queued in the engine (#341). The queued accepts are copied
-	// before the configuration is read, so none is missed by both reads
-	// (copyQueuedAccepts).
-	queued := copyQueuedAccepts()
-	queuedAcceptsCopied()
+	// Check if folder already exists — or is on its way, an accept or an add
+	// of it still queued in the engine (#341, #575). The queued changes are
+	// copied before the configuration is read, so none is missed by both
+	// reads (copyQueuedFolders).
+	queued := copyQueuedFolders()
+	queuedFoldersCopied()
 	folders := stCfg.Folders()
 	if _, exists := folders[id]; exists {
 		return "folder already exists"
@@ -63,7 +63,8 @@ func AddFolder(id, label, path string) string {
 	// Same hard floor as AcceptPendingFolder: never let two folders overlap on
 	// disk — equal paths merge two vaults into one directory (issue #45), and
 	// nested paths make the outer folder sync the inner one's files as its own.
-	// An accept still queued in the engine counts as a folder (#341).
+	// A change still queued in the engine counts as a folder at its path: an
+	// accept, an add or a path repair (#341, #575).
 	candidate := newPlace(path)
 	for _, f := range folders {
 		if msg := candidate.overlapWith(f.Path); msg != "" {
@@ -98,8 +99,11 @@ func AddFolder(id, label, path string) string {
 	// A folder removed and added again is not held to its record from before
 	// the removal (#329, decision 084).
 	forgetEarlierIndexLocked(id)
-	if err := commitConfigLocked(func(cfg *config.Configuration) {
+	engine := markInFlight(id, changeAdd, path)
+	if err := commitConfigLockedTaken(func(cfg *config.Configuration) {
 		cfg.Folders = append(cfg.Folders, newFolder)
+	}, func() {
+		clearInFlight(id, engine)
 	}); err != nil {
 		return fmt.Sprintf("modify config: %v", err)
 	}
@@ -224,14 +228,20 @@ func SetFolderPath(folderID, newPath string) string {
 		return "syncthing not running"
 	}
 
-	// The queued accepts are copied before the configuration is read, so
-	// none is missed by both reads (copyQueuedAccepts).
-	queued := copyQueuedAccepts()
-	queuedAcceptsCopied()
+	// The queued folder changes are copied before the configuration is read,
+	// so none is missed by both reads (copyQueuedFolders).
+	queued := copyQueuedFolders()
+	queuedFoldersCopied()
 	folders := stCfg.Folders()
 	folder, exists := folders[folderID]
 	if !exists {
 		return "folder not found"
+	}
+	// A repair of this folder still queued decides where it goes. A second one
+	// queued behind it could move the folder again, and its entry would take
+	// the first one's path out of the floors while that one waits (#575).
+	if _, ok := queued[folderID]; ok {
+		return folderPathChangeNotConfirmed
 	}
 
 	// No-op when the path is effectively unchanged — avoids a needless folder
@@ -288,20 +298,29 @@ func SetFolderPath(folderID, newPath string) string {
 			return folderPathOverlap
 		}
 	}
-	// An accept still queued in the engine counts as a folder: once it lands
-	// it syncs its path (#341).
+	// A change still queued in the engine counts as a folder at its path:
+	// once it lands it syncs there (#341, #575).
 	if queued.overlapError(candidate, folderID) != "" {
 		return folderPathOverlap
 	}
 
-	if err := commitConfigLocked(func(cfg *config.Configuration) {
+	engine := markInFlight(folderID, changeRepair, newPath)
+	if err := commitConfigLockedTaken(func(cfg *config.Configuration) {
 		for i := range cfg.Folders {
 			if cfg.Folders[i].ID == folderID {
 				cfg.Folders[i].Path = newPath
 				break
 			}
 		}
+	}, func() {
+		clearInFlight(folderID, engine)
 	}); err != nil {
+		// Still queued when the wait ended: it lands once the change before
+		// it is through, or the engine refuses it, and the floors hold its
+		// path until then.
+		if change, still := inFlight(folderID); still && change == changeRepair && errors.Is(err, errWaitTimedOut) {
+			return folderPathChangeNotConfirmed
+		}
 		return fmt.Sprintf("modify config: %v", err)
 	}
 
@@ -312,6 +331,11 @@ func SetFolderPath(folderID, newPath string) string {
 
 	return ""
 }
+
+// folderPathChangeNotConfirmed is how SetFolderPath answers a repair it
+// handed to the engine and did not see taken within its wait, and every
+// further repair of that folder until the engine has taken it (#575).
+const folderPathChangeNotConfirmed = "folder path change not confirmed yet"
 
 // folderPathOverlap is how SetFolderPath refuses a path that is another
 // folder's, or lies in or around one (#330, decision 082).
