@@ -1,10 +1,14 @@
 package bridge
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/syncthing/syncthing/lib/config"
 )
 
 // A path repair or an add that Syncthing has not taken from its queue when
@@ -52,10 +56,12 @@ func issue575QueueRepair(t *testing.T, id, target string) {
 	lifecycleTimeouts.configCommit = 300 * time.Millisecond
 	answer := SetFolderPath(id, target)
 	lifecycleTimeouts.configCommit = saved
-	if answer == "" {
-		t.Fatalf("SetFolderPath(%s) = %q while the queue is held, want the answer for a repair still queued", id, answer)
+	if answer != folderPathChangeNotConfirmed {
+		t.Fatalf("SetFolderPath(%s) = %q while the queue is held, want %q", id, answer, folderPathChangeNotConfirmed)
 	}
-	t.Logf("SetFolderPath(%s) while the queue is held = %q", id, answer)
+	if change, ok := inFlight(id); !ok || change != changeRepair {
+		t.Fatalf("the repair of %s is not entered as queued", id)
+	}
 }
 
 // issue575QueuedRepair starts an engine with issue575Moved, moves its
@@ -198,8 +204,8 @@ func TestIssue575_AQueuedAddsPathIsTakenByEveryFloor(t *testing.T) {
 			held := holdTheQueueWithARemoval(t, configDir)
 			t.Cleanup(overrideLifecycleTimeouts(t))
 			lifecycleTimeouts.configCommit = 300 * time.Millisecond
-			if answer := AddFolder(added, "Added", target); answer == "" {
-				t.Fatalf("AddFolder() = %q while the queue is held, want the answer for an add still queued", answer)
+			if answer := AddFolder(added, "Added", target); !strings.HasPrefix(answer, "modify config: ") {
+				t.Fatalf("AddFolder() = %q while the queue is held, want the timed-out commit", answer)
 			}
 			answer, want := c.call(t, configDir, root, target)
 			if answer != want {
@@ -236,21 +242,156 @@ func TestIssue575_ASecondRepairWhileOneIsQueuedQueuesNothing(t *testing.T) {
 	mu.Lock()
 	after := stConfigCommits
 	mu.Unlock()
-	t.Logf("the second repair = %q after %s", answer, took)
 	if after != commits {
 		t.Errorf("the second repair was handed to Syncthing (%d commits, was %d)", after, commits)
 	}
 	if took > time.Second {
 		t.Errorf("the second repair waited %s for Syncthing", took)
 	}
-	if answer == "" {
-		t.Errorf("the second repair = %q while the first is queued", answer)
+	if answer != folderPathChangeNotConfirmed {
+		t.Errorf("the second repair = %q while the first is queued, want %q", answer, folderPathChangeNotConfirmed)
 	}
 	held.let()
 	drainTheQueue(t)
 	if path, _ := configuredPath(t, issue575Moved); path != target {
 		t.Errorf("the folder is at %q, want %q", path, target)
 	}
+}
+
+// A floor reads the queued changes first and the configuration second; a
+// repair Syncthing takes between the two reads is in the configuration then,
+// and the floor still holds its path.
+func TestIssue575_ARepairTakenBetweenAFloorsTwoReadsIsSeen(t *testing.T) {
+	_, root, target, held := issue575QueuedRepair(t, nil)
+	mu.Lock()
+	cfg := stCfg
+	mu.Unlock()
+	saved := queuedFoldersCopied
+	t.Cleanup(func() { queuedFoldersCopied = saved })
+	ran, configuredBefore := false, false
+	queuedFoldersCopied = func() {
+		if ran {
+			return
+		}
+		ran = true
+		f, _ := cfg.Folder(issue575Moved)
+		configuredBefore = f.Path == target
+		held.let()
+		waitFor(t, "Syncthing to take the repair", 10*time.Second, func() bool {
+			_, queued := inFlight(issue575Moved)
+			return !queued
+		})
+	}
+	answer := AcceptPendingFolder("issue575-share", "Vault", target, root, target)
+	queuedFoldersCopied = saved
+	if !ran || configuredBefore {
+		t.Fatalf("the instant between the floor's reads was not hit (hook ran %v, repaired before %v)", ran, configuredBefore)
+	}
+	if answer != issue441Same {
+		t.Errorf("the accept = %q while Syncthing took the repair between the floor's reads, want %q", answer, issue441Same)
+	}
+	drainTheQueue(t)
+	issue575ExpectNoTwoFoldersOverlap(t)
+}
+
+// issue575RefusingRepair refuses every change of its folder's path, the way
+// Syncthing refuses a configuration it cannot take.
+type issue575RefusingRepair struct{ id string }
+
+func (r issue575RefusingRepair) VerifyConfiguration(from, to config.Configuration) error {
+	before, _, _ := from.Folder(r.id)
+	after, _, _ := to.Folder(r.id)
+	if before.Path != after.Path {
+		return errors.New("issue575 refuses this repair")
+	}
+	return nil
+}
+
+func (issue575RefusingRepair) CommitConfiguration(_, _ config.Configuration) bool { return true }
+
+func (issue575RefusingRepair) String() string { return "issue575-refusing-repair" }
+
+// A repair leaves the floors once Syncthing has taken it: landed, its folder
+// is configured at the path; refused, nothing holds the path and the folder
+// can be repaired again.
+func TestIssue575_ARepairLeavesTheFloorsOnceTaken(t *testing.T) {
+	t.Run("landed", func(t *testing.T) {
+		_, _, target, held := issue575QueuedRepair(t, nil)
+		held.let()
+		drainTheQueue(t)
+		if _, queued := inFlight(issue575Moved); queued {
+			t.Fatal("the repair still counts as queued after it landed")
+		}
+		if answer := SetFolderPath(issue575Moved, target); answer != "" {
+			t.Errorf("SetFolderPath() at the path the repair landed at = %q, want the no-op", answer)
+		}
+	})
+	t.Run("refused by Syncthing", func(t *testing.T) {
+		var verifier issue575RefusingRepair
+		configDir, _, target, held := issue575QueuedRepair(t, func(string, string, string) {
+			mu.Lock()
+			cfg := stCfg
+			mu.Unlock()
+			verifier = issue575RefusingRepair{id: issue575Moved}
+			cfg.Subscribe(verifier)
+			t.Cleanup(func() { cfg.Unsubscribe(verifier) })
+		})
+		held.let()
+		drainTheQueue(t)
+		if _, queued := inFlight(issue575Moved); queued {
+			t.Fatal("the repair still counts as queued after Syncthing refused it")
+		}
+		if path, _ := configuredPath(t, issue575Moved); path != filepath.Join(configDir, issue575Moved) {
+			t.Fatalf("the refused repair moved the folder to %q", path)
+		}
+		mu.Lock()
+		stCfg.Unsubscribe(verifier)
+		mu.Unlock()
+		if answer := SetFolderPath(issue575Moved, target); answer != "" {
+			t.Errorf("a repair after the refused one = %q, want it to land", answer)
+		}
+	})
+}
+
+// A repair's or an add's entry is cleared only by the engine it was queued
+// in, as an accept's is (#341).
+func TestIssue575_AnEarlierEngineClearsNoLaterRepairOrAdd(t *testing.T) {
+	t.Cleanup(forgetFoldersInFlight)
+	for _, change := range []folderChange{changeRepair, changeAdd} {
+		const id = "issue575-later-engine"
+		earlier := markInFlight(id, change, "/earlier/Vault")
+		forgetFoldersInFlight() // the next start
+		later := markInFlight(id, change, "/later/Vault")
+		clearInFlight(id, earlier)
+		if queued, ok := copyQueuedFolders()[id]; !ok || queued.path != "/later/Vault" {
+			t.Fatalf("change %d: after the earlier engine took its change, the queue holds %q (%v), want %q", change, queued.path, ok, "/later/Vault")
+		}
+		clearInFlight(id, later)
+		if _, ok := inFlight(id); ok {
+			t.Fatalf("change %d still counts as queued after the engine it was queued in took it", change)
+		}
+	}
+}
+
+// AcceptInFlight answers for accepts only: the app keeps a share waiting by
+// it, and a repair or an add of the same ID is no accept of that share.
+func TestIssue575_AcceptInFlightSaysNothingOfRepairsOrAdds(t *testing.T) {
+	_, root, _, held := issue575QueuedRepair(t, nil)
+	lifecycleTimeouts.configCommit = 300 * time.Millisecond
+	added := filepath.Join(root, "Fresh")
+	if answer := AddFolder("issue575-added", "Added", added); !strings.HasPrefix(answer, "modify config: ") {
+		t.Fatalf("AddFolder() = %q while the queue is held", answer)
+	}
+	for id, want := range map[string]folderChange{issue575Moved: changeRepair, "issue575-added": changeAdd} {
+		if change, ok := inFlight(id); !ok || change != want {
+			t.Errorf("%s is not entered as queued with its kind", id)
+		}
+		if AcceptInFlight(id) {
+			t.Errorf("AcceptInFlight(%s) = true for a queued repair or add", id)
+		}
+	}
+	held.let()
+	drainTheQueue(t)
 }
 
 // A repair is checked when it is queued and not again when Syncthing takes

@@ -297,10 +297,10 @@ func TestIssue341_ADuplicateTheEngineRefusedIsNotTakenForTheAccept(t *testing.T)
 
 	first := filepath.Join(root, "Vault")
 	queueAnAccept(t, id, first, root)
-	acceptsInFlightMu.Lock()
-	engine := acceptsInFlightEngine
-	acceptsInFlightMu.Unlock()
-	clearAcceptInFlight(id, engine)
+	foldersInFlightMu.Lock()
+	engine := foldersInFlightEngine
+	foldersInFlightMu.Unlock()
+	clearInFlight(id, engine)
 
 	savedMarked, savedReads := acceptMarkedInFlight, acceptReadsMade
 	t.Cleanup(func() { acceptMarkedInFlight, acceptReadsMade = savedMarked, savedReads })
@@ -510,10 +510,10 @@ func TestIssue341_AnAcceptTakenBetweenAFloorsTwoReadsStillHoldsItsFolder(t *test
 			mu.Lock()
 			cfg := stCfg
 			mu.Unlock()
-			saved := queuedAcceptsCopied
-			t.Cleanup(func() { queuedAcceptsCopied = saved })
+			saved := queuedFoldersCopied
+			t.Cleanup(func() { queuedFoldersCopied = saved })
 			armed, ran, configuredBefore := true, false, false
-			queuedAcceptsCopied = func() {
+			queuedFoldersCopied = func() {
 				if !armed || ran {
 					return
 				}
@@ -603,23 +603,23 @@ func TestIssue341_TheAcceptsAnswerIsTheExportedText(t *testing.T) {
 // the directory the later accept is still queued for.
 func TestIssue341_AnEarlierEngineClearsNoLaterAcceptOfTheShare(t *testing.T) {
 	const id = "issue341-later-engine"
-	t.Cleanup(forgetAcceptsInFlight)
-	earlier := markAcceptInFlight(id, "/earlier/Vault")
-	forgetAcceptsInFlight() // the next start
-	later := markAcceptInFlight(id, "/later/Vault")
+	t.Cleanup(forgetFoldersInFlight)
+	earlier := markInFlight(id, changeAccept, "/earlier/Vault")
+	forgetFoldersInFlight() // the next start
+	later := markInFlight(id, changeAccept, "/later/Vault")
 	if later == earlier {
 		t.Fatal("a start did not make the next engine another one")
 	}
 
-	clearAcceptInFlight(id, earlier)
-	if path, ok := copyQueuedAccepts()[id]; !ok || path != "/later/Vault" {
-		t.Fatalf("after the earlier engine took its accept, the queue holds %q (%v) for the share, want the later accept's %q", path, ok, "/later/Vault")
+	clearInFlight(id, earlier)
+	if queued, ok := copyQueuedFolders()[id]; !ok || queued.path != "/later/Vault" {
+		t.Fatalf("after the earlier engine took its accept, the queue holds %q (%v) for the share, want the later accept's %q", queued.path, ok, "/later/Vault")
 	}
 	if !AcceptInFlight(id) {
 		t.Fatal("the later accept no longer counts as queued after the earlier engine took its own")
 	}
 
-	clearAcceptInFlight(id, later)
+	clearInFlight(id, later)
 	if AcceptInFlight(id) {
 		t.Fatal("the accept still counts as queued after the engine it was queued in took it")
 	}

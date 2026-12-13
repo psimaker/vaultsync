@@ -175,10 +175,10 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 		return "folder ID is required"
 	}
 
-	// The accepts still queued are copied before the configuration is read,
-	// so none is missed by both reads (copyQueuedAccepts).
-	queued := copyQueuedAccepts()
-	queuedAcceptsCopied()
+	// The folder changes still queued are copied before the configuration is
+	// read, so none is missed by both reads (copyQueuedFolders).
+	queued := copyQueuedFolders()
+	queuedFoldersCopied()
 	folders := stCfg.Folders()
 
 	// Reject if folder already configured.
@@ -188,9 +188,13 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 	// An accept of this share the bridge handed to the engine earlier and has
 	// not seen reach the configuration is still queued: queueing a second
 	// one could configure the share twice, or in another place than the one
-	// the first accept chose (#341). Nothing is created or queued for it.
-	if _, ok := queued[folderID]; ok {
-		return folderAcceptNotConfirmed
+	// the first accept chose (#341). An add of the ID still queued makes it a
+	// folder already (#575). Nothing is created or queued for either.
+	if q, ok := queued[folderID]; ok {
+		if q.change == changeAccept {
+			return folderAcceptNotConfirmed
+		}
+		return "folder already exists"
 	}
 
 	// Reject any path that is not a direct subfolder of the selected folder.
@@ -215,11 +219,12 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 			return msg
 		}
 	}
-	// An accept still queued in the engine counts as a folder already: its
-	// path is not in the configuration yet, and a second share accepted into
-	// it, or into a folder in or around it, would sync one directory with it
-	// once both have landed (#341, decision 001). The same comparison and the
-	// same refusal as for a configured folder; a target a queued accept is
+	// A change still queued in the engine counts as a folder already, at the
+	// path it puts its folder at: an accept (#341), an add or a path repair
+	// (#575). That path is not in the configuration yet, and a share accepted
+	// into it, or into a folder in or around it, would sync one directory with
+	// it once both have landed (decision 001). The same comparison and the
+	// same refusal as for a configured folder; a target a queued change is
 	// headed for is taken, so the non-empty check below never has to judge
 	// it, merge consent or not.
 	if msg := queued.overlapError(candidate, ""); msg != "" {
@@ -286,7 +291,7 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 	// before the removal (#329, decision 084). Every refusal, the accept
 	// still in flight among them, comes before this.
 	forgetEarlierIndexLocked(folderID)
-	engine := markAcceptInFlight(folderID, path)
+	engine := markInFlight(folderID, changeAccept, path)
 	acceptMarkedInFlight(folderID)
 	err = commitConfigLockedTaken(func(cfg *config.Configuration) {
 		cfg.Folders = append(cfg.Folders, newFolder)
@@ -295,7 +300,7 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 		// configuration now, or the engine refused it — a second folder of
 		// one ID among the refusals. Only from here on does the floor above
 		// see the folder itself instead of the queued accept.
-		clearAcceptInFlight(folderID, engine)
+		clearInFlight(folderID, engine)
 	})
 	// After a wait that ended first, whether the accept is still queued is
 	// read before the configuration: the engine clears the entry only once
@@ -375,72 +380,94 @@ func AcceptInFlight(folderID string) bool {
 	return acceptInFlight(folderID)
 }
 
-// The shares whose accept the bridge handed to the engine and has not seen
-// taken from the engine's queue, with the path each is headed for. Guarded
-// by its own lock, not mu: the engine's configuration loop clears an entry
-// while a later bridge call may hold mu and wait for that same loop.
-var (
-	acceptsInFlightMu sync.Mutex
-	acceptsInFlight   = map[string]string{}
-	// acceptsInFlightEngine counts the engines started, so that an entry is
-	// cleared only by the engine its accept was queued in.
-	acceptsInFlightEngine uint64
+// folderChange is the kind of a folder change the bridge hands to the
+// engine; each of them puts a folder at a path.
+type folderChange uint8
+
+const (
+	changeAccept folderChange = iota
+	changeAdd
+	changeRepair
 )
 
+// queuedFolder is a folder change still in the engine's queue and the path
+// it puts its folder at.
+type queuedFolder struct {
+	change folderChange
+	path   string
+}
+
+// Folder changes handed to the engine and not yet taken from its queue, one
+// per folder ID: accepts (#341), adds and path repairs (#575). Not under mu:
+// the engine's configuration loop clears an entry while a call may hold mu.
+var (
+	foldersInFlightMu sync.Mutex
+	foldersInFlight   = map[string]queuedFolder{}
+	// foldersInFlightEngine counts the engines started, so that an entry is
+	// cleared only by the engine its change was queued in.
+	foldersInFlightEngine uint64
+)
+
+// inFlight reports which change of folderID is still queued, if one is.
+func inFlight(folderID string) (folderChange, bool) {
+	foldersInFlightMu.Lock()
+	defer foldersInFlightMu.Unlock()
+	queued, ok := foldersInFlight[folderID]
+	return queued.change, ok
+}
+
 func acceptInFlight(folderID string) bool {
-	acceptsInFlightMu.Lock()
-	defer acceptsInFlightMu.Unlock()
-	_, ok := acceptsInFlight[folderID]
-	return ok
+	change, ok := inFlight(folderID)
+	return ok && change == changeAccept
 }
 
-// markAcceptInFlight enters the accept and returns the engine it is queued
-// in, which alone may clear it.
-func markAcceptInFlight(folderID, path string) uint64 {
-	acceptsInFlightMu.Lock()
-	defer acceptsInFlightMu.Unlock()
-	acceptsInFlight[folderID] = path
-	return acceptsInFlightEngine
+// markInFlight enters the change and returns the engine it is queued in,
+// which alone may clear it.
+func markInFlight(folderID string, change folderChange, path string) uint64 {
+	foldersInFlightMu.Lock()
+	defer foldersInFlightMu.Unlock()
+	foldersInFlight[folderID] = queuedFolder{change: change, path: path}
+	return foldersInFlightEngine
 }
 
-// queuedAccepts is a copy of the accepts still queued in the engine, by
-// folder ID, with the path each asked for.
-type queuedAccepts map[string]string
+// queuedFolders is a copy of the folder changes still queued in the engine,
+// by folder ID.
+type queuedFolders map[string]queuedFolder
 
-// copyQueuedAccepts copies the accepts still queued. A floor that holds a
+// copyQueuedFolders copies the changes still queued. A floor that holds a
 // path against them and against the configured folders takes the copy
-// before it reads the configuration: the engine clears an accept from the
-// queue only once it has swapped it into the configuration, so an accept it
+// before it reads the configuration: the engine clears a change from the
+// queue only once it has swapped it into the configuration, so a change it
 // takes after the copy is in the copy, and one it took before is in the
 // configuration read after it — never in neither, which would let a second
 // folder into its directory (#341, decision 001). The floor runs under mu,
-// so no accept is queued between the two reads.
-func copyQueuedAccepts() queuedAccepts {
-	acceptsInFlightMu.Lock()
-	defer acceptsInFlightMu.Unlock()
-	queued := make(queuedAccepts, len(acceptsInFlight))
-	for id, path := range acceptsInFlight {
-		queued[id] = path
+// so no change is queued between the two reads.
+func copyQueuedFolders() queuedFolders {
+	foldersInFlightMu.Lock()
+	defer foldersInFlightMu.Unlock()
+	queued := make(queuedFolders, len(foldersInFlight))
+	for id, change := range foldersInFlight {
+		queued[id] = change
 	}
 	return queued
 }
 
-// queuedAcceptsCopied runs in AcceptPendingFolder, AddFolder and SetFolderPath
-// right after copyQueuedAccepts and before the configuration is read. Tests
-// use it to have the engine take a queued accept in that instant.
-var queuedAcceptsCopied = func() {}
+// queuedFoldersCopied runs in AcceptPendingFolder, AddFolder and SetFolderPath
+// right after copyQueuedFolders and before the configuration is read. Tests
+// use it to have the engine take a queued change in that instant.
+var queuedFoldersCopied = func() {}
 
-// overlapError holds candidate against every accept in the copy, except the
-// one of folder except, as against a configured folder: by where the paths
-// lead as well as by their text (decision 102), with the refusal a
+// overlapError holds candidate against the path of every change in the copy,
+// except the one of folder except, as against a configured folder: by where
+// the paths lead as well as by their text (decision 102), with the refusal a
 // configured folder gets. The comparison reads the disk; the copy keeps it
 // out of the queue's lock, which the engine's configuration loop takes to
-// clear an accept it has taken.
-func (q queuedAccepts) overlapError(candidate *place, except string) string {
+// clear a change it has taken.
+func (q queuedFolders) overlapError(candidate *place, except string) string {
 	paths := make([]string, 0, len(q))
-	for id, path := range q {
+	for id, change := range q {
 		if id != except {
-			paths = append(paths, path)
+			paths = append(paths, change.path)
 		}
 	}
 	slices.Sort(paths)
@@ -452,29 +479,29 @@ func (q queuedAccepts) overlapError(candidate *place, except string) string {
 	return ""
 }
 
-// clearAcceptInFlight drops the entry of folderID once engine, the engine its
-// accept was queued in, has taken the accept from its queue — unless another
+// clearInFlight drops the entry of folderID once engine, the engine its
+// change was queued in, has taken the change from its queue — unless another
 // engine was started since. The commit's goroutine is not joined at a stop,
-// so an earlier engine can report its accept taken after a start, when the
-// entry of folderID is a later accept of the share, still queued; cleared,
-// its path would leave the overlap floors while it waits (#341).
-func clearAcceptInFlight(folderID string, engine uint64) {
-	acceptsInFlightMu.Lock()
-	defer acceptsInFlightMu.Unlock()
-	if engine != acceptsInFlightEngine {
+// so an earlier engine can report its change taken after a start, when the
+// entry of folderID is a later change, still queued; cleared, its path would
+// leave the overlap floors while it waits (#341).
+func clearInFlight(folderID string, engine uint64) {
+	foldersInFlightMu.Lock()
+	defer foldersInFlightMu.Unlock()
+	if engine != foldersInFlightEngine {
 		return
 	}
-	delete(acceptsInFlight, folderID)
+	delete(foldersInFlight, folderID)
 }
 
-// forgetAcceptsInFlight drops every entry: a new engine has an empty queue,
-// and an accept the last one never took is gone with it. It runs at every
-// start, which makes the started engine a new one for clearAcceptInFlight.
-func forgetAcceptsInFlight() {
-	acceptsInFlightMu.Lock()
-	acceptsInFlight = map[string]string{}
-	acceptsInFlightEngine++
-	acceptsInFlightMu.Unlock()
+// forgetFoldersInFlight drops every entry: a new engine has an empty queue,
+// and a change the last one never took is gone with it. It runs at every
+// start, which makes the started engine a new one for clearInFlight.
+func forgetFoldersInFlight() {
+	foldersInFlightMu.Lock()
+	foldersInFlight = map[string]queuedFolder{}
+	foldersInFlightEngine++
+	foldersInFlightMu.Unlock()
 }
 
 // offeringDevicesFor lists the devices currently offering folderID. A
