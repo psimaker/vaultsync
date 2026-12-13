@@ -68,7 +68,7 @@ A change to the Home Screen widget can show it in every state. `ios/scripts/widg
   - [`desktop/CHANGELOG.md`](desktop/CHANGELOG.md): VaultSync for Mac and Linux (`desktop/`, `desktop-v*` tags), and what the setup link's **1) Obsidian device** changes.
   - [`CHANGELOG.md`](CHANGELOG.md): everything else, among it the iOS app, the wake-up helper, and what the setup link's **2) Hub** and the Hub's compose stack change (`hub/scripts/setup.sh`, `hub/docker-compose.yml`). The setup link serves `main`, so those reach Hub owners the moment they are merged, with no Hub release in between.
 
-  An entry is one sentence of at most 30 words that says what changes for the person using the software, under Added, Changed, Fixed or Security, with the issue linked at the end. A change that reaches people through more than one component gets an entry in each changelog.
+  An entry is one sentence of at most 30 words that says what changes for the person using the software, under Added, Changed, Fixed or Security, with the issue linked at the end, or the pull request where no issue covers the change. A change that reaches people through more than one component gets an entry in each changelog.
 
 ## Localization
 
