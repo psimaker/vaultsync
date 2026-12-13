@@ -325,7 +325,38 @@ struct SyncBridgeService {
         /// The file exceeds the bridge's read bound (`maxReadFileBytes`);
         /// nothing was read. The app shows it as too large to compare.
         case tooLarge(bytes: Int64)
+        /// Nothing is at the path: the bridge's `readNotFoundAnswer` (#604).
+        case missing
         case failed(String)
+    }
+
+    /// The read's whole answer for a path where nothing is (#604). Only this
+    /// answer reads as `.missing`; an error's text never does.
+    static let readNotFoundAnswer = "error:not found"
+    static let readNotFoundMessage = "not found"
+
+    /// The bridge's refusals of a conflict action whose note is not in the
+    /// state the action needs (#604, decision 106). Compared as whole texts;
+    /// a real-engine suite holds each one against the bridge.
+    static let conflictNoteMissingRefusal = "original file not found"
+    static let conflictNoteExistsRefusal = "original file exists"
+    static let conflictNoteNotRegularRefusal = "original file is not a regular file"
+
+    /// A refusal for the note's state: it changed nothing. Only the bridge's
+    /// whole texts count, never a part of one.
+    enum ConflictRefusal: Equatable, Sendable {
+        case noteMissing
+        case noteExists
+        case noteNotRegular
+
+        init?(bridgeAnswer: String) {
+            switch bridgeAnswer {
+            case conflictNoteMissingRefusal: self = .noteMissing
+            case conflictNoteExistsRefusal: self = .noteExists
+            case conflictNoteNotRegularRefusal: self = .noteNotRegular
+            default: return nil
+            }
+        }
     }
 
     /// Read a text file's content within a folder. relPath is relative to the
@@ -343,6 +374,7 @@ struct SyncBridgeService {
     /// Pure decoder of the bridge's read protocol: the content, or an `error:`
     /// line where `too large:<bytes>` is the bound refusal (#184).
     static func parseConflictFileRead(_ raw: String) -> ConflictFileRead {
+        if raw == readNotFoundAnswer { return .missing }
         let errorPrefix = "error:"
         guard raw.hasPrefix(errorPrefix) else { return .content(raw) }
         let message = String(raw.dropFirst(errorPrefix.count))
@@ -357,6 +389,20 @@ struct SyncBridgeService {
     /// - Returns: nil on success, error message on failure.
     static func resolveConflict(folderID: String, conflictFileName: String, keepConflict: Bool) -> String? {
         let result = BridgeResolveConflict(folderID, conflictFileName, keepConflict)
+        return result.isEmpty ? nil : result
+    }
+
+    /// Give a conflict copy whose note no longer exists the note's name,
+    /// never replacing anything there (#604). nil on success.
+    static func restoreNoteFromConflictCopy(folderID: String, conflictFileName: String) -> String? {
+        let result = BridgeRestoreNoteFromConflictCopy(folderID, conflictFileName)
+        return result.isEmpty ? nil : result
+    }
+
+    /// Delete a conflict copy, only while its note does not exist (#604).
+    /// nil on success.
+    static func deleteConflictCopyOfMissingNote(folderID: String, conflictFileName: String) -> String? {
+        let result = BridgeDeleteConflictCopyOfMissingNote(folderID, conflictFileName)
         return result.isEmpty ? nil : result
     }
 

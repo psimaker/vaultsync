@@ -1081,3 +1081,25 @@
 "Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first." = "VaultSync 所连接的文件夹中仍有已配置的 Vault，选择其他文件夹会使它们与该文件夹断开。VaultSync 保留当前文件夹。你可以重新选择同一个文件夹；如要使用其他文件夹，请先移除在当前文件夹中配置的 Vault。";
 "VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment." = "VaultSync 暂时还无法判断它所连接的文件夹中配置了哪些 Vault，因此暂时保留该文件夹。你可以重新选择同一个文件夹；如要选择其他文件夹，请稍后再试。";
 "VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do." = "VaultSync 暂时还无法判断此文件夹中配置了哪些 Vault。一旦能够判断，此提示会告诉你该怎么做。";
+
+/* #604: a conflict copy whose note no longer exists (decision 106) */
+"Restore Note" = "恢复笔记";
+"Delete Conflict Copy" = "删除冲突副本";
+"Creates the note again from the conflict copy." = "从冲突副本重新创建笔记。";
+"Deletes the conflict copy and its text. The note is not restored." = "删除冲突副本及其文本。笔记不会被恢复。";
+"This creates the note again from the conflict copy, and the note syncs to your other devices again. Nothing is discarded." = "这将从冲突副本重新创建笔记，笔记会再次同步到你的其他设备。不会丢弃任何内容。";
+"This permanently deletes the conflict copy and its text. The note is not restored, and your other devices may not have this text either." = "这将永久删除冲突副本及其文本。笔记不会被恢复，你的其他设备上可能也没有这段文本。";
+"The note '%@' was restored from the conflict copy." = "笔记“%@”已从冲突副本恢复。";
+"The conflict copy was deleted, and the note '%@' was not restored." = "冲突副本已删除，笔记“%@”未被恢复。";
+"This note no longer exists on this iPhone." = "此笔记在此 iPhone 上已不存在。";
+"Too Large to Show" = "文件过大，无法显示";
+"This note no longer exists on this iPhone, and its conflict copy is %@, above the %@ VaultSync loads for a comparison. Open the copy in Obsidian to read it, or restore the note from it below." = "此笔记在此 iPhone 上已不存在，其冲突副本大小为 %@，超过了 VaultSync 用于比较所加载的 %@。请在 Obsidian 中打开该副本阅读，或在下方从它恢复笔记。";
+"Nothing Changed" = "未做任何更改";
+"The note no longer exists on this iPhone, so the conflict copy was kept." = "笔记在此 iPhone 上已不存在，因此冲突副本已保留。";
+"The note exists again on this iPhone, so the conflict copy was kept." = "笔记在此 iPhone 上又存在了，因此冲突副本已保留。";
+"The note on this iPhone changed while this page was open, so nothing was changed." = "此 iPhone 上的笔记在此页面打开期间发生了变化，因此未做任何更改。";
+"The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept." = "笔记在此 iPhone 上已不存在，因此未跳过，此 iPhone 上的冲突副本已保留。";
+"The note no longer exists on this iPhone, so it was not skipped." = "笔记在此 iPhone 上已不存在，因此未跳过。";
+"The note on this iPhone changed while this page was open, so it was not skipped." = "此 iPhone 上的笔记在此页面打开期间发生了变化，因此未跳过。";
+"The remaining conflict copies were kept." = "其余冲突副本已保留。";
+"Not Skipped" = "未跳过";

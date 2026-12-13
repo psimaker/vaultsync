@@ -24,23 +24,28 @@ struct ConflictReadProtocolTests {
         let failed = SyncBridgeService.ConflictFileRead.failed("permission denied")
         let content = SyncBridgeService.ConflictFileRead.content("# note")
 
-        let failedOriginal = ConflictDiffView.loadedContent(original: failed, conflict: tooLarge)
-        #expect(failedOriginal.error != nil)
-        #expect(failedOriginal.tooLargeBytes == nil)
+        let failedOriginal = ConflictPage.from(note: failed, copy: tooLarge)
+        guard case .failed = failedOriginal else {
+            Issue.record("a failed read of the note must show the failure, got \(failedOriginal)")
+            return
+        }
+        #expect(failedOriginal.choices.isEmpty)
 
-        let failedConflict = ConflictDiffView.loadedContent(original: tooLarge, conflict: failed)
-        #expect(failedConflict.error != nil)
-        #expect(failedConflict.tooLargeBytes == nil)
+        let failedConflict = ConflictPage.from(note: tooLarge, copy: failed)
+        guard case .failed = failedConflict else {
+            Issue.record("a failed read of the copy must show the failure, got \(failedConflict)")
+            return
+        }
+        #expect(failedConflict.choices.isEmpty)
 
-        let oneOversized = ConflictDiffView.loadedContent(original: content, conflict: tooLarge)
-        #expect(oneOversized.error == nil)
-        #expect(oneOversized.tooLargeBytes == 2_000_000)
+        let oneOversized = ConflictPage.from(note: content, copy: tooLarge)
+        #expect(oneOversized == .tooLarge(bytes: 2_000_000))
 
-        let bothOversized = ConflictDiffView.loadedContent(original: .tooLarge(bytes: 3_000_000), conflict: tooLarge)
-        #expect(bothOversized.tooLargeBytes == 3_000_000)
+        let bothOversized = ConflictPage.from(note: .tooLarge(bytes: 3_000_000), copy: tooLarge)
+        #expect(bothOversized == .tooLarge(bytes: 3_000_000))
 
-        let both = ConflictDiffView.loadedContent(original: content, conflict: content)
-        #expect(both == ConflictDiffView.LoadedContent(original: "# note", conflict: "# note"))
+        let both = ConflictPage.from(note: content, copy: content)
+        #expect(both == .comparison(note: "# note", copy: "# note"))
     }
 }
 

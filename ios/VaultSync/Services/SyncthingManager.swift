@@ -1729,10 +1729,52 @@ final class SyncthingManager {
             conflictFileName: conflictFileName,
             keepConflict: keepConflict
         )
+        refreshConflictsAfter(result)
+        return result
+    }
+
+    /// Give a conflict copy whose note no longer exists the note's name
+    /// (#604). Returns nil on success, or the bridge's answer.
+    func restoreNoteFromConflictCopy(folderID: String, conflictFileName: String) -> String? {
+        let result = SyncBridgeService.restoreNoteFromConflictCopy(folderID: folderID, conflictFileName: conflictFileName)
+        refreshConflictsAfter(result)
         if result == nil {
-            refreshConflicts()
+            // The watcher may wait: a rescan offers the note to the other
+            // devices now. It runs off the main actor and changes nothing shown.
+            Task.detached(priority: .userInitiated) { Self.rescanAfterRestore(folderID: folderID) }
         }
         return result
+    }
+
+    /// The rescan a restored note asks for; a failure is only logged (#604).
+    private nonisolated static func rescanAfterRestore(folderID: String) {
+        if bridgeRescanAfterRestore(folderID) != nil {
+            logger.error("Rescan after a restored note failed")
+        }
+    }
+
+    /// The bridge's rescan, or what a test put in its place (#604).
+    private nonisolated static func bridgeRescanAfterRestore(_ folderID: String) -> String? {
+        #if DEBUG
+        if let rescan = _testRescanAfterRestore.withLock({ $0 }) { return rescan(folderID) }
+        #endif
+        return SyncBridgeService.rescanFolder(folderID: folderID)
+    }
+
+    /// Delete a conflict copy whose note no longer exists (#604). Returns nil
+    /// on success, or the bridge's answer.
+    func deleteConflictCopyOfMissingNote(folderID: String, conflictFileName: String) -> String? {
+        let result = SyncBridgeService.deleteConflictCopyOfMissingNote(folderID: folderID, conflictFileName: conflictFileName)
+        refreshConflictsAfter(result)
+        return result
+    }
+
+    /// A refusal changed nothing, but the page that asked was stale: the list
+    /// is read again with it (#604).
+    private func refreshConflictsAfter(_ answer: String?) {
+        if answer == nil || answer.flatMap(SyncBridgeService.ConflictRefusal.init(bridgeAnswer:)) != nil {
+            refreshConflicts()
+        }
     }
 
     /// Keep both versions by renaming the conflict file. Returns (nil, newPath) on success, or (error, nil) on failure.
@@ -3900,8 +3942,9 @@ final class SyncthingManager {
     ///     `removedConflicts` to see how many copies were actually deleted
     ///     before the failure.
     ///   - `removedConflicts`: the number of on-disk conflict-copy files that were deleted.
+    ///   - `refusal`: the bridge refused for the note's state (#604).
     @discardableResult
-    func skipFileAndCleanupConflicts(folderID: String, originalPath: String) async -> (error: SyncUserError?, removedConflicts: Int) {
+    func skipFileAndCleanupConflicts(folderID: String, originalPath: String) async -> (error: SyncUserError?, removedConflicts: Int, refusal: SyncBridgeService.ConflictRefusal?) {
         // The .stignore read-modify-write, the conflict-copy walk over the
         // vault and the rescan all block on disk and on the bridge lock —
         // off the main actor (#184). Only the cache refresh touches manager
@@ -3924,7 +3967,7 @@ final class SyncthingManager {
     private nonisolated static func performSkipFileAndCleanup(
         folderID: String,
         originalPath: String
-    ) -> (error: SyncUserError?, removedConflicts: Int) {
+    ) -> (error: SyncUserError?, removedConflicts: Int, refusal: SyncBridgeService.ConflictRefusal?) {
         let lines = [originalPath, conflictGlob(forOriginalPath: originalPath)]
         let skip = ignoreRulesLock.withLockUnchecked {
             SyncBridgeService.skipFileAndRemoveConflictCopies(
@@ -3934,21 +3977,27 @@ final class SyncthingManager {
             )
         }
         if let skipError = skip.error {
-            // A failed read of the filters writes nothing, as before (#182).
-            if skipError.hasPrefix(SyncBridgeService.skipFiltersUnreadablePrefix) {
-                return (unreadableFiltersUserError(), skip.removed)
-            }
-            // A refusal for a note that is gone, or a failure after the write:
-            // the copies left are on disk, and the Sync Issues entry may still
-            // flag the file.
-            return (SyncUserError.from(rawMessage: skipError), skip.removed)
+            return skipResult(bridgeError: skipError, removed: skip.removed)
         }
 
         if let rescanError = SyncBridgeService.rescanFolder(folderID: folderID) {
-            return (SyncUserError.from(rawMessage: rescanError), skip.removed)
+            return (SyncUserError.from(rawMessage: rescanError), skip.removed, nil)
         }
 
-        return (nil, skip.removed)
+        return (nil, skip.removed, nil)
+    }
+
+    /// The skip's report of a bridge error: a refusal for the note's state
+    /// keeps its kind (#604); every error keeps the message it had before.
+    nonisolated static func skipResult(
+        bridgeError: String,
+        removed: Int
+    ) -> (error: SyncUserError?, removedConflicts: Int, refusal: SyncBridgeService.ConflictRefusal?) {
+        // A failed read of the filters writes nothing (#182).
+        if bridgeError.hasPrefix(SyncBridgeService.skipFiltersUnreadablePrefix) {
+            return (unreadableFiltersUserError(), removed, nil)
+        }
+        return (SyncUserError.from(rawMessage: bridgeError), removed, SyncBridgeService.ConflictRefusal(bridgeAnswer: bridgeError))
     }
 
     // MARK: - Test hooks
@@ -3975,6 +4024,10 @@ final class SyncthingManager {
         userRemovedFolderIDs = Self.loadUserRemovedFolderIDs(from: defaults)
         hasSeenPendingFolderOffer = defaults.bool(forKey: Self.hasSeenPendingOfferDefaultsKey)
     }
+
+    /// Answers the rescan a restored note asks for instead of the engine
+    /// (#604). Compiled for tests only.
+    nonisolated static let _testRescanAfterRestore = OSAllocatedUnfairLock<(@Sendable (String) -> String?)?>(initialState: nil)
 
     /// What `_testUseAccept` put in the place of the bridge's accept.
     /// Compiled for tests only.

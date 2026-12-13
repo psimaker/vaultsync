@@ -1081,3 +1081,25 @@
 "Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first." = "Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first.";
 "VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment." = "VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment.";
 "VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do." = "VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do.";
+
+/* #604: a conflict copy whose note no longer exists (decision 106) */
+"Restore Note" = "Restore Note";
+"Delete Conflict Copy" = "Delete Conflict Copy";
+"Creates the note again from the conflict copy." = "Creates the note again from the conflict copy.";
+"Deletes the conflict copy and its text. The note is not restored." = "Deletes the conflict copy and its text. The note is not restored.";
+"This creates the note again from the conflict copy, and the note syncs to your other devices again. Nothing is discarded." = "This creates the note again from the conflict copy, and the note syncs to your other devices again. Nothing is discarded.";
+"This permanently deletes the conflict copy and its text. The note is not restored, and your other devices may not have this text either." = "This permanently deletes the conflict copy and its text. The note is not restored, and your other devices may not have this text either.";
+"The note '%@' was restored from the conflict copy." = "The note '%@' was restored from the conflict copy.";
+"The conflict copy was deleted, and the note '%@' was not restored." = "The conflict copy was deleted, and the note '%@' was not restored.";
+"This note no longer exists on this iPhone." = "This note no longer exists on this iPhone.";
+"Too Large to Show" = "Too Large to Show";
+"This note no longer exists on this iPhone, and its conflict copy is %@, above the %@ VaultSync loads for a comparison. Open the copy in Obsidian to read it, or restore the note from it below." = "This note no longer exists on this iPhone, and its conflict copy is %@, above the %@ VaultSync loads for a comparison. Open the copy in Obsidian to read it, or restore the note from it below.";
+"Nothing Changed" = "Nothing Changed";
+"The note no longer exists on this iPhone, so the conflict copy was kept." = "The note no longer exists on this iPhone, so the conflict copy was kept.";
+"The note exists again on this iPhone, so the conflict copy was kept." = "The note exists again on this iPhone, so the conflict copy was kept.";
+"The note on this iPhone changed while this page was open, so nothing was changed." = "The note on this iPhone changed while this page was open, so nothing was changed.";
+"The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept." = "The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept.";
+"The note no longer exists on this iPhone, so it was not skipped." = "The note no longer exists on this iPhone, so it was not skipped.";
+"The note on this iPhone changed while this page was open, so it was not skipped." = "The note on this iPhone changed while this page was open, so it was not skipped.";
+"The remaining conflict copies were kept." = "The remaining conflict copies were kept.";
+"Not Skipped" = "Not Skipped";

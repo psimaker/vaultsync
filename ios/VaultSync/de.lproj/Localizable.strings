@@ -1081,3 +1081,25 @@
 "Vaults are still set up in the folder VaultSync is connected to, and selecting another folder would cut them off from it. VaultSync keeps the current folder. You can select the same folder again; to use another one, remove the vaults that are set up in the current folder first." = "In dem Ordner, mit dem VaultSync verbunden ist, sind noch Vaults eingerichtet, und ein anderer Ordner würde sie davon abschneiden. VaultSync behält den bisherigen Ordner. Du kannst denselben Ordner erneut auswählen; um einen anderen zu verwenden, entferne zuerst die Vaults, die im bisherigen Ordner eingerichtet sind.";
 "VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment." = "VaultSync kann noch nicht erkennen, welche Vaults in dem Ordner eingerichtet sind, mit dem es verbunden ist, und behält diesen Ordner deshalb vorerst. Du kannst denselben Ordner erneut auswählen; um einen anderen auszuwählen, versuche es gleich noch einmal.";
 "VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do." = "VaultSync kann noch nicht erkennen, welche Vaults in diesem Ordner eingerichtet sind. Sobald es das kann, sagt dir dieser Hinweis, was zu tun ist.";
+
+/* #604: a conflict copy whose note no longer exists (decision 106) */
+"Restore Note" = "Notiz wiederherstellen";
+"Delete Conflict Copy" = "Konflikt-Kopie löschen";
+"Creates the note again from the conflict copy." = "Erstellt die Notiz aus der Konflikt-Kopie neu.";
+"Deletes the conflict copy and its text. The note is not restored." = "Löscht die Konflikt-Kopie und ihren Text. Die Notiz wird nicht wiederhergestellt.";
+"This creates the note again from the conflict copy, and the note syncs to your other devices again. Nothing is discarded." = "Dadurch wird die Notiz aus der Konflikt-Kopie neu erstellt, und die Notiz wird wieder auf deine anderen Geräte synchronisiert. Es wird nichts verworfen.";
+"This permanently deletes the conflict copy and its text. The note is not restored, and your other devices may not have this text either." = "Dadurch werden die Konflikt-Kopie und ihr Text dauerhaft gelöscht. Die Notiz wird nicht wiederhergestellt, und vielleicht haben auch deine anderen Geräte diesen Text nicht.";
+"The note '%@' was restored from the conflict copy." = "Die Notiz „%@“ wurde aus der Konflikt-Kopie wiederhergestellt.";
+"The conflict copy was deleted, and the note '%@' was not restored." = "Die Konflikt-Kopie wurde gelöscht, und die Notiz „%@“ wurde nicht wiederhergestellt.";
+"This note no longer exists on this iPhone." = "Diese Notiz gibt es auf diesem iPhone nicht mehr.";
+"Too Large to Show" = "Zu groß zum Anzeigen";
+"This note no longer exists on this iPhone, and its conflict copy is %@, above the %@ VaultSync loads for a comparison. Open the copy in Obsidian to read it, or restore the note from it below." = "Diese Notiz gibt es auf diesem iPhone nicht mehr, und ihre Konflikt-Kopie ist %@ groß — mehr als die %@, die VaultSync für einen Vergleich lädt. Öffne die Kopie in Obsidian, um sie zu lesen, oder stell die Notiz unten aus ihr wieder her.";
+"Nothing Changed" = "Nichts geändert";
+"The note no longer exists on this iPhone, so the conflict copy was kept." = "Die Notiz gibt es auf diesem iPhone nicht mehr, deshalb wurde die Konflikt-Kopie behalten.";
+"The note exists again on this iPhone, so the conflict copy was kept." = "Die Notiz gibt es auf diesem iPhone wieder, deshalb wurde die Konflikt-Kopie behalten.";
+"The note on this iPhone changed while this page was open, so nothing was changed." = "Die Notiz auf diesem iPhone hat sich geändert, während diese Seite offen war, deshalb wurde nichts geändert.";
+"The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept." = "Die Notiz gibt es auf diesem iPhone nicht mehr, deshalb wurde sie nicht übersprungen, und die Konflikt-Kopien auf diesem iPhone wurden behalten.";
+"The note no longer exists on this iPhone, so it was not skipped." = "Die Notiz gibt es auf diesem iPhone nicht mehr, deshalb wurde sie nicht übersprungen.";
+"The note on this iPhone changed while this page was open, so it was not skipped." = "Die Notiz auf diesem iPhone hat sich geändert, während diese Seite offen war, deshalb wurde sie nicht übersprungen.";
+"The remaining conflict copies were kept." = "Die übrigen Konflikt-Kopien wurden behalten.";
+"Not Skipped" = "Nicht übersprungen";
