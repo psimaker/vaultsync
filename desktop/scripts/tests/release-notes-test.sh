@@ -46,15 +46,17 @@ same() {
 	cmp -s "$tmp/$1.out" "$2" || { diff "$2" "$tmp/$1.out" >&2 || true; fail "$1: not the expected text"; }
 }
 
-# What follows every section.
-cat >"$tmp/footer" <<'EOF'
+# footer VERSION — what follows every section, the Hub guide at that tag.
+footer() {
+	sed "s#@B@#https://github.com/psimaker/vaultsync/blob/desktop-v$1#g" <<'EOF'
 
 **Full changelog:** https://github.com/psimaker/vaultsync/blob/main/desktop/CHANGELOG.md
 
 ---
 
-The desktop agent `vaultsync` for macOS and Linux: it installs its own pinned Syncthing, pairs with your VaultSync Hub by code and keeps your Obsidian vaults in sync. Set it up with the setup link (docs/hub.md): on a Mac it installs VaultSync for Mac (`VaultSync_darwin_<arch>.zip`) into Applications — the background service runs from it and its menu-bar icon opens at login — and on Linux it downloads `vaultsync_linux_<arch>`, with the menu-bar icon in `vaultsync-tray_linux_<arch>`. Everything for macOS is signed with a Developer ID and notarized by Apple. Check downloads against SHA256SUMS.
+VaultSync for Mac and Linux (preview) installs its own Syncthing, pairs with your VaultSync Hub by pairing code, and keeps your Obsidian vaults in sync. Set it up with the setup link in the [Hub guide](@B@/docs/hub.md#pair-a-device) and choose **1) Obsidian device**: on a Mac it installs VaultSync for Mac (`VaultSync_darwin_<arch>.zip`) into Applications, with a background service and a menu-bar icon that opens at login; on Linux it downloads `vaultsync_linux_<arch>`, and the menu-bar app, `vaultsync-tray_linux_<arch>`, is a separate download you start yourself. The macOS downloads are signed with a Developer ID and notarized by Apple. Check downloads against `SHA256SUMS`.
 EOF
+}
 
 cat >"$tmp/changelog.md" <<'EOF'
 # Changelog — a test
@@ -126,7 +128,7 @@ want() { # VERSION — the expected text of 1.2.1 at that tag
 
 - **Last** — the last line.
 EOF
-	cat "$tmp/footer"
+	footer "$1"
 }
 want 1.2.1 >"$tmp/want-1.2.1"
 run final 1.2.1 "$tmp/changelog.md"
@@ -146,7 +148,7 @@ run ten 1.2.10 "$tmp/changelog.md"
 [ "$(sed -n 1p "$tmp/ten.out")" = "## [1.2.10] — 2026-12-10" ] || fail "ten: not the section of 1.2.10"
 {
 	printf '%s\n' "## [1.1.0] — 2026-10-01" "" "- **The last section in the file** — runs to its end."
-	cat "$tmp/footer"
+	footer 1.1.0
 } >"$tmp/want-last"
 run last 1.1.0 "$tmp/changelog.md"
 same last "$tmp/want-last"
@@ -208,6 +210,31 @@ refusedat definition "[r]: ../CHANGELOG.md"
 refusedat definition-angled "  [r]: <../CHANGELOG.md> \"Root\""
 refusedat definition-empty "[r]:"
 
+# The paragraph after the section: the product's name first, no "desktop
+# agent", at most one em dash, and the device section of the Hub guide at
+# the release's tag, a candidate's too.
+printf '%s\n' "## [0.4.0] — 2026-12-13" "" "- **One**." | fixture product
+for v in 0.4.0 0.4.0-rc.1; do
+	run product "$v" "$tmp/product.md"
+	[ "$rc" = 0 ] || { cat "$tmp/product.err" >&2; fail "product $v: exit $rc"; }
+	para=$(tail -n 1 "$tmp/product.out")
+	case $para in
+		'VaultSync for Mac and Linux (preview) installs '*) ;;
+		*) fail "product $v: the paragraph does not start with the product's name" ;;
+	esac
+	! grep -q -i 'desktop agent' "$tmp/product.out" || fail "product $v: the text says \"desktop agent\""
+	printf '%s\n' "$para" | awk -F'—' '{ exit !(NF <= 2) }' || fail "product $v: more than one em dash in the paragraph"
+	printf '%s\n' "$para" | grep -q -F "[Hub guide](https://github.com/psimaker/vaultsync/blob/desktop-v$v/docs/hub.md#pair-a-device)" ||
+		fail "product $v: the Hub guide's device section is not linked at desktop-v$v"
+done
+# #pair-a-device is GitHub's anchor for that heading, so a renamed heading
+# fails here instead of breaking the link. The release workflow's sparse
+# checkouts have no docs/.
+hubguide="$here/../../../docs/hub.md"
+if [ -f "$hubguide" ]; then
+	grep -q -x -F '## Pair a device' "$hubguide" || fail "docs/hub.md: no '## Pair a device' heading for the link #pair-a-device"
+fi
+
 # The real changelog: 0.3.0 as written, links aside, and only it.
 real="## [0.3.0] — 2026-11-19"
 run real 0.3.0
@@ -220,8 +247,9 @@ done
 ! grep -q -F '](../' "$tmp/real.out" || fail "0.3.0: a relative link is left"
 grep -q -F '](https://github.com/psimaker/vaultsync/blob/desktop-v0.3.0/CHANGELOG.md)' "$tmp/real.out" ||
 	fail "0.3.0: the root changelog's link is not pinned to desktop-v0.3.0"
-lines=$(wc -l <"$tmp/footer")
-tail -n "$lines" "$tmp/real.out" | cmp -s - "$tmp/footer" || fail "0.3.0: the text does not end with the footer"
+footer 0.3.0 >"$tmp/footer-0.3.0"
+lines=$(wc -l <"$tmp/footer-0.3.0")
+tail -n "$lines" "$tmp/real.out" | cmp -s - "$tmp/footer-0.3.0" || fail "0.3.0: the text does not end with the footer"
 # The section of the file between its heading and the next one, with the
 # links pinned as the script pins them, blank lines aside.
 sed -n '/^## \[0\.3\.0\] /,/^## \[/p' "$changelog" | sed '$d' |

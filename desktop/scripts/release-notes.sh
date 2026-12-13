@@ -218,11 +218,13 @@ END {
 }
 ' "$changelog"
 
-cat <<'EOF'
+# The Hub guide's link points at this tag, as the section's links do; the
+# version passed the check above, so it is safe in sed's replacement.
+sed "s#@TAG@#desktop-v$version#" <<'EOF'
 
 **Full changelog:** https://github.com/psimaker/vaultsync/blob/main/desktop/CHANGELOG.md
 
 ---
 
-The desktop agent `vaultsync` for macOS and Linux: it installs its own pinned Syncthing, pairs with your VaultSync Hub by code and keeps your Obsidian vaults in sync. Set it up with the setup link (docs/hub.md): on a Mac it installs VaultSync for Mac (`VaultSync_darwin_<arch>.zip`) into Applications — the background service runs from it and its menu-bar icon opens at login — and on Linux it downloads `vaultsync_linux_<arch>`, with the menu-bar icon in `vaultsync-tray_linux_<arch>`. Everything for macOS is signed with a Developer ID and notarized by Apple. Check downloads against SHA256SUMS.
+VaultSync for Mac and Linux (preview) installs its own Syncthing, pairs with your VaultSync Hub by pairing code, and keeps your Obsidian vaults in sync. Set it up with the setup link in the [Hub guide](https://github.com/psimaker/vaultsync/blob/@TAG@/docs/hub.md#pair-a-device) and choose **1) Obsidian device**: on a Mac it installs VaultSync for Mac (`VaultSync_darwin_<arch>.zip`) into Applications, with a background service and a menu-bar icon that opens at login; on Linux it downloads `vaultsync_linux_<arch>`, and the menu-bar app, `vaultsync-tray_linux_<arch>`, is a separate download you start yourself. The macOS downloads are signed with a Developer ID and notarized by Apple. Check downloads against `SHA256SUMS`.
 EOF
