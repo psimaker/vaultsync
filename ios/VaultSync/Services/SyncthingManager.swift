@@ -1839,8 +1839,8 @@ final class SyncthingManager {
     /// accept answered in time gets. What the person chose at the tap — a
     /// folder name, recorded as consent for later accepts into that
     /// directory (#52) — is recorded by the in-time path only: a late
-    /// landing is not checked again when it lands (#517), and consent
-    /// recorded from it would carry that unchecked state into later accepts.
+    /// landing is not checked against the selected folder (#517), and
+    /// consent recorded from it would carry that gap into later accepts.
     private func finishConfirmedAccept(_ folderID: String, path: String, root: String) {
         // An explicit accept supersedes an earlier removal — lift the
         // auto-accept suppression for this folder ID (#52).
