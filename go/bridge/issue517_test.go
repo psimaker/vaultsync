@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -433,6 +435,167 @@ func TestIssue517_AFolderThatLandedAheadIsHeldByItsText(t *testing.T) {
 			}
 			if !issue302PersistedWithout(configDir, id) {
 				t.Error("config.xml names the refused accept")
+			}
+		})
+	}
+}
+
+// issue517HeldRead stands in for the check's disk read: it waits until let,
+// then reads the disk as the check does.
+type issue517HeldRead struct {
+	entered chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+	closing sync.Once
+}
+
+func (h *issue517HeldRead) let() { h.closing.Do(func() { close(h.release) }) }
+
+// issue517HoldTheRead holds every disk read of the check and sets its
+// deadline. Cleanup lets the reads return and waits until none is out, so no
+// later accept is refused for it.
+func issue517HoldTheRead(t *testing.T, deadline time.Duration) *issue517HeldRead {
+	t.Helper()
+	h := &issue517HeldRead{entered: make(chan struct{}, 8), release: make(chan struct{})}
+	savedRead, savedDeadline := acceptTargetMoved, acceptTargetReadDeadline
+	acceptTargetMoved = func(path string, checked os.FileInfo, needsEmpty bool) bool {
+		h.calls.Add(1)
+		select {
+		case h.entered <- struct{}{}:
+		default:
+		}
+		<-h.release
+		return savedRead(path, checked, needsEmpty)
+	}
+	acceptTargetReadDeadline = deadline
+	t.Cleanup(func() {
+		h.let()
+		waitFor(t, "the held read to return", 10*time.Second, func() bool {
+			return acceptTargetReadsOut.Load() == 0
+		})
+		acceptTargetMoved, acceptTargetReadDeadline = savedRead, savedDeadline
+	})
+	return h
+}
+
+// A disk read that does not answer refuses the accept once the deadline has
+// passed, so Syncthing's loop goes on and a stop never leaves it behind.
+// While that read is out every later check refuses at once, without reading;
+// the read returning later applies nothing, and then an accept lands again.
+func TestIssue517_ADiskReadThatDoesNotAnswerRefusesTheAccept(t *testing.T) {
+	const id, next = "issue517-stalled", "issue517-next"
+	const deadline = time.Second
+	configDir, root := startEngineForAccepts(t)
+	held := holdTheQueueWithARemoval(t, configDir)
+	defer overrideLifecycleTimeouts(t)()
+	read := issue517HoldTheRead(t, deadline)
+
+	target := filepath.Join(root, "Vault")
+	queueAnAccept(t, id, target, root)
+	before := issue517Snapshot(t, configDir, target)
+
+	held.let()
+	select {
+	case <-read.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Syncthing did not take the accept")
+	}
+	asked := time.Now()
+	for AcceptInFlight(id) && time.Since(asked) < deadline+5*time.Second {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if took := time.Since(asked); AcceptInFlight(id) || took > deadline+time.Second {
+		t.Fatalf("the accept was refused after %v (still queued: %v), want within the deadline of %v", took, AcceptInFlight(id), deadline)
+	}
+	if n := acceptTargetReadsOut.Load(); n != 1 {
+		t.Fatalf("%d reads out after the refusal, want the held one", n)
+	}
+	issue517ExpectNothingChanged(t, configDir, id, before)
+
+	// The loop takes the next change at once, and its check reads nothing.
+	other := filepath.Join(root, "Other")
+	started := time.Now()
+	if got := AcceptPendingFolder(next, "Other", other, root, ""); got != issue517Refused {
+		t.Fatalf("AcceptPendingFolder(%s) = %q while a read is out, want %q", next, got, issue517Refused)
+	}
+	if took := time.Since(started); took >= deadline/2 {
+		t.Errorf("the next accept was refused after %v, want at once", took)
+	}
+	if n := read.calls.Load(); n != 1 {
+		t.Errorf("the check read the disk %d times while a read was out, want 1", n)
+	}
+	issue517ExpectNothingChanged(t, configDir, next, before)
+
+	// The held read returns: nothing is applied, and the checks read again.
+	read.let()
+	waitFor(t, "the held read to return", 10*time.Second, func() bool {
+		return acceptTargetReadsOut.Load() == 0
+	})
+	issue517ExpectNothingChanged(t, configDir, id, before)
+	if got := AcceptPendingFolder(id, "Vault", target, root, ""); got != "" {
+		t.Fatalf("AcceptPendingFolder(%s) = %q once the read returned, want \"\"", id, got)
+	}
+	if path, ok := configuredPath(t, id); !ok || path != target {
+		t.Fatalf("the accept is configured at %q (%v), want %q", path, ok, target)
+	}
+	if n := read.calls.Load(); n != 2 {
+		t.Errorf("the check read the disk %d times, want 2", n)
+	}
+}
+
+// The directory is noted before the bridge's checks: another one put in its
+// place after them, before the accept is queued, is refused when Syncthing
+// takes the accept, with a merge consent or without.
+func TestIssue517_ADirectorySwappedAfterTheChecksIsRefused(t *testing.T) {
+	for _, consented := range []bool{false, true} {
+		name := "an empty folder"
+		if consented {
+			name = "a folder with a merge consent"
+		}
+		t.Run(name, func(t *testing.T) {
+			const id = "issue517-swapped"
+			configDir, root := startEngineForAccepts(t)
+			target := filepath.Join(root, "Vault")
+			other, old := filepath.Join(root, "Other"), filepath.Join(root, "Vault old")
+			consent := ""
+			if consented {
+				issue552FolderWithANote(t, target)
+				issue552FolderWithANote(t, other)
+				if err := os.WriteFile(filepath.Join(other, "other.md"), []byte("# Other\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				consent = target
+			} else {
+				issue441Mkdir(t, target)
+				issue441Mkdir(t, other)
+			}
+			before := issue517Snapshot(t, configDir, target, other)
+			saved := acceptChecksPassed
+			t.Cleanup(func() { acceptChecksPassed = saved })
+			// Runs under the bridge's lock: t.Error only.
+			acceptChecksPassed = func(string) {
+				if err := os.Rename(target, old); err != nil {
+					t.Error(err)
+				}
+				if err := os.Rename(other, target); err != nil {
+					t.Error(err)
+				}
+			}
+
+			got := AcceptPendingFolder(id, "Vault", target, root, consent)
+			acceptChecksPassed = saved
+			if got != issue517Refused {
+				t.Fatalf("AcceptPendingFolder() = %q for a directory put in place after the checks, want %q", got, issue517Refused)
+			}
+			after := issue517Snapshot(t, configDir, target, old)
+			if _, ok := after.folders[id]; ok || !bytes.Equal(after.configXML, before.configXML) {
+				t.Errorf("the refusal changed the configuration: configured %v, config.xml changed %v", ok, !bytes.Equal(after.configXML, before.configXML))
+			}
+			if !reflect.DeepEqual(after.dirs[target], before.dirs[other]) {
+				t.Errorf("the folder put in place changed: %v -> %v", before.dirs[other], after.dirs[target])
+			}
+			if !reflect.DeepEqual(after.dirs[old], before.dirs[target]) {
+				t.Errorf("the folder checked changed: %v -> %v", before.dirs[target], after.dirs[old])
 			}
 		})
 	}

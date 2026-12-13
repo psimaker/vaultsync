@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/protocol"
@@ -200,6 +201,13 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 		return "folder already exists"
 	}
 
+	// The directory the accept is held to when Syncthing takes it (#517): the
+	// one the checks below judge, or for a path not there yet, the one made.
+	var checked os.FileInfo
+	if info, err := os.Stat(path); err == nil {
+		checked = info
+	}
+
 	// Reject any path that is not a direct subfolder of the selected folder.
 	// The client maps every share to `root/<name>`; this floor holds even if
 	// it computed the selected folder itself or a path further down (#270).
@@ -245,6 +253,7 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 			return msg
 		}
 	}
+	acceptChecksPassed(folderID)
 
 	// Look up which devices offered this folder. A failed read refuses the
 	// accept: going ahead would create a local-only folder that no peer
@@ -265,10 +274,10 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return fmt.Sprintf("create folder path: %v", withoutPath(err))
 	}
-	// The directory the accept may land in, held to when Syncthing takes it.
-	checked, err := os.Stat(path)
-	if err != nil {
-		return fmt.Sprintf("read folder path: %v", withoutPath(err))
+	if checked == nil {
+		if checked, err = os.Stat(path); err != nil {
+			return fmt.Sprintf("read folder path: %v", withoutPath(err))
+		}
 	}
 
 	// Build device list: local device + all offering devices.
@@ -295,9 +304,9 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 		Devices:          devices,
 	}
 
-	// A vault removed and accepted again is not held to its record from
-	// before the removal (#329, decision 084). Every refusal, the accept
-	// still in flight among them, comes before this.
+	// A vault removed and accepted again is not held to its record from before
+	// the removal (#329, decision 084). The bridge's own refusals come before
+	// this; one when Syncthing takes the accept (#517) leaves the ID unconfigured.
 	forgetEarlierIndexLocked(folderID)
 	engine := markInFlight(folderID, changeAccept, path)
 	acceptMarkedInFlight(folderID)
@@ -374,29 +383,69 @@ const acceptTargetChanged = "the target folder changed before the accept was app
 // AcceptPendingFolder checked (#517, decision 107). It runs on Syncthing's
 // configuration loop: no bridge lock, and no configuration but folders.
 func acceptTargetChangedSince(path string, checked os.FileInfo, needsEmpty bool, folders []config.FolderConfiguration) bool {
-	// Another directory at the path, or none: not the one checked.
-	now, err := os.Stat(path)
-	if err != nil || !os.SameFile(checked, now) {
-		return true
-	}
-	if needsEmpty && nonEmptyTargetError(path) != "" {
-		return true
-	}
-	// A folder that landed ahead at, in or around the path, by text only:
-	// the floors already hold every queued change by where it leads (#575).
+	// A folder that landed ahead at, in or around the path, by text only: the
+	// check in the bridge holds every queued change by its resolved path (#575).
 	candidate := foldPath(path)
 	for _, f := range folders {
 		if overlapByText(foldPath(f.Path), candidate) != "" {
 			return true
 		}
 	}
-	return false
+	return acceptTargetReadRefuses(path, checked, needsEmpty)
+}
+
+// acceptTargetReadDeadline bounds the check's disk read. Syncthing's loop sees
+// a stop only between changes, and a stop that outlasts its 10-second timeout
+// leaves the loop behind, to save an older configuration later (#517).
+var acceptTargetReadDeadline = 3 * time.Second
+
+// acceptTargetReadsOut counts the check's disk reads that outlasted the
+// deadline and have not returned; while one is out, every check refuses.
+var acceptTargetReadsOut atomic.Int32
+
+// acceptTargetMoved is the check's disk read: another directory at the path,
+// or none, or more than `.obsidian` in a target that has to be empty. Tests
+// replace it with a read that does not return.
+var acceptTargetMoved = func(path string, checked os.FileInfo, needsEmpty bool) bool {
+	now, err := os.Stat(path)
+	if err != nil || !os.SameFile(checked, now) {
+		return true
+	}
+	return needsEmpty && nonEmptyTargetError(path) != ""
+}
+
+// acceptTargetReadRefuses runs the disk read on its own goroutine and refuses
+// when it finds the target changed, fails, or does not answer in time.
+func acceptTargetReadRefuses(path string, checked os.FileInfo, needsEmpty bool) bool {
+	if acceptTargetReadsOut.Load() > 0 {
+		return true
+	}
+	read, done := acceptTargetMoved, make(chan bool, 1)
+	go func() { done <- read(path, checked, needsEmpty) }()
+	timer := time.NewTimer(acceptTargetReadDeadline)
+	defer timer.Stop()
+	select {
+	case moved := <-done:
+		return moved
+	case <-timer.C:
+		// Refused as a failed read. The late read reports to its channel only.
+		acceptTargetReadsOut.Add(1)
+		go func() {
+			<-done
+			acceptTargetReadsOut.Add(-1)
+		}()
+		return true
+	}
 }
 
 // acceptMarkedInFlight runs in AcceptPendingFolder once the accept has passed
 // every check and counts as in flight, right before it is handed to the
 // engine. Tests use it to let the change ahead through at that point.
 var acceptMarkedInFlight = func(folderID string) {}
+
+// acceptChecksPassed runs in AcceptPendingFolder once the target has passed
+// the consent and emptiness checks. Tests use it to replace the target there.
+var acceptChecksPassed = func(folderID string) {}
 
 // acceptReadsMade runs in AcceptPendingFolder once its commit has returned,
 // between its read of the queue and its read of the configuration. Tests use
@@ -419,8 +468,8 @@ func FolderAcceptNotConfirmedError() string {
 // AcceptInFlight reports whether an accept of the share the bridge answered
 // with FolderAcceptNotConfirmedError is still waiting in the engine's queue.
 // Once it is not, the share is configured — the accept landed — or it is
-// not, and the engine refused it or a stop lost it (#341). It takes no
-// engine lock and never waits.
+// not: the target's check (#517) or the engine refused it, or a stop lost it
+// (#341). It takes no engine lock and never waits.
 func AcceptInFlight(folderID string) bool {
 	return acceptInFlight(folderID)
 }
