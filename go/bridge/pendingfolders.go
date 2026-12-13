@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/protocol"
@@ -162,6 +163,8 @@ func sortPendingFolders(infos []PendingFolderInfo) {
 //
 // root is the folder the user selected for their vaults. The share is only
 // accepted into a direct subfolder of it (#270, see notDirectChildError).
+// Syncthing checks the target again when it takes the accept from its queue
+// (acceptTargetChangedSince, #517).
 // Returns empty string on success, error message on failure.
 func AcceptPendingFolder(folderID, label, path, root, consentedPath string) string {
 	mu.Lock()
@@ -262,6 +265,11 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return fmt.Sprintf("create folder path: %v", withoutPath(err))
 	}
+	// The directory the accept may land in, held to when Syncthing takes it.
+	checked, err := os.Stat(path)
+	if err != nil {
+		return fmt.Sprintf("read folder path: %v", withoutPath(err))
+	}
 
 	// Build device list: local device + all offering devices.
 	devices := []config.FolderDeviceConfiguration{
@@ -293,13 +301,19 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 	forgetEarlierIndexLocked(folderID)
 	engine := markInFlight(folderID, changeAccept, path)
 	acceptMarkedInFlight(folderID)
+	var refused atomic.Bool
 	err = commitConfigLockedTaken(func(cfg *config.Configuration) {
+		if acceptTargetChangedSince(path, checked, consentedPath == "", cfg.Folders) {
+			refused.Store(true)
+			return
+		}
 		cfg.Folders = append(cfg.Folders, newFolder)
 	}, func() {
 		// The engine has taken the change from its queue: it is in the
-		// configuration now, or the engine refused it — a second folder of
-		// one ID among the refusals. Only from here on does the floor above
-		// see the folder itself instead of the queued accept.
+		// configuration now, or it was refused — by the check above (#517),
+		// or by the engine, a second folder of one ID among its refusals.
+		// Only from here on does the floor above see the folder itself
+		// instead of the queued accept.
 		clearInFlight(folderID, engine)
 	})
 	// After a wait that ended first, whether the accept is still queued is
@@ -328,13 +342,17 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 		noteFolderStorageLocked(newFolder)
 		return ""
 	}
+	if refused.Load() {
+		// Taken and refused: nothing was applied or written.
+		return acceptTargetChanged
+	}
 	if err == nil {
 		// Applied and gone again, or never applied: nothing to confirm.
 		return "accept did not reach the configuration"
 	}
 	if stillQueued {
 		// Still queued behind another change. It lands once that one is
-		// through, or the engine refuses it. The engine works through its
+		// through, or it is refused then. The engine works through its
 		// queue while it stops and saves what it applied, so it may also be
 		// configured at the next start; only a stop that ends before the
 		// change is taken loses it. Until it is taken every accept of the
@@ -347,6 +365,33 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 // mergeConsentForAnotherPath is how AcceptPendingFolder refuses an accept whose
 // consent was given for another path than the one it is asked to sync in.
 const mergeConsentForAnotherPath = "the merge was confirmed for another folder"
+
+// acceptTargetChanged is how AcceptPendingFolder refuses an accept whose target
+// changed before Syncthing took it (#517). It names no path.
+const acceptTargetChanged = "the target folder changed before the accept was applied"
+
+// acceptTargetChangedSince says whether an accept's target is no longer what
+// AcceptPendingFolder checked (#517, decision 107). It runs on Syncthing's
+// configuration loop: no bridge lock, and no configuration but folders.
+func acceptTargetChangedSince(path string, checked os.FileInfo, needsEmpty bool, folders []config.FolderConfiguration) bool {
+	// Another directory at the path, or none: not the one checked.
+	now, err := os.Stat(path)
+	if err != nil || !os.SameFile(checked, now) {
+		return true
+	}
+	if needsEmpty && nonEmptyTargetError(path) != "" {
+		return true
+	}
+	// A folder that landed ahead at, in or around the path, by text only:
+	// the floors already hold every queued change by where it leads (#575).
+	candidate := foldPath(path)
+	for _, f := range folders {
+		if overlapByText(foldPath(f.Path), candidate) != "" {
+			return true
+		}
+	}
+	return false
+}
 
 // acceptMarkedInFlight runs in AcceptPendingFolder once the accept has passed
 // every check and counts as in flight, right before it is handed to the
