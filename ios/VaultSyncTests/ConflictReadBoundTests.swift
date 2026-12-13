@@ -156,6 +156,8 @@ extension EngineBridgeSuites {
             for round in 0..<20 {
                 let skipped = "skipped-\(round).md"
                 let custom = "custom-\(round)"
+                // The skip needs the note it skips (#604).
+                try "note \(round)".write(to: folderURL.appendingPathComponent(skipped), atomically: true, encoding: .utf8)
                 async let skip = manager.skipFileAndCleanupConflicts(folderID: folderID, originalPath: skipped)
                 let addError = manager.addIgnorePatterns([custom], folderID: folderID)
                 let skipOutcome = await skip

@@ -367,10 +367,15 @@ struct SyncBridgeService {
         return result.isEmpty ? nil : result
     }
 
-    /// Remove every sync-conflict copy of the file at originalPath inside the folder.
-    /// Returns `(removed, nil)` on success or `(0, errorMessage)` on failure.
-    static func removeConflictFilesForOriginal(folderID: String, originalPath: String) -> (removed: Int, error: String?) {
-        let raw = BridgeRemoveConflictFilesForOriginal(folderID, originalPath)
+    /// "Always skip on this iPhone" in the bridge: adds `lines` to `.stignore`
+    /// and removes the note's conflict copies, only while the note is there
+    /// (#604, decision 106). Returns the copies removed and the error, if any.
+    static func skipFileAndRemoveConflictCopies(folderID: String, originalPath: String, lines: [String]) -> (removed: Int, error: String?) {
+        guard let linesData = try? JSONEncoder().encode(lines),
+              let linesJSON = String(data: linesData, encoding: .utf8) else {
+            return (0, "encoding ignore patterns failed")
+        }
+        let raw = BridgeSkipFileAndRemoveConflictCopies(folderID, originalPath, linesJSON)
         struct Payload: Decodable {
             let removed: Int
             let error: String
@@ -379,11 +384,12 @@ struct SyncBridgeService {
               let decoded = try? JSONDecoder().decode(Payload.self, from: data) else {
             return (0, "unparseable bridge response")
         }
-        if !decoded.error.isEmpty {
-            return (0, decoded.error)
-        }
-        return (decoded.removed, nil)
+        return (decoded.removed, decoded.error.isEmpty ? nil : decoded.error)
     }
+
+    /// The start of the skip's answer when it could not read the filters; it
+    /// then wrote nothing.
+    static let skipFiltersUnreadablePrefix = "read .stignore:"
 
     /// Legacy gomobile compatibility entry point. Automatic state-conflict
     /// mutation was retired in #145; the Go bridge now leaves every file

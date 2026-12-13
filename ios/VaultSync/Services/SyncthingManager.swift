@@ -3677,8 +3677,9 @@ final class SyncthingManager {
     /// Serializes every `.stignore` read-modify-write this app performs
     /// (#184). The skip flow runs its RMW off the main actor while the
     /// preset toggles run on it; without one boundary the two can read the
-    /// same old list and the last write drops the other's rule. Held only
-    /// across the read and the write, never across a walk or a rescan.
+    /// same old list and the last write drops the other's rule. Held across
+    /// the read and the write, and across the skip's removal in the note's own
+    /// directory (#604); never across a walk of a vault or a rescan.
     private nonisolated static let ignoreRulesLock = OSAllocatedUnfairLock()
 
     /// Read, transform and write a folder's `.stignore` under the ignore
@@ -3884,11 +3885,14 @@ final class SyncthingManager {
         return "\(parent)/\(glob)"
     }
 
-    /// Perform the full "Always skip on this iPhone" action atomically:
+    /// Perform the full "Always skip on this iPhone" action:
     ///   1. Add both the original-path pattern and its conflict-copies glob to `.stignore`.
     ///   2. Remove every existing sync-conflict copy of the original file from disk.
     ///   3. Trigger a folder rescan so Syncthing's in-memory index reflects the changes.
     ///   4. Refresh the iOS-side conflict cache so the resolved conflict disappears.
+    /// Steps 1 and 2 are one bridge call that needs the note: for a note that
+    /// is gone it writes nothing and removes nothing, and it takes its lines
+    /// out again if the note goes after the write (#604, decision 106).
     /// Returns:
     ///   - `error`: a user-facing error if ANY step failed (`.stignore` write,
     ///     conflict-copy cleanup, or rescan). The `.stignore` write may have
@@ -3915,45 +3919,36 @@ final class SyncthingManager {
     }
 
     /// The bridge sequence behind `skipFileAndCleanupConflicts`: ignore
-    /// write, conflict-copy cleanup, rescan. Pure bridge work, no manager
-    /// state (#184).
+    /// write and conflict-copy cleanup in one bridge call, then the rescan.
+    /// Pure bridge work, no manager state (#184).
     private nonisolated static func performSkipFileAndCleanup(
         folderID: String,
         originalPath: String
     ) -> (error: SyncUserError?, removedConflicts: Int) {
-        let glob = conflictGlob(forOriginalPath: originalPath)
-
-        let ignoreError = modifyIgnorePatterns(folderID: folderID) { existing in
-            var current = existing
-            if !current.contains(originalPath) {
-                current.append(originalPath)
-            }
-            if !current.contains(glob) {
-                current.append(glob)
-            }
-            return current
+        let lines = [originalPath, conflictGlob(forOriginalPath: originalPath)]
+        let skip = ignoreRulesLock.withLockUnchecked {
+            SyncBridgeService.skipFileAndRemoveConflictCopies(
+                folderID: folderID,
+                originalPath: originalPath,
+                lines: lines
+            )
         }
-        if let ignoreError {
-            return (ignoreError, 0)
-        }
-
-        let cleanup = SyncBridgeService.removeConflictFilesForOriginal(
-            folderID: folderID,
-            originalPath: originalPath
-        )
-        if let cleanupError = cleanup.error {
-            // .stignore write succeeded but on-disk cleanup didn't. Surface
-            // the failure so the user knows the leftover copies haven't been
-            // removed and the home-screen Sync Issues entry may still flag
-            // the file.
-            return (SyncUserError.from(rawMessage: cleanupError), cleanup.removed)
+        if let skipError = skip.error {
+            // A failed read of the filters writes nothing, as before (#182).
+            if skipError.hasPrefix(SyncBridgeService.skipFiltersUnreadablePrefix) {
+                return (unreadableFiltersUserError(), skip.removed)
+            }
+            // A refusal for a note that is gone, or a failure after the write:
+            // the copies left are on disk, and the Sync Issues entry may still
+            // flag the file.
+            return (SyncUserError.from(rawMessage: skipError), skip.removed)
         }
 
         if let rescanError = SyncBridgeService.rescanFolder(folderID: folderID) {
-            return (SyncUserError.from(rawMessage: rescanError), cleanup.removed)
+            return (SyncUserError.from(rawMessage: rescanError), skip.removed)
         }
 
-        return (nil, cleanup.removed)
+        return (nil, skip.removed)
     }
 
     // MARK: - Test hooks

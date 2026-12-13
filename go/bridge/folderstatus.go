@@ -183,35 +183,41 @@ func GetFolderIgnores(folderID string) string {
 		return "[]"
 	}
 
-	ignorePath := filepath.Join(folder.Path, ".stignore")
-	raw, err := os.ReadFile(ignorePath)
-	switch {
-	case err == nil:
-	case os.IsNotExist(err):
-		// No .stignore yet: legitimately no filters.
-		return "[]"
-	default:
-		// Any other failure must not read as "no filters" — the file may well
+	lines, err := readFolderIgnoreLines(folder)
+	if err != nil {
+		// Any failure must not read as "no filters" — the file may well
 		// hold patterns the app then hides (#182). Return an error object the
 		// client cannot mistake for a pattern list; strip the path from the
 		// OS error so the payload carries no user data.
 		return marshalIgnoreReadError(err)
 	}
-
-	content := strings.TrimSpace(string(raw))
-	if content == "" {
-		return "[]"
-	}
-
-	// Normalize line endings (Windows peers may use \r\n).
-	content = strings.ReplaceAll(content, "\r\n", "\n")
-	lines := strings.Split(content, "\n")
-
 	data, err := json.Marshal(lines)
 	if err != nil {
 		return "[]"
 	}
 	return string(data)
+}
+
+// readFolderIgnoreLines reads the folder's .stignore lines from disk. A file
+// that does not exist yet holds none; any other failed read is an error.
+func readFolderIgnoreLines(folder config.FolderConfiguration) ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(folder.Path, ".stignore"))
+	switch {
+	case err == nil:
+	case os.IsNotExist(err):
+		return []string{}, nil
+	default:
+		return nil, err
+	}
+
+	content := strings.TrimSpace(string(raw))
+	if content == "" {
+		return []string{}, nil
+	}
+
+	// Normalize line endings (Windows peers may use \r\n).
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	return strings.Split(content, "\n"), nil
 }
 
 // marshalIgnoreReadError encodes a failed .stignore read as {"error": ...}
@@ -234,14 +240,23 @@ func marshalIgnoreReadError(err error) string {
 // ignoresJSON must be a JSON array of strings, e.g. ["*.tmp", ".DS_Store"].
 // Returns empty string on success, error message on failure.
 func SetFolderIgnores(folderID, ignoresJSON string) string {
-	internals := getInternals()
-	if internals == nil {
+	if getInternals() == nil {
 		return "syncthing not running"
 	}
 
 	var lines []string
 	if err := json.Unmarshal([]byte(ignoresJSON), &lines); err != nil {
 		return fmt.Sprintf("invalid JSON: %v", err)
+	}
+	return setFolderIgnoreLines(folderID, lines)
+}
+
+// setFolderIgnoreLines writes the folder's .stignore lines, only while the
+// folder's directory holds its marker (#371). Returns "" or the refusal.
+func setFolderIgnoreLines(folderID string, lines []string) string {
+	internals := getInternals()
+	if internals == nil {
+		return "syncthing not running"
 	}
 
 	folder, running, exists := getFolderConfig(folderID)
