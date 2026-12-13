@@ -16,6 +16,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 ### Fixed
 
+- A share accepted while Syncthing is busy no longer syncs into a folder that was replaced, or an empty folder that got files, after VaultSync checked it ([#613](https://github.com/psimaker/vaultsync/pull/613)).
 - A share accepted while Syncthing is still applying a vault's new location can no longer end up syncing the same folder as that vault ([#612](https://github.com/psimaker/vaultsync/pull/612)).
 - A conflict copy whose note was deleted on another device shows its text with Restore Note and Delete Conflict Copy, and VaultSync no longer deletes it without asking ([#604](https://github.com/psimaker/vaultsync/issues/604)).
 - "One Vault Is Nested Inside Another" now says to copy every missing or different note from the leftover copy into the inner vault, keeping both versions, before deleting it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
