@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +60,17 @@ func issue604Remove(t *testing.T) func(path string) {
 	return func(path string) {
 		if err := os.Remove(path); err != nil {
 			t.Errorf("remove %q: %v", filepath.Base(path), err)
+		}
+	}
+}
+
+func issue604MakeDirectory(t *testing.T) func(path string) {
+	return func(path string) {
+		if err := os.Remove(path); err != nil {
+			t.Errorf("remove %q: %v", filepath.Base(path), err)
+		}
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Errorf("make the directory %q: %v", filepath.Base(path), err)
 		}
 	}
 }
@@ -325,6 +337,49 @@ func TestIssue604_TheSkipNeedsTheNote(t *testing.T) {
 		issue144AssertFileBytes(t, filepath.Join(folder, second), []byte("issue-604-a-second-copy"))
 	})
 
+	t.Run("a line the filters held before stays", func(t *testing.T) {
+		const folderID = "issue604skipownline"
+		folder := issue604CopyAndNote(t, base, folderID)
+		issue604SetFilters(t, folderID, "kept-rule", issue604NoteName)
+		issue604ChangeAtCheck(t, issue604NoteName, 2, issue604Remove(t))
+		if got := issue604Skip(t, folderID); got.Error != originalMissingError || got.Removed != 0 {
+			t.Errorf("skip = %+v, want the refusal %q with nothing removed", got, originalMissingError)
+		}
+		want := []string{"kept-rule", issue604NoteName}
+		if got := issue604Filters(t, folderID); !reflect.DeepEqual(got, want) {
+			t.Errorf("filters = %q, want %q", got, want)
+		}
+		issue144AssertFileBytes(t, filepath.Join(folder, issue604CopyName), []byte(issue604CopyText))
+	})
+
+	t.Run("a note that becomes a directory after the write takes the lines out", func(t *testing.T) {
+		const folderID = "issue604skipdirectory"
+		folder := issue604CopyAndNote(t, base, folderID)
+		issue604SetFilters(t, folderID, "kept-rule")
+		issue604ChangeAtCheck(t, issue604NoteName, 2, issue604MakeDirectory(t))
+		if got := issue604Skip(t, folderID); got.Error != originalNotRegularError || got.Removed != 0 {
+			t.Errorf("skip = %+v, want the refusal %q with nothing removed", got, originalNotRegularError)
+		}
+		if got := issue604Filters(t, folderID); !reflect.DeepEqual(got, []string{"kept-rule"}) {
+			t.Errorf("filters = %q, want them as they were", got)
+		}
+		issue144AssertFileBytes(t, filepath.Join(folder, issue604CopyName), []byte(issue604CopyText))
+	})
+
+	t.Run("a note without copies that goes after the write takes the lines out", func(t *testing.T) {
+		const folderID = "issue604skipnocopy"
+		folder := issue151Folder(t, base, folderID)
+		issue151Write(t, filepath.Join(folder, issue604NoteName), issue604NoteText)
+		issue604SetFilters(t, folderID, "kept-rule")
+		issue604ChangeAtCheck(t, issue604NoteName, 2, issue604Remove(t))
+		if got := issue604Skip(t, folderID); got.Error != originalMissingError || got.Removed != 0 {
+			t.Errorf("skip = %+v, want the refusal %q with nothing removed", got, originalMissingError)
+		}
+		if got := issue604Filters(t, folderID); !reflect.DeepEqual(got, []string{"kept-rule"}) {
+			t.Errorf("filters = %q, want them as they were", got)
+		}
+	})
+
 	t.Run("a note that is there is skipped as before", func(t *testing.T) {
 		const folderID = "issue604skipthere"
 		folder := issue604CopyAndNote(t, base, folderID)
@@ -355,6 +410,41 @@ func issue604FilterFile(t *testing.T, folder string) os.FileInfo {
 		t.Fatalf("stat the filters: %v", err)
 	}
 	return info
+}
+
+// A folder Syncthing refuses gets nothing removed by the skip, also when its
+// filters already hold both lines; a folder that is gone answers as such.
+func TestIssue604_TheSkipAsksTheFoldersCheckFirst(t *testing.T) {
+	base := issue151Engine(t)
+
+	t.Run("a folder without its marker keeps the copy", func(t *testing.T) {
+		const folderID = "issue604skipnomarker"
+		folder := issue604CopyAndNote(t, base, folderID)
+		issue604SetFilters(t, folderID, issue604NoteName, issue604Glob)
+		if err := os.RemoveAll(filepath.Join(folder, ".stfolder")); err != nil {
+			t.Fatal(err)
+		}
+		got := issue604Skip(t, folderID)
+		if !strings.HasPrefix(got.Error, "folder directory or marker missing") || got.Removed != 0 {
+			t.Errorf("skip = %+v, want the folder's refusal with nothing removed", got)
+		}
+		issue144AssertFileBytes(t, filepath.Join(folder, issue604CopyName), []byte(issue604CopyText))
+		issue144AssertFileBytes(t, filepath.Join(folder, issue604NoteName), []byte(issue604NoteText))
+	})
+
+	t.Run("a folder that is gone answers as such", func(t *testing.T) {
+		const folderID = "issue604skipnofolder"
+		folder := issue604CopyAndNote(t, base, folderID)
+		waitForFolderMarker(t, folderID)
+		if err := os.RemoveAll(folder); err != nil {
+			t.Fatal(err)
+		}
+		got := issue604Skip(t, folderID)
+		if !strings.HasPrefix(got.Error, "folder directory or marker missing") || got.Removed != 0 {
+			t.Errorf("skip = %+v, want the folder's refusal", got)
+		}
+		issue144AssertPathMissing(t, folder)
+	})
 }
 
 // The conflict list reads the folder, not its filters: a copy the filters

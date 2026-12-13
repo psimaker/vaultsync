@@ -1065,6 +1065,11 @@ func SkipFileAndRemoveConflictCopies(folderID, originalPath, linesJSON string) s
 	if !exists {
 		return emit(result{Error: "folder not found"})
 	}
+	// The folder's own check comes first, also when no line is added: a
+	// folder Syncthing refuses, or one that is gone, gets nothing removed.
+	if refusal := folderDirectoryRefusal(folder); refusal != "" {
+		return emit(result{Error: refusal})
+	}
 	absOriginal, err := safePath(folder.Path, originalPath)
 	if err != nil || absOriginal == folder.Path {
 		return emit(result{Error: "invalid path: outside folder root"})
