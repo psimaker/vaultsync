@@ -277,11 +277,17 @@ func TestIssue604_TheSkipNeedsTheNote(t *testing.T) {
 		const folderID = "issue604skipgone"
 		folder := issue604CopyWithoutNote(t, base, folderID)
 		issue604SetFilters(t, folderID, "kept-rule")
+		before := issue604FilterFile(t, folder)
 		if got := issue604Skip(t, folderID); got.Error != originalMissingError || got.Removed != 0 {
 			t.Errorf("skip = %+v, want the refusal %q with nothing removed", got, originalMissingError)
 		}
 		if got := issue604Filters(t, folderID); !reflect.DeepEqual(got, []string{"kept-rule"}) {
 			t.Errorf("filters = %q, want them as they were", got)
+		}
+		// The engine writes the filters by a rename: one written and taken
+		// out again would be another file.
+		if !os.SameFile(before, issue604FilterFile(t, folder)) {
+			t.Errorf("the filters were written for a note that is gone")
 		}
 		issue144AssertFileBytes(t, filepath.Join(folder, issue604CopyName), []byte(issue604CopyText))
 	})
@@ -340,6 +346,15 @@ func TestIssue604_TheSkipNeedsTheNote(t *testing.T) {
 			t.Errorf("filters after a second skip = %q, want %q", got, want)
 		}
 	})
+}
+
+func issue604FilterFile(t *testing.T, folder string) os.FileInfo {
+	t.Helper()
+	info, err := os.Stat(filepath.Join(folder, ".stignore"))
+	if err != nil {
+		t.Fatalf("stat the filters: %v", err)
+	}
+	return info
 }
 
 // The conflict list reads the folder, not its filters: a copy the filters
