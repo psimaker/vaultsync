@@ -4,9 +4,12 @@ This file covers VaultSync for Mac and Linux: the `vaultsync` command, VaultSync
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-14
+
 ### Changed
 
-- VaultSync installs Syncthing 2.2.0.
+- VaultSync installs Syncthing 2.2.0, and an update through the setup link moves an installed 2.1.6 or 2.1.7 to it.
+- Once Syncthing 2.2.0 is set up, VaultSync 0.3.0 no longer sets up or runs Syncthing on this computer and says to run the setup link.
 
 ### Fixed
 
@@ -20,7 +23,8 @@ This file covers VaultSync for Mac and Linux: the `vaultsync` command, VaultSync
 - From this release on, the menu-bar app of an older VaultSync says it is older and to run the setup link ([#281](https://github.com/psimaker/vaultsync/issues/281)).
 - A background service whose new Syncthing cannot be downloaded keeps syncing with the unchanged Syncthing VaultSync installed before, if it is 2.1.6 or newer ([#267](https://github.com/psimaker/vaultsync/issues/267)).
 - When a new Syncthing could not be downloaded, `vaultsync status` names the installed one and says how to retry ([#267](https://github.com/psimaker/vaultsync/issues/267)).
-- A name for a new vault reaches your Hub whole, up to 64 characters, or is refused, instead of being shortened without a word ([#320](https://github.com/psimaker/vaultsync/issues/320)).
+- A new vault's name is no longer cut at 64 bytes: up to 64 characters it reaches your Hub whole, and a longer name you type is refused ([#320](https://github.com/psimaker/vaultsync/issues/320)).
+- A vault name from your Hub longer than 64 bytes, such as 22 Chinese characters, still shows shortened when you pair and when the setup link updates VaultSync ([#320](https://github.com/psimaker/vaultsync/issues/320)).
 - `vaultsync setup` picks a free port before it starts Syncthing, so another program on the recorded port no longer stops it ([#413](https://github.com/psimaker/vaultsync/issues/413)).
 - `vaultsync pair` says why it cannot reach Syncthing, such as a service that runs without it or one that is still starting ([#413](https://github.com/psimaker/vaultsync/issues/413)).
 - VaultSync waits for a Syncthing an earlier run left behind, instead of starting a second one every ten seconds ([#419](https://github.com/psimaker/vaultsync/issues/419)).
@@ -36,9 +40,9 @@ This file covers VaultSync for Mac and Linux: the `vaultsync` command, VaultSync
 - The menu no longer suggests `vaultsync start` when nothing can be started; it says to run the setup link ([#290](https://github.com/psimaker/vaultsync/issues/290)).
 - `vaultsync pair` no longer writes bytes that the Hub's address sent outside an answer to the terminal or the service's log ([#323](https://github.com/psimaker/vaultsync/issues/323)).
 - `vaultsync uninstall --remove-data` names a folder it cannot look into and says why, instead of reporting another disk ([#278](https://github.com/psimaker/vaultsync/issues/278)).
-- On Linux, Pair a Vault… says when its dialog cannot open and suggests `vaultsync pair` in a terminal ([#291](https://github.com/psimaker/vaultsync/issues/291)).
-- When there is nothing to choose, Pair a Vault… says why, and the menu keeps the message ([#291](https://github.com/psimaker/vaultsync/issues/291), [#381](https://github.com/psimaker/vaultsync/issues/381)).
-- Longer messages in the menu take a few lines instead of one cut in the middle, and a pairing that ends without a window sends a notification ([#291](https://github.com/psimaker/vaultsync/issues/291)).
+- On Linux, Pair a Vault… says when its dialog cannot open and suggests `vaultsync pair` in a terminal ([#478](https://github.com/psimaker/vaultsync/pull/478)).
+- When there is nothing to choose, Pair a Vault… says why, and the menu keeps the message ([#478](https://github.com/psimaker/vaultsync/pull/478), [#381](https://github.com/psimaker/vaultsync/issues/381)).
+- Longer messages in the menu take a few lines instead of one cut in the middle, and a pairing that ends without a window sends a notification ([#502](https://github.com/psimaker/vaultsync/pull/502)).
 - On Linux, Pair a Vault… shows its dialogs in a session with the C locale, where `C.UTF-8` is installed ([#479](https://github.com/psimaker/vaultsync/issues/479)).
 - The menu-bar app says why `kdialog` could not show a dialog on systems such as Arch ([#480](https://github.com/psimaker/vaultsync/issues/480)).
 - `vaultsync setup` and `pair` say when Syncthing is migrating its database, instead of showing a decode error ([#448](https://github.com/psimaker/vaultsync/issues/448)).
