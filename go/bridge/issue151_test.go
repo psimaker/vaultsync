@@ -435,6 +435,8 @@ func TestIssue151_TheEntryOpenedIsTheEntryChecked(t *testing.T) {
 	t.Run("keep this version", func(t *testing.T) {
 		const folderID = "issue151changedkeepthis"
 		folder := issue151Folder(t, base, folderID)
+		// "Keep this version" needs the note (#604).
+		issue151Write(t, filepath.Join(folder, issue151OriginalName), "issue-151-original")
 		issue151Write(t, filepath.Join(folder, issue151ConflictName), "issue-151-copy")
 		issue151ChangeAfterCheck(t, issue151ConflictName, issue151MoveAndMkdir(t, "moved.md"))
 

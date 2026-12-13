@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/protocol"
 )
 
@@ -48,6 +49,22 @@ const (
 	conflictNotRegularError = "conflict file is not a regular file"
 	originalNotRegularError = "original file is not a regular file"
 )
+
+// The refusals of an action that finds the note in another state than the one
+// it acts on (#604, decision 106). They carry no path and no name.
+const (
+	// "Keep the note" and the skip need the note: the copies of a note that
+	// is gone hold its text.
+	originalMissingError = "original file not found"
+	// Restoring the note and deleting the copy of a missing note need the
+	// note's name free.
+	originalExistsError = "original file exists"
+)
+
+// readNotFoundAnswer is ReadFileContent's answer for an entry that does not
+// exist. The app shows a copy whose note answers it as a copy without its
+// note; any other failed read keeps the error page.
+const readNotFoundAnswer = "error:not found"
 
 // ConflictFile describes a single conflict copy found in a folder.
 type ConflictFile struct {
@@ -294,6 +311,19 @@ func withDirectoryHandle(dir *os.Root, act func(fd int) error) error {
 		return err
 	}
 	return actErr
+}
+
+// originalEntryError is the answer of an action that needs the note, for a
+// note that is not there as a regular file.
+func originalEntryError(err error) string {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return originalMissingError
+	case errors.Is(err, errNotRegularFile):
+		return originalNotRegularError
+	default:
+		return fmt.Sprintf("inspect original file: %v", withoutPath(err))
+	}
 }
 
 // conflictEntryError is the answer of an action for a conflict entry it could
@@ -588,6 +618,8 @@ func ReadFileContent(folderID, relPath string) string {
 // readEntryError is ReadFileContent's answer for an entry it could not open.
 func readEntryError(err error) string {
 	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return readNotFoundAnswer
 	case errors.Is(err, errNotRegularFile), errors.Is(err, errNotDirectory):
 		return "error:not a regular file"
 	default:
@@ -598,7 +630,8 @@ func readEntryError(err error) string {
 // ResolveConflict resolves a sync conflict for a folder.
 // conflictFileName is the relative path of the conflict file within the folder.
 // If keepConflict is true, the conflict version replaces the original.
-// If keepConflict is false, the conflict file is simply deleted.
+// If keepConflict is false, the conflict file is deleted, and only while the
+// original is there as a regular file (#604).
 // Either way the name must be a conflict copy's, and the entry a regular file.
 // Returns empty string on success, error message on failure.
 func ResolveConflict(folderID, conflictFileName string, keepConflict bool) string {
@@ -630,10 +663,9 @@ func ResolveConflict(folderID, conflictFileName string, keepConflict bool) strin
 	if matches == nil {
 		return "invalid conflict filename"
 	}
+	originalName := matches[1] + matches[4]
 
 	if keepConflict {
-		originalName := matches[1] + matches[4]
-
 		if err := replaceConflictAndRemoveSource(name, originalName, systemConflictFileOperations(dir)); err != nil {
 			if errors.Is(err, errNotRegularFile) {
 				return conflictNotRegularError
@@ -646,12 +678,106 @@ func ResolveConflict(folderID, conflictFileName string, keepConflict bool) strin
 		return ""
 	}
 
+	// The copy of a note that is gone holds its text: "keep the note" needs
+	// the note (#604).
+	if _, err := lstatRegularFile(dir, originalName); err != nil {
+		return originalEntryError(err)
+	}
+
 	// At the check the entry was a regular file. The removal removes the name
 	// and never a directory.
 	if err := removeFileIn(dir, name); err != nil {
 		return fmt.Sprintf("delete conflict file: %v", withoutPath(err))
 	}
 
+	return ""
+}
+
+// openConflictCopy opens the directory of a conflict copy that is a regular
+// file with a conflict copy's name, and returns it with the copy's and the
+// note's names in it, or an answer. The caller closes the directory.
+func openConflictCopy(folderID, conflictFileName string) (*os.Root, string, string, string) {
+	folders := getFolderConfigs()
+	if folders == nil {
+		return nil, "", "", "syncthing not running"
+	}
+	folder, exists := folders[folderID]
+	if !exists {
+		return nil, "", "", "folder not found"
+	}
+	conflictPath, err := safePath(folder.Path, conflictFileName)
+	if err != nil {
+		return nil, "", "", "invalid path: outside folder root"
+	}
+	dir, name, err := openFolderEntry(folder.Path, conflictPath)
+	if err != nil {
+		return nil, "", "", conflictEntryError(err)
+	}
+	if _, err := lstatRegularFile(dir, name); err != nil {
+		dir.Close()
+		return nil, "", "", conflictEntryError(err)
+	}
+	matches := conflictPattern.FindStringSubmatch(name)
+	if matches == nil {
+		dir.Close()
+		return nil, "", "", "invalid conflict filename"
+	}
+	return dir, name, matches[1] + matches[4], ""
+}
+
+// RestoreNoteFromConflictCopy gives a copy whose note is gone the note's name
+// (#604, decision 106), never replacing what is there: anything at the name is
+// refused with originalExistsError. Returns "" on success.
+func RestoreNoteFromConflictCopy(folderID, conflictFileName string) string {
+	dir, name, originalName, answer := openConflictCopy(folderID, conflictFileName)
+	if answer != "" {
+		return answer
+	}
+	defer dir.Close()
+	return restoreNoteFromCopy(name, originalName, systemKeepBothFileOperations(dir))
+}
+
+// restoreNoteFromCopy renames the copy to the note's name in one directory,
+// without replacing anything there.
+func restoreNoteFromCopy(conflictName, originalName string, ops keepBothFileOperations) string {
+	// At the check the copy is a regular file. The rename moves the name
+	// within the directory and never replaces what originalName holds.
+	if err := ops.renameNoReplace(conflictName, originalName); err != nil {
+		switch {
+		case errors.Is(err, os.ErrExist):
+			return originalExistsError
+		case errors.Is(err, errNoReplaceUnsupported):
+			return errNoReplaceUnsupported.Error()
+		case errors.Is(err, os.ErrNotExist):
+			return "conflict file not found"
+		default:
+			return fmt.Sprintf("restore the note: %v", withoutPath(err))
+		}
+	}
+	return ""
+}
+
+// DeleteConflictCopyOfMissingNote deletes a copy whose note is gone (#604,
+// decision 106). Anything at the note's name is refused with
+// originalExistsError, and the copy stays. Returns "" on success.
+func DeleteConflictCopyOfMissingNote(folderID, conflictFileName string) string {
+	dir, name, originalName, answer := openConflictCopy(folderID, conflictFileName)
+	if answer != "" {
+		return answer
+	}
+	defer dir.Close()
+
+	if _, err := lstatInFolder(dir, originalName); err == nil {
+		return originalExistsError
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Sprintf("inspect original file: %v", withoutPath(err))
+	}
+
+	// At the check the copy was a regular file. The removal removes the name
+	// and never a directory.
+	if err := removeFileIn(dir, name); err != nil {
+		return fmt.Sprintf("delete conflict file: %v", withoutPath(err))
+	}
 	return ""
 }
 
@@ -737,7 +863,8 @@ func closeConflictTempAfterError(tempFile conflictTempFile, operation string, op
 
 // RemoveConflictFilesForOriginal removes every sync-conflict copy of the file
 // at originalPath inside the given folder. The original file is NOT touched,
-// and only copies that are regular files are removed (#151).
+// only copies that are regular files are removed (#151), and each only while
+// the original is there as a regular file (#604).
 //
 // Returns a JSON string of the form:
 //
@@ -746,9 +873,9 @@ func closeConflictTempAfterError(tempFile conflictTempFile, operation string, op
 // Possible error envelopes: "syncthing not running", "folder not found",
 // "invalid path: outside folder root", "the original's directory is not a
 // directory", "open the original's directory: <err>", "read dir: <err>", or,
-// with the count removed so far, "inspect conflict copy: <err>" or
-// "remove conflict copy: <err>" if an individual copy failed mid-loop. None
-// carries a path or a name.
+// with the count removed so far, "inspect conflict copy: <err>",
+// "remove conflict copy: <err>", or an answer of originalEntryError if the
+// original is not there before a copy's removal. None carries a path or a name.
 //
 // Symmetric with GetConflictFilesJSON's JSON-return style — keeps the gomobile
 // surface uniform (no tuple returns across the bridge).
@@ -830,8 +957,8 @@ func systemConflictCopyOperations(dir *os.Root) conflictCopyOperations {
 }
 
 // removeConflictCopies removes the conflict copies of the original named
-// baseName that are regular files, and answers how many it removed and, if a
-// copy failed, the error without a path or a name.
+// baseName that are regular files, each only while the original is there as a
+// regular file, and answers how many it removed and the error, if any.
 func removeConflictCopies(baseName string, ops conflictCopyOperations) (int, string) {
 	ext := filepath.Ext(baseName)
 	stem := strings.TrimSuffix(baseName, ext)
@@ -878,6 +1005,10 @@ func removeConflictCopies(baseName string, ops conflictCopyOperations) (int, str
 		if !info.Mode().IsRegular() {
 			continue
 		}
+		// The copies of a note that is gone hold its text (#604).
+		if answer := ops.originalRefusal(baseName); answer != "" {
+			return removed, answer
+		}
 		if err := ops.remove(name); err != nil {
 			return removed, fmt.Sprintf("remove conflict copy: %v", withoutPath(err))
 		}
@@ -885,6 +1016,147 @@ func removeConflictCopies(baseName string, ops conflictCopyOperations) (int, str
 	}
 
 	return removed, ""
+}
+
+// originalRefusal answers "" while the original named baseName is there as a
+// regular file, and otherwise the refusal of originalEntryError.
+func (ops conflictCopyOperations) originalRefusal(baseName string) string {
+	info, err := ops.lstat(baseName)
+	if err != nil {
+		return originalEntryError(err)
+	}
+	if !info.Mode().IsRegular() {
+		return originalNotRegularError
+	}
+	return ""
+}
+
+// isOriginalRefusal reports whether a removal stopped at the check of the
+// note, not at a copy.
+func isOriginalRefusal(answer string) bool {
+	return answer == originalMissingError || answer == originalNotRegularError ||
+		strings.HasPrefix(answer, "inspect original file: ")
+}
+
+// SkipFileAndRemoveConflictCopies adds linesJSON's lines to .stignore and
+// removes the note's conflict copies, answering {"removed", "error"}. It needs
+// the note: see decision 106 for each window. The caller holds the filter lock.
+func SkipFileAndRemoveConflictCopies(folderID, originalPath, linesJSON string) string {
+	type result struct {
+		Removed int    `json:"removed"`
+		Error   string `json:"error"`
+	}
+	emit := func(r result) string {
+		data, err := json.Marshal(r)
+		if err != nil {
+			return `{"removed":0,"error":"marshal failed"}`
+		}
+		return string(data)
+	}
+
+	var lines []string
+	if err := json.Unmarshal([]byte(linesJSON), &lines); err != nil {
+		return emit(result{Error: fmt.Sprintf("invalid JSON: %v", err)})
+	}
+	folder, running, exists := getFolderConfig(folderID)
+	if !running {
+		return emit(result{Error: "syncthing not running"})
+	}
+	if !exists {
+		return emit(result{Error: "folder not found"})
+	}
+	// The folder's own check comes first, also when no line is added: a
+	// folder Syncthing refuses, or one that is gone, gets nothing removed.
+	if refusal := folderDirectoryRefusal(folder); refusal != "" {
+		return emit(result{Error: refusal})
+	}
+	absOriginal, err := safePath(folder.Path, originalPath)
+	if err != nil || absOriginal == folder.Path {
+		return emit(result{Error: "invalid path: outside folder root"})
+	}
+	dir, baseName, err := openFolderEntry(folder.Path, absOriginal)
+	if err != nil {
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return emit(result{Error: originalMissingError})
+		case errors.Is(err, errNotDirectory):
+			return emit(result{Error: "the original's directory is not a directory"})
+		case errors.Is(err, errNotRegularFile):
+			return emit(result{Error: "invalid path: outside folder root"})
+		default:
+			return emit(result{Error: fmt.Sprintf("open the original's directory: %v", withoutPath(err))})
+		}
+	}
+	defer dir.Close()
+	ops := systemConflictCopyOperations(dir)
+
+	// Nothing is written for a note that is not there.
+	if answer := ops.originalRefusal(baseName); answer != "" {
+		return emit(result{Error: answer})
+	}
+	current, err := readFolderIgnoreLines(folder)
+	if err != nil {
+		return emit(result{Error: fmt.Sprintf("read .stignore: %v", withoutPath(err))})
+	}
+	added := linesNotIn(lines, current)
+	if len(added) > 0 {
+		next := append(append([]string{}, current...), added...)
+		if answer := setFolderIgnoreLines(folderID, next); answer != "" {
+			return emit(result{Error: answer})
+		}
+	}
+
+	// The note may have gone between the check and the write: then no copy
+	// is removed, and the note is not left ignored.
+	removed, answer := 0, ops.originalRefusal(baseName)
+	if answer == "" {
+		removed, answer = removeConflictCopies(baseName, ops)
+	}
+	if isOriginalRefusal(answer) {
+		if undo := takeOutIgnoreLines(folderID, folder, added); undo != "" {
+			return emit(result{Removed: removed, Error: "take out the filter lines: " + undo})
+		}
+	}
+	return emit(result{Removed: removed, Error: answer})
+}
+
+// linesNotIn returns the lines, each once, that current does not hold.
+func linesNotIn(lines, current []string) []string {
+	seen := make(map[string]bool, len(current)+len(lines))
+	for _, line := range current {
+		seen[line] = true
+	}
+	var missing []string
+	for _, line := range lines {
+		if !seen[line] {
+			seen[line] = true
+			missing = append(missing, line)
+		}
+	}
+	return missing
+}
+
+// takeOutIgnoreLines removes the added lines from the folder's .stignore
+// again, and answers "" or why it could not.
+func takeOutIgnoreLines(folderID string, folder config.FolderConfiguration, added []string) string {
+	if len(added) == 0 {
+		return ""
+	}
+	current, err := readFolderIgnoreLines(folder)
+	if err != nil {
+		return fmt.Sprintf("read .stignore: %v", withoutPath(err))
+	}
+	drop := make(map[string]bool, len(added))
+	for _, line := range added {
+		drop[line] = true
+	}
+	kept := make([]string, 0, len(current))
+	for _, line := range current {
+		if !drop[line] {
+			kept = append(kept, line)
+		}
+	}
+	return setFolderIgnoreLines(folderID, kept)
 }
 
 // AutoResolveStateConflicts is retained for gomobile ABI compatibility but no
