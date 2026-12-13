@@ -232,6 +232,11 @@ func TestIssue341_AQueuedAcceptsFolderIsTakenByEveryOverlapFloor(t *testing.T) {
 		if path, _ := configuredPath(t, moved); path != ownDir {
 			t.Errorf("the refused repair moved the folder to %q", path)
 		}
+		// Moved back: the queued accept lands only in a folder that is still
+		// empty, as it was when the accept was checked (#517).
+		if err := os.Rename(inside, ownDir); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	// Judged by where a path leads, as a configured folder's path is
@@ -500,7 +505,13 @@ func TestIssue341_AnAcceptTakenBetweenAFloorsTwoReadsStillHoldsItsFolder(t *test
 			held := holdTheQueueWithARemoval(t, configDir)
 			defer overrideLifecycleTimeouts(t)()
 			target := filepath.Join(root, "Vault")
-			queueAnAccept(t, queued, target, root)
+			consent := ""
+			if c.name == "a repair" {
+				// The folder's directory is moved into the accept's below: the
+				// accept lands in a folder that got files only with a consent (#517).
+				consent = target
+			}
+			issue517QueueAnAccept(t, queued, target, root, consent)
 			if c.name == "a repair" {
 				if err := os.Rename(ownDir, filepath.Join(target, "Moved")); err != nil {
 					t.Fatal(err)
