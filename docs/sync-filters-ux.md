@@ -117,7 +117,7 @@ The Recommended set is also auto-applied silently when a new folder is added (so
 
 ## 6. Conflict → Ignore
 
-In `ConflictDiffView`, a toolbar menu appears (top-right `⋯`):
+In `ConflictDiffView`, a toolbar menu appears (top-right `⋯`) on a page that offers the three ordinary choices. It is left out while the page loads, on an error page, and for a note that no longer exists (§6.6):
 
 ```text
 ⋯ menu
@@ -126,9 +126,10 @@ In `ConflictDiffView`, a toolbar menu appears (top-right `⋯`):
 
 Tapping it performs a **Skip Family** action (added in v1.3.2, see issue [#8](https://github.com/psimaker/vaultsync/issues/8)):
 
-1. Writes a *pair* of patterns to `.stignore`: the file's exact relative path and a matching `<path>.sync-conflict-*` glob.
-2. Deletes any sync-conflict copies of that file currently on disk.
-3. Rescans the folder and refreshes the conflict cache so the conflict disappears from the home-screen Sync Issues list immediately.
+1. Checks that the note is still on disk as a regular file. If it is not, nothing is written or removed, and the alert "Nothing Changed" says why ([#604](https://github.com/psimaker/vaultsync/issues/604)).
+2. Writes a *pair* of patterns to `.stignore`: the file's exact relative path and a matching `<path>.sync-conflict-*` glob.
+3. Deletes any sync-conflict copies of that file currently on disk, checking the note again before each one. If the note is gone by then, the two patterns are taken out again and the remaining copies are kept; the alert says how many copies were removed and is titled "Nothing Changed" only when none was.
+4. Rescans the folder and refreshes the conflict cache so the conflict disappears from the home-screen Sync Issues list immediately.
 
 Confirmation alert:
 
@@ -169,6 +170,19 @@ a winner automatically:
   call it.
 - **Manual choices remain available.** Keep Current Note, Keep Conflict Copy,
   Keep Both, and Skip Family still run only after the user's explicit decision.
+- **A conflict copy whose note no longer exists** holds this iPhone's only text
+  of the note, as when another device's deletion won against an edit made here
+  ([#604](https://github.com/psimaker/vaultsync/issues/604), decision 106). The
+  comparison shows the copy's text, says under "Current Note" that the note no
+  longer exists on this iPhone, and offers two choices, each confirmed in an
+  alert with Cancel: **Restore Note** gives the copy the note's name, only while
+  nothing is at that name, and **Delete Conflict Copy** deletes the copy, only
+  while the note is still missing. Keep Both, the line diff and the menu are
+  left out. A copy too large to show offers Restore Note only.
+- **Each choice checks the note when it acts.** Keep Current Note deletes the
+  copy only while the note is a regular file. When the note is no longer in the
+  state the page showed, the choice changes nothing, the alert "Nothing Changed"
+  says why, and the page loads again.
 - **Counts mean files now.** The home banner, vault badges, and notifications
   count distinct conflicted files instead of conflict copies — with
   `MaxConflicts: 10` a single churn-prone file used to read as "10 conflicts".

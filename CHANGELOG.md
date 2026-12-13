@@ -16,6 +16,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 ### Fixed
 
+- A conflict copy whose note was deleted on another device shows its text with Restore Note and Delete Conflict Copy, and VaultSync no longer deletes it without asking ([#604](https://github.com/psimaker/vaultsync/issues/604)).
 - "One Vault Is Nested Inside Another" now says to copy every missing or different note from the leftover copy into the inner vault, keeping both versions, before deleting it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
 - "Two Vaults Are Sharing One Folder" now says to set aside every note written or changed since the clean copy was made, also on this iPhone, before restoring it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
 - A copy put in a vault's place is no longer synced as the vault, which could delete or overwrite newer notes on your other devices ([#329](https://github.com/psimaker/vaultsync/issues/329)).

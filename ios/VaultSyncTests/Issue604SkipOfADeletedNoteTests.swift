@@ -42,7 +42,17 @@ extension EngineBridgeSuites {
 
             let outcome = await manager.skipFileAndCleanupConflicts(folderID: folderID, originalPath: note)
             #expect(outcome.error != nil, "a skip of a note that is gone must be refused")
+            #expect(outcome.refusal == .noteMissing)
             #expect(outcome.removedConflicts == 0)
+            #expect(ConflictLabels.skipOutcome(
+                error: outcome.error,
+                refusal: outcome.refusal,
+                removed: outcome.removedConflicts,
+                originalPath: note
+            ) == .refused(.init(
+                title: "Nothing Changed",
+                message: "The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept."
+            )))
             let after = try #require(manager.ignorePatterns(folderID: folderID))
             #expect(after == before)
             #expect(try String(contentsOf: folderURL.appendingPathComponent(copy), encoding: .utf8) == "the edit made here")

@@ -25,12 +25,18 @@ struct ConflictLabels: Equatable, Sendable {
     enum BridgeCall: Equatable {
         case resolve(keepConflict: Bool)
         case keepBoth
+        case restoreNote
+        case deleteCopyOfMissingNote
     }
 
     enum Choice: CaseIterable {
         case keepBoth
         case keepNote
         case keepCopy
+        /// The note no longer exists: the copy gets its name (#604).
+        case restoreNote
+        /// The note no longer exists: the copy and its text go (#604).
+        case deleteCopy
     }
 
     let source: Source
@@ -112,6 +118,8 @@ struct ConflictLabels: Equatable, Sendable {
         case .keepBoth: .keepBoth
         case .keepNote: .resolve(keepConflict: false)
         case .keepCopy: .resolve(keepConflict: true)
+        case .restoreNote: .restoreNote
+        case .deleteCopy: .deleteCopyOfMissingNote
         }
     }
 
@@ -120,6 +128,27 @@ struct ConflictLabels: Equatable, Sendable {
         case .keepBoth: L10n.tr("Keep Both")
         case .keepNote: L10n.tr("Keep Current Note")
         case .keepCopy: L10n.tr("Keep Conflict Copy")
+        case .restoreNote: L10n.tr("Restore Note")
+        case .deleteCopy: L10n.tr("Delete Conflict Copy")
+        }
+    }
+
+    static func systemImage(_ choice: Choice) -> String {
+        switch choice {
+        case .keepBoth: "square.on.square"
+        case .keepNote: systemImage(.note)
+        case .keepCopy: systemImage(.copy)
+        case .restoreNote: "arrow.uturn.backward"
+        case .deleteCopy: "trash"
+        }
+    }
+
+    /// The choices that discard nothing confirm with a plain button, the
+    /// others with a destructive one.
+    static func isDestructive(_ choice: Choice) -> Bool {
+        switch choice {
+        case .keepBoth, .restoreNote: false
+        case .keepNote, .keepCopy, .deleteCopy: true
         }
     }
 
@@ -128,6 +157,8 @@ struct ConflictLabels: Equatable, Sendable {
         case .keepBoth: L10n.tr("Keeps the note and gives the conflict copy a new name.")
         case .keepNote: L10n.tr("Deletes the conflict copy.")
         case .keepCopy: L10n.tr("Replaces the note's text with the conflict copy's and deletes the copy.")
+        case .restoreNote: L10n.tr("Creates the note again from the conflict copy.")
+        case .deleteCopy: L10n.tr("Deletes the conflict copy and its text. The note is not restored.")
         }
     }
 
@@ -139,6 +170,10 @@ struct ConflictLabels: Equatable, Sendable {
             L10n.tr("This permanently deletes the conflict copy.")
         case .keepCopy:
             L10n.tr("This replaces the note's text with the conflict copy's. The note's current text is discarded.")
+        case .restoreNote:
+            L10n.tr("This creates the note again from the conflict copy, and the note syncs to your other devices again. Nothing is discarded.")
+        case .deleteCopy:
+            L10n.tr("This permanently deletes the conflict copy and its text. The note is not restored, and your other devices may not have this text either.")
         }
     }
 
@@ -151,6 +186,106 @@ struct ConflictLabels: Equatable, Sendable {
             L10n.fmt("The note '%@' was kept, and this conflict copy was deleted.", noteName)
         case .keepCopy:
             L10n.fmt("The note '%@' now holds the conflict copy's text.", noteName)
+        case .restoreNote:
+            L10n.fmt("The note '%@' was restored from the conflict copy.", noteName)
+        case .deleteCopy:
+            L10n.fmt("The conflict copy was deleted, and the note '%@' was not restored.", noteName)
         }
+    }
+
+    // MARK: - A copy whose note no longer exists (#604, decision 106)
+
+    static var noteMissing: String {
+        L10n.tr("This note no longer exists on this iPhone.")
+    }
+
+    static var copyTooLargeToShowTitle: String {
+        L10n.tr("Too Large to Show")
+    }
+
+    static func copyTooLargeToShow(copySize: String, bound: String) -> String {
+        L10n.fmt(
+            "This note no longer exists on this iPhone, and its conflict copy is %@, above the %@ VaultSync loads for a comparison. Open the copy in Obsidian to read it, or restore the note from it below.",
+            copySize, bound
+        )
+    }
+
+    // MARK: - What an action ends with
+
+    typealias Refusal = SyncBridgeService.ConflictRefusal
+
+    struct AlertText: Equatable, Sendable {
+        let title: String
+        let message: String
+    }
+
+    /// How a choice ends: its result, a refusal that changed nothing (the
+    /// page then reloads), or a failure as every other error is shown.
+    enum Outcome: Equatable, Sendable {
+        case done(message: String)
+        case refused(AlertText)
+        case failed(message: String)
+    }
+
+    /// `bridgeAnswer` is nil when the bridge did what was asked.
+    static func outcome(of choice: Choice, bridgeAnswer: String?, noteName: String, renamedTo: String = "") -> Outcome {
+        guard let bridgeAnswer else {
+            return .done(message: result(choice, noteName: noteName, renamedTo: renamedTo))
+        }
+        if let refusal = Refusal(bridgeAnswer: bridgeAnswer) {
+            return .refused(AlertText(title: L10n.tr("Nothing Changed"), message: refusalMessage(refusal)))
+        }
+        return .failed(message: SyncUserError.from(
+            rawMessage: bridgeAnswer,
+            fallbackTitle: L10n.tr("Conflict Resolution Failed")
+        ).userVisibleDescription)
+    }
+
+    private static func refusalMessage(_ refusal: Refusal) -> String {
+        switch refusal {
+        case .noteMissing: L10n.tr("The note no longer exists on this iPhone, so the conflict copy was kept.")
+        case .noteExists: L10n.tr("The note exists again on this iPhone, so the conflict copy was kept.")
+        case .noteNotRegular: L10n.tr("The note on this iPhone changed while this page was open, so nothing was changed.")
+        }
+    }
+
+    /// How "Always skip on this iPhone" ends.
+    enum SkipOutcome: Equatable, Sendable {
+        case skipped(message: String)
+        case refused(AlertText)
+        case failed(message: String)
+    }
+
+    /// A refused skip says that copies were kept only when none was removed,
+    /// and is titled "Nothing Changed" only then.
+    static func skipOutcome(error: SyncUserError?, refusal: Refusal?, removed: Int, originalPath: String) -> SkipOutcome {
+        if let refusal {
+            guard removed > 0 else {
+                let message = refusal == .noteMissing
+                    ? L10n.tr("The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept.")
+                    : refusalMessage(.noteNotRegular)
+                return .refused(AlertText(title: L10n.tr("Nothing Changed"), message: message))
+            }
+            let reason = refusal == .noteMissing
+                ? L10n.tr("The note no longer exists on this iPhone, so it was not skipped.")
+                : L10n.tr("The note on this iPhone changed while this page was open, so it was not skipped.")
+            let message = [reason, removedCopies(removed), L10n.tr("The remaining conflict copies were kept.")]
+                .joined(separator: "\n\n")
+            return .refused(AlertText(title: L10n.tr("Not Skipped"), message: message))
+        }
+        if let error {
+            return .failed(message: error.message)
+        }
+        let base = L10n.fmt(
+            "'%@' and its conflict copies will no longer sync to this iPhone. You can undo this in Sync Filters.",
+            originalPath
+        )
+        return .skipped(message: removed > 0 ? base + "\n\n" + removedCopies(removed) : base)
+    }
+
+    private static func removedCopies(_ removed: Int) -> String {
+        removed == 1
+            ? L10n.tr("1 existing conflict copy was removed.")
+            : L10n.fmt("%d existing conflict copies were removed.", removed)
     }
 }

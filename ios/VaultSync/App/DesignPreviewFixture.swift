@@ -168,6 +168,27 @@ enum DesignPreviewFixture {
         }
     }
 
+    /// `-design-preview-conflict-note missing|missing-large` opens the resolve
+    /// screen on a copy whose note no longer exists (#604): with the copy's
+    /// text, or with the copy over the read bound.
+    static var conflictPage: ConflictPage {
+        switch UserDefaults.standard.string(forKey: "design-preview-conflict-note") {
+        case "missing": .noteMissing(copy: conflictRemoteText)
+        case "missing-large": .noteMissingCopyTooLarge(bytes: 3_400_000)
+        default: .comparison(note: conflictLocalText, copy: conflictRemoteText)
+        }
+    }
+
+    /// `-design-preview-conflict-confirm restore|delete` opens the resolve
+    /// screen with that choice's confirmation shown (#604).
+    static var conflictConfirmation: ConflictLabels.Choice? {
+        switch UserDefaults.standard.string(forKey: "design-preview-conflict-confirm") {
+        case "restore": .restoreNote
+        case "delete": .deleteCopy
+        default: nil
+        }
+    }
+
     /// Note bodies the conflict screen shows instead of a bridge read.
     static let conflictLocalText = """
         # Monday

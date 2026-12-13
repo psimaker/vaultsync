@@ -5,13 +5,8 @@ struct ConflictDiffView: View {
     let conflict: SyncthingManager.ConflictInfo
     let syncthingManager: SyncthingManager
 
-    @State private var originalContent = ""
-    @State private var conflictContent = ""
-    @State private var isLoading = true
-    @State private var loadError: String?
-    /// Set when either version exceeds the bridge's read bound (#184):
-    /// nothing was loaded, the comparison happens in Obsidian.
-    @State private var tooLargeBytes: Int64?
+    /// What the two reads gave, and with it the choices and the menu (#604).
+    @State private var page: ConflictPage = .loading
     @State private var alertMessage: String?
     @State private var showAlert = false
     @State private var showLineDiff = false
@@ -26,9 +21,13 @@ struct ConflictDiffView: View {
 
     // Always-skip flow
     @State private var showSkipConfirmation = false
-    @State private var skipRemovedCount: Int = 0
+    @State private var skipMessage = ""
     @State private var skipErrorMessage: String?
     @State private var showSkipError = false
+
+    // A refusal: nothing changed, and the page reloads (#604)
+    @State private var refusal: ConflictLabels.AlertText?
+    @State private var showRefusal = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -43,45 +42,7 @@ struct ConflictDiffView: View {
     }
 
     var body: some View {
-        Group {
-            if isLoading {
-                ProgressView("Loading files…")
-            } else if let loadError {
-                ContentUnavailableView(
-                    "Cannot Load Files",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(loadError)
-                )
-            } else if let tooLargeBytes {
-                if actionsInline {
-                    VaultPage {
-                        tooLargeContent(bytes: tooLargeBytes)
-                        resolutionButtons
-                    }
-                } else {
-                    tooLargeContent(bytes: tooLargeBytes)
-                }
-            } else {
-                VaultPage {
-                    conflictHeader
-
-                    Toggle(L10n.tr("Show Line-by-Line Diff"), isOn: $showLineDiff)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.vaultLabel)
-                        .tint(Color.vaultAccent)
-                        .padding(.horizontal, VaultSpacing.l)
-                        .frame(minHeight: VaultMetrics.compactButtonHeight)
-                        .vaultCard()
-
-                    comparisonContent
-
-                    if actionsInline {
-                        resolutionButtons
-                            .padding(.top, VaultSpacing.s)
-                    }
-                }
-            }
-        }
+        pageContent
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.vaultBackground.ignoresSafeArea())
         .navigationTitle("Resolve Conflict")
@@ -97,22 +58,26 @@ struct ConflictDiffView: View {
         }
         #endif
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        skipThisFile()
+            // The skip removes the copies without showing them: offered only
+            // beside the three ordinary choices (#604).
+            if page.offersSkip {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            skipThisFile()
+                        } label: {
+                            Label(L10n.tr("Always skip on this iPhone"),
+                                  systemImage: "line.3.horizontal.decrease.circle")
+                        }
                     } label: {
-                        Label(L10n.tr("Always skip on this iPhone"),
-                              systemImage: "line.3.horizontal.decrease.circle")
+                        Image(systemName: "ellipsis.circle")
+                            .accessibilityLabel(L10n.tr("More actions"))
                     }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .accessibilityLabel(L10n.tr("More actions"))
                 }
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if !isLoading && loadError == nil && !actionsInline {
+            if !page.choices.isEmpty && !actionsInline {
                 resolutionBar
             }
         }
@@ -130,12 +95,17 @@ struct ConflictDiffView: View {
             isPresented: $showConfirmAlert,
             presenting: actionToConfirm
         ) { action in
-            Button(ConflictLabels.buttonTitle(action), role: action == .keepBoth ? nil : .destructive) {
+            Button(ConflictLabels.buttonTitle(action), role: ConflictLabels.isDestructive(action) ? .destructive : nil) {
                 executeAction(action)
             }
             Button("Cancel", role: .cancel) { }
         } message: { action in
             Text(ConflictLabels.confirmation(action))
+        }
+        .alert(refusal?.title ?? "", isPresented: $showRefusal, presenting: refusal) { _ in
+            Button("OK") { }
+        } message: { refusal in
+            Text(refusal.message)
         }
         .alert("Conflict Resolved", isPresented: $showResultSummary) {
             Button("Done") {
@@ -150,17 +120,7 @@ struct ConflictDiffView: View {
                 dismiss()
             }
         } message: {
-            let base = L10n.fmt(
-                "'%@' and its conflict copies will no longer sync to this iPhone. You can undo this in Sync Filters.",
-                conflict.originalPath
-            )
-            if skipRemovedCount == 1 {
-                Text(base + "\n\n" + L10n.tr("1 existing conflict copy was removed."))
-            } else if skipRemovedCount > 1 {
-                Text(base + "\n\n" + L10n.fmt("%d existing conflict copies were removed.", skipRemovedCount))
-            } else {
-                Text(base)
-            }
+            Text(skipMessage)
         }
         .alert(L10n.tr("Could not add filter"), isPresented: $showSkipError) {
             Button("OK") { showSkipError = false }
@@ -185,37 +145,122 @@ struct ConflictDiffView: View {
             .background(.bar)
     }
 
+    /// The page for what the reads gave. The two pages without a comparison
+    /// keep their choices at the end of the page at the accessibility sizes.
+    @ViewBuilder
+    private var pageContent: some View {
+        switch page {
+        case .loading:
+            ProgressView("Loading files…")
+        case .failed(let message):
+            ContentUnavailableView(
+                "Cannot Load Files",
+                systemImage: "exclamationmark.triangle",
+                description: Text(message)
+            )
+        case .tooLarge(let bytes):
+            unavailablePage(tooLargeContent(bytes: bytes))
+        case .noteMissingCopyTooLarge(let bytes):
+            unavailablePage(copyTooLargeToShowContent(bytes: bytes))
+        case .comparison(let note, let copy):
+            VaultPage {
+                conflictHeader
+
+                Toggle(L10n.tr("Show Line-by-Line Diff"), isOn: $showLineDiff)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.vaultLabel)
+                    .tint(Color.vaultAccent)
+                    .padding(.horizontal, VaultSpacing.l)
+                    .frame(minHeight: VaultMetrics.compactButtonHeight)
+                    .vaultCard()
+
+                comparisonContent(note: note, copy: copy)
+
+                if actionsInline {
+                    resolutionButtons
+                        .padding(.top, VaultSpacing.s)
+                }
+            }
+        case .noteMissing(let copy):
+            // No line diff: there is nothing to compare the copy with.
+            VaultPage {
+                conflictHeader
+                pane(.note) {
+                    Text(ConflictLabels.noteMissing)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.vaultSecondaryLabel)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                fileSection(.copy, content: copy)
+
+                if actionsInline {
+                    resolutionButtons
+                        .padding(.top, VaultSpacing.s)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func unavailablePage(_ content: some View) -> some View {
+        if actionsInline {
+            VaultPage {
+                content
+                resolutionButtons
+            }
+        } else {
+            content
+        }
+    }
+
     /// Keep Both — the one choice that discards nothing — leads. The two
     /// single-version choices sit side by side with equal weight: either one
     /// discards a version, so neither may look like the safe default
-    /// (decisions 027/028, #187 review). Every choice still confirms in an
-    /// alert with Cancel.
+    /// (decisions 027/028, #187 review). For a copy whose note no longer
+    /// exists, Restore Note leads and Delete Conflict Copy follows (#604).
+    /// Every choice still confirms in an alert with Cancel.
+    @ViewBuilder
     private var resolutionButtons: some View {
-        VStack(spacing: VaultSpacing.s) {
-            Button {
-                confirmAction(.keepBoth)
-            } label: {
-                Text(ConflictLabels.buttonTitle(.keepBoth))
+        let choices = page.choices
+        if choices.contains(.keepBoth) {
+            VStack(spacing: VaultSpacing.s) {
+                Button {
+                    confirmAction(.keepBoth)
+                } label: {
+                    Text(ConflictLabels.buttonTitle(.keepBoth))
+                }
+                .buttonStyle(.vault(.primary, compact: true))
+                .accessibilityHint(ConflictLabels.hint(.keepBoth))
+
+                VaultButtonRow {
+                    Button {
+                        confirmAction(.keepNote)
+                    } label: {
+                        Label(ConflictLabels.buttonTitle(.keepNote), systemImage: ConflictLabels.systemImage(.note))
+                    }
+                    .buttonStyle(.vault(.neutral, compact: true))
+                    .accessibilityHint(ConflictLabels.hint(.keepNote))
+
+                    Button {
+                        confirmAction(.keepCopy)
+                    } label: {
+                        Label(ConflictLabels.buttonTitle(.keepCopy), systemImage: ConflictLabels.systemImage(.copy))
+                    }
+                    .buttonStyle(.vault(.neutral, compact: true))
+                    .accessibilityHint(ConflictLabels.hint(.keepCopy))
+                }
             }
-            .buttonStyle(.vault(.primary, compact: true))
-            .accessibilityHint(ConflictLabels.hint(.keepBoth))
-
-            VaultButtonRow {
-                Button {
-                    confirmAction(.keepNote)
-                } label: {
-                    Label(ConflictLabels.buttonTitle(.keepNote), systemImage: ConflictLabels.systemImage(.note))
+        } else {
+            VStack(spacing: VaultSpacing.s) {
+                ForEach(choices, id: \.self) { choice in
+                    Button {
+                        confirmAction(choice)
+                    } label: {
+                        Label(ConflictLabels.buttonTitle(choice), systemImage: ConflictLabels.systemImage(choice))
+                    }
+                    .buttonStyle(.vault(ConflictLabels.isDestructive(choice) ? .destructive : .primary, compact: true))
+                    .accessibilityHint(ConflictLabels.hint(choice))
                 }
-                .buttonStyle(.vault(.neutral, compact: true))
-                .accessibilityHint(ConflictLabels.hint(.keepNote))
-
-                Button {
-                    confirmAction(.keepCopy)
-                } label: {
-                    Label(ConflictLabels.buttonTitle(.keepCopy), systemImage: ConflictLabels.systemImage(.copy))
-                }
-                .buttonStyle(.vault(.neutral, compact: true))
-                .accessibilityHint(ConflictLabels.hint(.keepCopy))
             }
         }
     }
@@ -264,21 +309,21 @@ struct ConflictDiffView: View {
     /// or the two side-by-side file panes. Extracted from `body` to keep each
     /// view expression small enough for the Swift type-checker.
     @ViewBuilder
-    private var comparisonContent: some View {
+    private func comparisonContent(note: String, copy: String) -> some View {
         if showLineDiff {
             VStack(alignment: .leading, spacing: VaultSpacing.s) {
                 Text("Differences")
                     .font(.subheadline.bold())
                     .foregroundStyle(Color.vaultLabel)
                 diffLegend
-                LineDiffView(original: originalContent, conflict: conflictContent)
+                LineDiffView(original: note, conflict: copy)
             }
             .padding(VaultSpacing.l)
             .frame(maxWidth: .infinity, alignment: .leading)
             .vaultCard()
         } else {
-            fileSection(.note, content: originalContent)
-            fileSection(.copy, content: conflictContent)
+            fileSection(.note, content: note)
+            fileSection(.copy, content: copy)
         }
     }
 
@@ -302,17 +347,25 @@ struct ConflictDiffView: View {
         // conflict-copy cleanup and the rescan run off the main actor inside
         // the manager (#184), and only the alert state comes back here.
         Task { @MainActor in
-            let (err, removed) = await syncthingManager.skipFileAndCleanupConflicts(
+            let outcome = await syncthingManager.skipFileAndCleanupConflicts(
                 folderID: folderID,
                 originalPath: conflict.originalPath
             )
-            if let err {
-                skipErrorMessage = err.message
+            switch ConflictLabels.skipOutcome(
+                error: outcome.error,
+                refusal: outcome.refusal,
+                removed: outcome.removedConflicts,
+                originalPath: conflict.originalPath
+            ) {
+            case .skipped(let message):
+                skipMessage = message
+                showSkipConfirmation = true
+            case .refused(let text):
+                showRefused(text)
+            case .failed(let message):
+                skipErrorMessage = message
                 showSkipError = true
-                return
             }
-            skipRemovedCount = removed
-            showSkipConfirmation = true
         }
     }
 
@@ -324,11 +377,7 @@ struct ConflictDiffView: View {
         let text = Text(content.isEmpty ? L10n.tr("(empty or unreadable)") : content)
             .font(.vaultMono(.caption))
             .foregroundStyle(Color.vaultLabel)
-        return VStack(alignment: .leading, spacing: VaultSpacing.s) {
-            Label(ConflictLabels.title(side), systemImage: ConflictLabels.systemImage(side))
-                .font(.subheadline.bold())
-                .foregroundStyle(Color.vaultLabel)
-
+        return pane(side) {
             if actionsInline {
                 text
                     .fixedSize(horizontal: false, vertical: true)
@@ -339,6 +388,17 @@ struct ConflictDiffView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+        }
+    }
+
+    /// The frame of one side: its title over its content.
+    private func pane<Content: View>(_ side: ConflictLabels.Side, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: VaultSpacing.s) {
+            Label(ConflictLabels.title(side), systemImage: ConflictLabels.systemImage(side))
+                .font(.subheadline.bold())
+                .foregroundStyle(Color.vaultLabel)
+
+            content()
         }
         .padding(VaultSpacing.m)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -365,83 +425,52 @@ struct ConflictDiffView: View {
         }
     }
 
+    /// The note no longer exists and its copy is over the read bound: the
+    /// copy is read in Obsidian, and only Restore Note is offered (#604).
+    private func copyTooLargeToShowContent(bytes: Int64) -> some View {
+        ContentUnavailableView {
+            Label(ConflictLabels.copyTooLargeToShowTitle, systemImage: "doc.text.magnifyingglass")
+        } description: {
+            Text(ConflictLabels.copyTooLargeToShow(
+                copySize: Self.formattedBytes(bytes),
+                bound: Self.formattedBytes(SyncBridgeService.maxReadFileBytes())
+            ))
+        }
+    }
+
     private static func formattedBytes(_ bytes: Int64) -> String {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
         return formatter.string(fromByteCount: bytes)
     }
 
-    struct LoadedContent: Equatable, Sendable {
-        var original = ""
-        var conflict = ""
-        var tooLargeBytes: Int64?
-        var error: String?
-    }
-
     private func loadContent() async {
+        page = .loading
         #if DEBUG
         // LAB: the design-preview fixture runs without an engine, so there
-        // is nothing to read — show its fictional note bodies (#187).
+        // is nothing to read — show its fictional note bodies (#187, #604).
         if UIAuditFixture.active == UIAuditFixture.designPreview {
-            originalContent = DesignPreviewFixture.conflictLocalText
-            conflictContent = DesignPreviewFixture.conflictRemoteText
+            page = DesignPreviewFixture.conflictPage
             showLineDiff = DesignPreviewFixture.showsLineDiff
-            isLoading = false
+            if let choice = DesignPreviewFixture.conflictConfirmation {
+                confirmAction(choice)
+            }
             return
         }
         #endif
         let capturedFolderID = folderID
         let capturedConflict = conflict
-
-        let loaded: LoadedContent = await Task.detached {
-            let limit = SyncBridgeService.maxReadFileBytes()
-            let o = Self.boundedRead(folderID: capturedFolderID, relPath: ConflictLabels.relativePath(.note, of: capturedConflict), limit: limit)
-            let c = Self.boundedRead(folderID: capturedFolderID, relPath: ConflictLabels.relativePath(.copy, of: capturedConflict), limit: limit)
-            return Self.loadedContent(original: o, conflict: c)
+        page = await Task.detached {
+            Self.readPage(folderID: capturedFolderID, conflict: capturedConflict)
         }.value
-
-        originalContent = loaded.original
-        conflictContent = loaded.conflict
-        tooLargeBytes = loaded.tooLargeBytes
-        if let err = loaded.error {
-            loadError = err
-        }
-        isLoading = false
     }
 
-    /// What the screen shows for a pair of reads. A failed read wins over an
-    /// oversized one: the failure state hides the resolution actions, and a
-    /// version that could not be read must never be discarded or overwritten
-    /// by a choice made without seeing it (#184).
-    nonisolated static func loadedContent(
-        original o: SyncBridgeService.ConflictFileRead,
-        conflict c: SyncBridgeService.ConflictFileRead
-    ) -> LoadedContent {
-        switch (o, c) {
-        case (.failed(let oErr), .failed(let cErr)):
-            let oUser = SyncUserError.from(rawMessage: oErr, fallbackTitle: L10n.tr("File Read Failed"))
-            let cUser = SyncUserError.from(rawMessage: cErr, fallbackTitle: L10n.tr("File Read Failed"))
-            return LoadedContent(error: L10n.fmt("Could not read files.\n\n%@\n%@", oUser.message, cUser.message))
-        case (.failed(let oErr), _):
-            let user = SyncUserError.from(rawMessage: oErr, fallbackTitle: L10n.tr("File Read Failed"))
-            var loaded = LoadedContent(error: L10n.fmt("Could not read the current note.\n\n%@", user.userVisibleDescription))
-            if case .content(let cText) = c { loaded.conflict = cText }
-            return loaded
-        case (_, .failed(let cErr)):
-            let user = SyncUserError.from(rawMessage: cErr, fallbackTitle: L10n.tr("File Read Failed"))
-            var loaded = LoadedContent(error: L10n.fmt("Could not read the conflict copy.\n\n%@", user.userVisibleDescription))
-            if case .content(let oText) = o { loaded.original = oText }
-            return loaded
-        case (.tooLarge(let oBytes), .tooLarge(let cBytes)):
-            // Either version over the bound: nothing to compare here. Report
-            // the larger size so the message matches what the user sees in
-            // Obsidian.
-            return LoadedContent(tooLargeBytes: max(oBytes, cBytes))
-        case (.tooLarge(let bytes), .content), (.content, .tooLarge(let bytes)):
-            return LoadedContent(tooLargeBytes: bytes)
-        case (.content(let oText), .content(let cText)):
-            return LoadedContent(original: oText, conflict: cText)
-        }
+    /// Both bounded reads, and the page they give.
+    nonisolated static func readPage(folderID: String, conflict: SyncthingManager.ConflictInfo) -> ConflictPage {
+        let limit = SyncBridgeService.maxReadFileBytes()
+        let note = boundedRead(folderID: folderID, relPath: ConflictLabels.relativePath(.note, of: conflict), limit: limit)
+        let copy = boundedRead(folderID: folderID, relPath: ConflictLabels.relativePath(.copy, of: conflict), limit: limit)
+        return ConflictPage.from(note: note, copy: copy)
     }
 
     /// The bridge enforces the bound; this side re-checks the bytes it got,
@@ -461,48 +490,42 @@ struct ConflictDiffView: View {
     }
 
     private func executeAction(_ action: ConflictLabels.Choice) {
+        let noteName = (conflict.originalPath as NSString).lastPathComponent
+        var renamedTo = ""
+        let answer: String?
         switch ConflictLabels.bridgeCall(action) {
         case .resolve(let keepConflict):
-            resolve(action, keepConflict: keepConflict)
+            answer = syncthingManager.resolveConflict(
+                folderID: folderID,
+                conflictFileName: conflict.conflictPath,
+                keepConflict: keepConflict
+            )
         case .keepBoth:
-            keepBoth()
+            let (err, newPath) = syncthingManager.keepBothConflict(folderID: folderID, conflict: conflict)
+            answer = err
+            renamedTo = newPath.map { ($0 as NSString).lastPathComponent } ?? L10n.tr("a new name")
+        case .restoreNote:
+            answer = syncthingManager.restoreNoteFromConflictCopy(folderID: folderID, conflictFileName: conflict.conflictPath)
+        case .deleteCopyOfMissingNote:
+            answer = syncthingManager.deleteConflictCopyOfMissingNote(folderID: folderID, conflictFileName: conflict.conflictPath)
+        }
+        switch ConflictLabels.outcome(of: action, bridgeAnswer: answer, noteName: noteName, renamedTo: renamedTo) {
+        case .done(let message):
+            resultSummaryMessage = message
+            showResultSummary = true
+        case .refused(let text):
+            showRefused(text)
+        case .failed(let message):
+            alertMessage = message
+            showAlert = true
         }
     }
 
-    private func resolve(_ action: ConflictLabels.Choice, keepConflict: Bool) {
-        if let err = syncthingManager.resolveConflict(
-            folderID: folderID,
-            conflictFileName: conflict.conflictPath,
-            keepConflict: keepConflict
-        ) {
-            alertMessage = SyncUserError.from(
-                rawMessage: err,
-                fallbackTitle: L10n.tr("Conflict Resolution Failed")
-            ).userVisibleDescription
-            showAlert = true
-        } else {
-            let filename = (conflict.originalPath as NSString).lastPathComponent
-            resultSummaryMessage = ConflictLabels.result(action, noteName: filename)
-            showResultSummary = true
-        }
-    }
-
-    private func keepBoth() {
-        let (err, newPath) = syncthingManager.keepBothConflict(
-            folderID: folderID,
-            conflict: conflict
-        )
-        if let err {
-            alertMessage = SyncUserError.from(
-                rawMessage: err,
-                fallbackTitle: L10n.tr("Conflict Resolution Failed")
-            ).userVisibleDescription
-            showAlert = true
-        } else {
-            let filename = (conflict.originalPath as NSString).lastPathComponent
-            let renamedFilename = newPath != nil ? (newPath! as NSString).lastPathComponent : L10n.tr("a new name")
-            resultSummaryMessage = ConflictLabels.result(.keepBoth, noteName: filename, renamedTo: renamedFilename)
-            showResultSummary = true
-        }
+    /// The bridge found the note in another state than the page showed and
+    /// changed nothing: one alert, and the page shows what is there now (#604).
+    private func showRefused(_ text: ConflictLabels.AlertText) {
+        refusal = text
+        showRefusal = true
+        Task { await loadContent() }
     }
 }
