@@ -40,9 +40,9 @@ This file covers VaultSync for Mac and Linux: the `vaultsync` command, VaultSync
 - The menu no longer suggests `vaultsync start` when nothing can be started; it says to run the setup link ([#290](https://github.com/psimaker/vaultsync/issues/290)).
 - `vaultsync pair` no longer writes bytes that the Hub's address sent outside an answer to the terminal or the service's log ([#323](https://github.com/psimaker/vaultsync/issues/323)).
 - `vaultsync uninstall --remove-data` names a folder it cannot look into and says why, instead of reporting another disk ([#278](https://github.com/psimaker/vaultsync/issues/278)).
-- On Linux, Pair a Vault… says when its dialog cannot open and suggests `vaultsync pair` in a terminal ([#291](https://github.com/psimaker/vaultsync/issues/291)).
-- When there is nothing to choose, Pair a Vault… says why, and the menu keeps the message ([#291](https://github.com/psimaker/vaultsync/issues/291), [#381](https://github.com/psimaker/vaultsync/issues/381)).
-- Longer messages in the menu take a few lines instead of one cut in the middle, and a pairing that ends without a window sends a notification ([#291](https://github.com/psimaker/vaultsync/issues/291)).
+- On Linux, Pair a Vault… says when its dialog cannot open and suggests `vaultsync pair` in a terminal ([#478](https://github.com/psimaker/vaultsync/pull/478)).
+- When there is nothing to choose, Pair a Vault… says why, and the menu keeps the message ([#478](https://github.com/psimaker/vaultsync/pull/478), [#381](https://github.com/psimaker/vaultsync/issues/381)).
+- Longer messages in the menu take a few lines instead of one cut in the middle, and a pairing that ends without a window sends a notification ([#502](https://github.com/psimaker/vaultsync/pull/502)).
 - On Linux, Pair a Vault… shows its dialogs in a session with the C locale, where `C.UTF-8` is installed ([#479](https://github.com/psimaker/vaultsync/issues/479)).
 - The menu-bar app says why `kdialog` could not show a dialog on systems such as Arch ([#480](https://github.com/psimaker/vaultsync/issues/480)).
 - `vaultsync setup` and `pair` say when Syncthing is migrating its database, instead of showing a decode error ([#448](https://github.com/psimaker/vaultsync/issues/448)).
