@@ -1,12 +1,12 @@
 # Privacy Policy
 
-**Effective date:** December 12, 2026
+**Effective date:** December 14, 2026
 
 VaultSync is designed to keep your data on your devices. This policy explains what information is — and isn't — collected.
 
 ## Data Collection
 
-VaultSync does not collect note content, usage analytics, advertising identifiers, or tracking data. Your files are synchronized between your own devices using Syncthing's peer-to-peer protocol, over connections that are encrypted end to end between those devices. To find each other, and to connect when no direct connection is possible, your devices use public servers that VaultSync does not operate; [Sync Engine Connections](#sync-engine-connections) describes what they receive. The optional Cloud Relay processes only the limited routing and subscription data described below.
+VaultSync does not collect note content, usage analytics, advertising identifiers, or tracking data. Your files are synchronized between your own devices using Syncthing's peer-to-peer protocol, over connections that are encrypted end to end between those devices. To find each other, and to connect when no direct connection is possible, your devices use public servers that VaultSync does not operate; [Sync Engine Connections](#sync-engine-connections) describes what they receive. The relay behind the optional VaultSync Plus processes only the limited routing and subscription data described below.
 
 ## Sync Engine Connections
 
@@ -32,20 +32,22 @@ The engine in the iPhone app writes no log (see [Local Synchronization Diagnosti
 - **VaultSync for Mac and Linux** downloads the Syncthing release it was built for from GitHub (`github.com/syncthing/syncthing/releases`) during setup, and again when its background service starts and finds that the engine is missing, has changed, or is not the version this release of VaultSync uses, as after an update. GitHub sees the computer's IP address and which archive (operating system and processor type) is downloaded. VaultSync checks the archive against a checksum built into VaultSync before installing it. Apart from this download and the sync engine described above, VaultSync for Mac and Linux connects to nothing on the internet.
 - **Pairing with a Hub** happens only on your local network. VaultSync on iPhone or on a computer finds the Hub with a broadcast on that network and sends it the device's Device ID, its name (the computer's name, or the name iOS reports for the iPhone), and the vault you chose, encrypted with a key derived from the pairing code. The Hub is your own server; none of this reaches a server run by VaultSync.
 
-## Cloud Relay
+## The Relay
 
-If you subscribe to the optional VaultSync Plus, which wakes VaultSync through the Cloud Relay service, the following data is stored on the relay server (`relay.vaultsync.eu`):
+If you subscribe to the optional VaultSync Plus, which wakes VaultSync through the relay, the following data is stored on the relay server (`relay.vaultsync.eu`):
 
 - **Syncthing Device ID** — used to route push notifications to your device
 - **APNs device token and a one-way token hash** — the token is used to deliver silent push notifications through Apple Push Notification service; the hash prevents duplicate registrations
 - **StoreKit verification record** — original and latest transaction identifiers, product, App Store environment, subscription expiry, transaction signing time, verification time, and whether the registration has completed verified migration
 - **Operational timestamps** — when the subscription or push registration was created or updated, when a push was last sent, and when the relay last accepted a wake-up signal for the homeserver Device ID
 
-VaultSync sends the StoreKit signed transaction when registering Cloud Relay. The relay verifies it locally against Apple's certificate chain and retains only the verification fields listed above, not the complete signed transaction.
+Like any server, the relay sees the IP address a request comes from; it keeps the address in memory for a few minutes to enforce rate limits, and never writes it to its database or to a log.
+
+VaultSync sends the StoreKit signed transaction when it registers with the relay. The relay verifies it locally against Apple's certificate chain and retains only the verification fields listed above, not the complete signed transaction.
 
 Apple notifies the relay when a VaultSync Plus subscription renews, is refunded, or is revoked (App Store Server Notifications), so that wake-ups continue after a renewal without the app having to be opened. The relay verifies Apple's signature on each notification and uses it only to keep the subscription expiry and the verification time in the verification record current. A notification also carries details of the purchase such as its price and storefront country; the relay neither stores nor logs them.
 
-That's it. **No file content, file names, folder names, or any other metadata ever leaves your homeserver.** The relay receives only a wake-up signal containing the Device ID.
+That's it. **No file content, file names, folder names, or any other metadata about your vaults ever leaves your homeserver for the relay.** The relay receives only a wake-up signal containing the Device ID.
 
 The last-signal timestamp helps the app distinguish a server that has not yet
 reached the relay from an iPhone that is still waiting for a wake-up. Because
@@ -63,7 +65,7 @@ only after you tap its button. It takes a fresh local sync-engine baseline and
 keeps the current result in memory, separately for each eligible server/folder
 pair. Folder and device names are used only to label that local Diagnostics
 screen. The random check identifier and per-folder results are not written to
-storage, sent to Cloud Relay, or included in logs. Leaving the screen,
+storage, sent to the relay, or included in logs. Leaving the screen,
 cancelling, locking protected data, or an app-lifecycle interruption stops the
 finite check.
 
@@ -92,18 +94,24 @@ their free-form detail is discarded and the legacy record is removed. This
 migration does not touch subscription state, provisioning, APNs registration,
 folder mappings, sync identities, or wake-up history.
 
-Application and `vaultsync-notify` operational logs contain only generic states,
-bounded counts, durations, status codes, and fixed error categories. The helper
-does not log Device IDs, folder IDs, event markers, endpoint URLs, configuration
-paths, Syncthing API keys, or raw request/response bodies. Unfiltered embedded
-Syncthing logging is disabled because its upstream attributes can include file
-paths, folder IDs, or peer IDs. None of the local diagnostic values above is sent
-to Cloud Relay. Cloud Relay never receives a file name, folder or vault name,
-file or vault path, file content, or diagnostic check identifier.
+In plain text, the iPhone app's operational logs contain only generic states,
+bounded counts, durations, status codes, and fixed error categories, and may
+contain folder IDs. Values that come from you or your devices, such as a Hub's
+name and address during pairing, a vault's label, or an error message, are
+logged only as private values, which the system log redacts unless private
+logging is enabled on the device. `vaultsync-notify` operational logs contain
+only generic states, bounded counts, durations, status codes, and fixed error
+categories. The helper does not log Device IDs, folder IDs, event markers,
+endpoint URLs, configuration paths, Syncthing API keys, or raw request/response
+bodies. Unfiltered embedded Syncthing logging is disabled because its upstream
+attributes can include file paths, folder IDs, or peer IDs. None of the local
+diagnostic values above is sent to the relay. The relay never receives a file
+name, folder or vault name, file or vault path, file content, or diagnostic
+check identifier.
 
 ### Optional Helper Diagnostics Runtime
 
-The published helper 2.0.3 contains an optional local runtime for the
+The published helper contains an optional local runtime for the
 authenticated diagnostics protocol. Publication or installation alone does not
 activate it. VaultSync 2.0.0 and later include the separately user-initiated
 Controlled Diagnostics flow described below; the app still cannot activate an
@@ -158,7 +166,7 @@ nothing in recovery mode and cannot adopt an unregistered or conflicting root.
 The helper logs no pairing QR, secret, key or pin bytes, Device/folder ID or
 digest, opaque binding, nonce, transcript fingerprint, signed body, namespace
 path, mount alias, operation value, or artifact name. It creates no diagnostics
-telemetry, crash annotation, support-bundle export, Cloud Relay/APNs/StoreKit
+telemetry, crash annotation, support-bundle export, relay/APNs/StoreKit
 call, discovery request, trust adoption, share, rescan, or Syncthing
 configuration/ignore change. VaultSync 2.0.0 and later can set upload evidence
 after an exact pinned helper attestation and, only after an accepted upload,
@@ -185,10 +193,10 @@ The namespace is limited to fixed protocol filenames containing random
 installation and operation identifiers, public-key identifiers, signatures,
 hashes, counters, expiry times, and fixed status values. It must never contain
 note content, user-derived filenames, vault or folder names, local display
-labels, Syncthing credentials, helper credentials, or Cloud Relay contract
+labels, Syncthing credentials, helper credentials, or relay contract
 data. Local display labels remain on the device. Helper credentials and local
 authorization state remain in a separate, non-synchronized helper state store.
-Nothing in this namespace is sent to Cloud Relay.
+Nothing in this namespace is sent to the relay.
 
 Every app installation has an independently paired stable identifier and its
 own immutable authorization chain. A separately paired installation can join an
@@ -239,7 +247,7 @@ to a complete-protection app-container marker. The records contain opaque
 bindings, public keys and identifiers, epochs, the TLS pin, fixed endpoint, and
 exact latest control messages needed for idempotent retry. They contain no QR
 secret, note content, user filename, folder path/name, operation payload, or
-upload/download history, and they are not sent to Cloud Relay.
+upload/download history, and they are not sent to the relay.
 
 Pairing uses TLS 1.3, an exact QR-pinned leaf SPKI, mutually signed canonical
 messages, and an app/operator comparison of a 12-hex transcript fingerprint.
@@ -260,8 +268,7 @@ Revocation, app downgrade, or lost-key recovery stops new app activity but does
 not delete the helper authorization, namespace, peer copies, backups, versions,
 conflicts, history, or tombstones. Lost-key recovery deliberately requires new
 pairing and a separate operator revocation of the surviving old authorization.
-See the [current architecture](docs/architecture.md) and the historical
-[app capability, pairing, and namespace readiness snapshot](docs/app-capability-pairing-namespace-readiness.md).
+See the [current architecture](docs/architecture.md).
 
 ### Explicit Foreground Upload and Download Check
 
@@ -312,8 +319,7 @@ versions, conflict copies, remote history, deletion records, or tombstones. Expi
 cleanup does not promise removal of those retained copies; they never regain
 validity or become evidence.
 
-See the historical
-[M5 foreground upload-only readiness snapshot](docs/m5-upload-attestation-readiness.md).
+The [current architecture](docs/architecture.md) describes this check.
 
 ### Data Security
 
@@ -327,7 +333,9 @@ Subscription billing is handled entirely by Apple through StoreKit. VaultSync do
 
 ## Third-Party Services
 
-VaultSync uses **no tracking SDKs, no analytics, and no advertising**. VaultSync Plus subscriptions use Apple's App Store/StoreKit for purchase confirmation, Apple's App Store Server Notifications for renewals, refunds, and revocations, and Apple Push Notification service (APNs) for silent wake-ups.
+VaultSync uses **no tracking SDKs, no analytics, and no advertising**. VaultSync Plus subscriptions use Apple's App Store/StoreKit for purchase confirmation, Apple's App Store Server Notifications for renewals, refunds, and revocations, and Apple Push Notification service (APNs) for silent wake-ups. Each time it starts, the iPhone app registers with APNs, and Apple issues it a device token, which the app keeps in the iPhone's Keychain and sends only to the relay: to register for wake-ups while a VaultSync Plus subscription is active, and to remove that registration when the subscription ends.
+
+Under "Support VaultSync" in Settings, the app also offers one-time contributions through the App Store, "Small Contribution" and "Big Contribution", which unlock nothing; Apple handles their billing. If Apple reports a contribution to the relay, the relay ignores the notification and neither stores nor logs its details.
 
 The sync engine uses Syncthing's public discovery servers, relays, and STUN servers, described under [Sync Engine Connections](#sync-engine-connections). Setup and VaultSync for Mac and Linux download from GitHub, and a Hub's container images come from GitHub Container Registry and Docker Hub. VaultSync does not operate any of these servers; their operators' privacy policies apply.
 
