@@ -22,6 +22,7 @@ After that, in no fixed order:
 - **VaultSync for Windows** ([#217](https://github.com/psimaker/vaultsync/issues/217)).
 - **VaultSync for Android** ([#326](https://github.com/psimaker/vaultsync/issues/326)).
 - **New vaults from the iPhone.** Create a vault on the Hub without a terminal ([#206](https://github.com/psimaker/vaultsync/issues/206)).
+- **Folders of several vaults on the iPhone.** Sync a shared folder that holds several vaults so that Obsidian lists each vault ([#314](https://github.com/psimaker/vaultsync/issues/314)).
 
 ## Not planned
 
