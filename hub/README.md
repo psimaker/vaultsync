@@ -26,6 +26,7 @@ User documentation: [`docs/hub.md`](../docs/hub.md). Design records:
 | `join/` | device side after pairing: one Hub per code (#204), the Hub as a device, the merge guard that accepts a share (`AcceptShare`) — used by `pair` and the desktop agent |
 | `syncthing.go` | how the Hub finds its own Syncthing (`config.xml` API-key discovery) and waits for it, `serve` and `init` also through a database migration (decision 100) |
 | `state.go` | Hub state file (pairing scalar, paired devices), atomic 0600 |
+| `devices.go` | `device remove`: takes a device the operator names by ID off the Hub's Syncthing and its state file, after a typed confirmation or `--confirm`; touches no file (decision 094) |
 | `docker-compose.yml` | the stack `setup.sh` installs (Syncthing + hub + notify), bind mounts only |
 | `scripts/setup.sh` | the one link: menu `1) Obsidian device / 2) Hub` |
 

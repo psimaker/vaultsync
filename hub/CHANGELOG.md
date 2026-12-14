@@ -25,7 +25,7 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 - A pairing that meets the start of a Syncthing database migration no longer registers a device or creates a vault that Syncthing never got ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 - The Hub waits while Syncthing migrates its database after an update, instead of restarting over and over ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 - `vaultsync-hub status` and `vault` say that Syncthing is migrating its database and to try again once it answers ([#448](https://github.com/psimaker/vaultsync/issues/448)).
-- `vaultsync-hub pair` says that Syncthing is migrating its database and to try again; a Hub started while its Syncthing migrates refuses the connection until the migration ends ([#448](https://github.com/psimaker/vaultsync/issues/448)).
+- `vaultsync-hub pair` says that Syncthing is migrating its database and to try again; a Hub started while its Syncthing migrates takes no pairing until the migration ends ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 - A vault name in any script, such as 笔记 or Заметки, is accepted, and existing vault directories keep their names ([#438](https://github.com/psimaker/vaultsync/issues/438)).
 - A new vault named without a letter a to z or digit gets a directory named after its ID, and a directory name in use gets an ID suffix ([#438](https://github.com/psimaker/vaultsync/issues/438)).
 - `vaultsync-hub pair` prints a reply that is not proper HTTP as one short line, and nothing sent outside a reply ([#323](https://github.com/psimaker/vaultsync/issues/323)).
