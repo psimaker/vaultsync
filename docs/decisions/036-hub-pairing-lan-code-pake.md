@@ -1,4 +1,6 @@
-# 036 — Hub pairing: LAN discovery, short code, SPAKE2
+# 036 — Pair with a Hub by LAN discovery and a short code over SPAKE2
+
+**Status.** Accepted.
 
 **Context.** The Hub must let a device join without anyone reading a 56-character device ID or opening a Web UI. The only thing a human should carry between devices is a short code.
 

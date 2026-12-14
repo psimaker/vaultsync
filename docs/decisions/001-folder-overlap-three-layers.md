@@ -1,5 +1,7 @@
 # 001 — Two Syncthing folders never overlap on disk (three enforcement layers)
 
+**Status.** Accepted. Amended by 082 and 102.
+
 **Context:** A server sharing more than one vault could hand the second share the same local folder as the first (1.6.0–1.7.0) or a subfolder inside an existing vault (1.7.1). Overlapping folders sync each other's content as their own — deleting the stray copy on any peer would have deleted the inner vault everywhere (#45).
 
 **Decision:** The no-overlap invariant (equal, nested, or containing paths) is enforced in three independent layers, each with its own tests: the Go hard floor (`AcceptPendingFolder`/`AddFolder` reject with `folderPathOverlapError`), the Swift mapping (`VaultManager.resolveSharePath` returns `nil` rather than an overlapping path), and the launch shield (`PathCollisionGuard` pauses already-overlapping folders exactly once).

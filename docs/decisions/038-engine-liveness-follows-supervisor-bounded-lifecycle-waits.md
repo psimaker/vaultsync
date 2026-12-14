@@ -1,4 +1,6 @@
-# 038 — Engine liveness follows the supervisor; lifecycle waits have deadlines, synchronous startup work does not
+# 038 — Track Syncthing's liveness through its supervisor, with bounded waits
+
+**Status.** Accepted.
 
 **Context.** The bridge's running flag was set by `StartSyncthing` and cleared only by `StopSyncthing`. When Syncthing's main supervisor exited on its own (fatal service error), the flag stayed true: the app polled a dead engine and its one automatic restart (decision 009) bounced off "already running". Start and stop also waited on the early supervisor's config and event loops without a deadline while holding the bridge lock — a dead loop wedged every later call (#181).
 

@@ -1,4 +1,6 @@
-# 064 — A background "no vaults" warning is retired by a fresh read of the running engine, in memory only
+# 064 — Clear the background "no vaults" warning after a fresh folder read
+
+**Status.** Accepted.
 
 **Context.** A background run that finds no vaults records `.noFoldersConfigured`, and `backgroundSyncIssueItem()` surfaced that outcome until the next background run replaced it. A run before the first share was accepted — right after Hub pairing — left "Background Sync Found No Vaults" and "Action Needed" above an up-to-date vault for good (#210). The run's folder wait also gave one answer for three states: a running engine with no folders, a stopped engine (the bridge answers `[]`), and a list that could not be read.
 

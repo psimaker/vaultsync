@@ -1,5 +1,7 @@
 # 002 — Recovery from data damage is never automatic
 
+**Status.** Accepted.
+
 **Context:** When VaultSync detects existing damage (two vaults merged into one folder, or one nested inside another, #45), an automatic repair would have to move, rename, delete, or re-accept user data whose true state only the user knows — after a merge, the app cannot tell which files belong to which vault.
 
 **Decision:** Recovery is always: pause the affected folders (exactly once — a folder the user deliberately resumes is never re-paused), explain the problem in a critical issue with concrete recovery steps, and let the user act.

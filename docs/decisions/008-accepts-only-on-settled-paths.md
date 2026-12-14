@@ -1,5 +1,7 @@
 # 008 — Accept decisions only run on settled paths
 
+**Status.** Accepted.
+
 **Context:** Accept safety (#45/#52/#54) judges overlap and emptiness against the configured folder paths. The launch-time reconcile (#25) may still be rewriting those paths when the first accept pass fires: #53 sequenced the reconnect flow's retry after the reconcile, but the cold-start trigger (`onChange(of: pendingFolders, initial: true)`) still raced it (#56) — the occupied-path set was stale exactly after an iOS container move, letting a share take the very path a folder was about to be rebased onto.
 
 **Decision:** No accept decision — automatic pass, manual accept, retry, or merge confirmation (#54) — runs while a path reconcile is in flight or before one has completed for the current engine generation (`PathSettlement`; generation-tokened so a stale completion from a previous engine start never settles). Automatic passes park silently and re-fire when paths settle; a manual tap gets a transient "try again in a moment" (002: explain, never silently refuse). Data is never moved. The rule binds in two places: the reconnect flow's sequencing (#53, `ObsidianReconnectFlow`) and the cold-start gate (#56).

@@ -1,4 +1,6 @@
-# 072 — What the viewer shows and writes: any Markdown file with the files beside it, Obsidian's common syntax, and only the file being edited
+# 072 — The viewer opens any Markdown file and writes only the edited one
+
+**Status.** Proposed, not built.
 
 **Context.** #347 gives the desktop apps a window to read and edit Markdown files. A file opens in Preview, and one switch on top turns it into its Markdown text to edit. The window opens any Markdown file on the computer, and the notes VaultSync syncs are among them. It is a viewer with an edit mode, not a second Obsidian. Today, reading a note or changing a line in it needs another app (#347). Most folders VaultSync syncs today are Obsidian vaults, written in Obsidian's syntax: wikilinks, embeds, callouts, properties and tags. Some are plain Markdown folders, and many Markdown files lie in no vault at all, such as a README or a few notes in a folder of their own. A write to a file the engine syncs lands on every device (decision 073), while one its folder's ignore patterns leave out stays on this computer. Every byte the window shows comes from a file that another device, a download or a mail may have written.
 
@@ -73,7 +75,7 @@
 - **The root.** Links work as they do in Obsidian inside a vault, VaultSync's or not, and nothing a file names reaches past the folder it was written for.
 
 **Rejected alternatives.**
-- *Only the folders VaultSync syncs* (this record's first draft): a viewer for one kind of folder, with every other Markdown file left to another app. Decision 073 now also says when a save is done for a file that no engine syncs.
+- *Only the folders VaultSync syncs*: a viewer for one kind of folder, with every other Markdown file left to another app. Decision 073 now also says when a save is done for a file that no engine syncs.
 - *Making itself the default for Markdown:* that choice is the person's, and another app may hold it.
 - *The folders below in the sidebar, or the whole vault as a tree:* a list of one folder stays the size of what the person sees in the file manager, and a file outside a vault has no tree to show.
 - *A filter across the whole vault:* a file outside a vault has none, and the sidebar shows one folder.

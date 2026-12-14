@@ -1,4 +1,6 @@
-# 040 — One owner of the engine lifecycle: claims exclude each other, stops are claimed before they run
+# 040 — Syncthing's lifecycle has one owner at a time
+
+**Status.** Accepted. Amends 009.
 
 **Context.** Foreground scene and background runs share one process-global engine. Ownership was a bare flag: the foreground set it before start or adoption, background handlers read it and then stopped the engine outside any lock, the manager kept polling after the scene released the flag, and a coalesced second background run answered `.alreadyIdle` on its own. Three windows followed: a background stop landing under a fresh adoption, a manager restarting an engine it no longer owned, and a failed leader run reported as success by its follower (#183).
 

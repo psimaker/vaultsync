@@ -1,4 +1,6 @@
-# 085 — `vaultsync start` leaves a living run alone, and says "running" only on an answer
+# 085 — `vaultsync start` never reloads a service that is running
+
+**Status.** Accepted. Amended by 093 and 098.
 
 **Context.** `vaultsync start` on a Mac loaded the service's job afresh whenever launchd still had it: it enabled the job, booted it out, waited until it was gone and bootstrapped it again. That is what a stop that ran out of time needs (#175). It also met a run on its way up. On macOS 27.2 with a stalled download of the pin (#267's case), a second `start` ended the run and loaded a new one, and the download began again from its first byte. And on both systems start said "✓ VaultSync is running again." as soon as the service manager counted the run as running, which is from its first moment: on macOS 27.2 after 1 s and under systemd after 0.13 s, while no control socket existed yet (#290). launchd was measured on macOS 12.7.6 and 27.2. A job's own state in `launchctl print` is `running` only while its process lives. It is `spawn scheduled` between two spawns, `SIGTERMed` once it is booted out while its process has not ended yet, and the print fails once the job is gone. Whether a live run stays alive, `print` does not tell.
 

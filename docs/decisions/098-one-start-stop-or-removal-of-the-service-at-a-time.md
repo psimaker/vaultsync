@@ -1,4 +1,6 @@
-# 098 — One start, stop or removal of the background service at a time
+# 098 — Run one start, stop, or removal of the background service at a time
+
+**Status.** Accepted. Amends 051 and 085.
 
 **Context.** `vaultsync start`, `stop` and the service's removal (`uninstall`) each look at the service manager and act on what they see: load the job, leave it alone, stop it, remove it. Nothing made two of them wait for each other (#290's third point). launchd refuses a `launchctl bootstrap` of a job that is already loaded ("Bootstrap failed: 5: Input/output error", exit 5, measured on macOS 27.2). So on macOS 27.2, after `vaultsync stop`, two `vaultsync start` at once failed three times out of three: both found the job gone and loaded it, launchd refused the second load, and one start said it could not start while the service ran. The menu's start runs in a process group of its own and outlives a Quit (decision 057), so a reopened menu or a terminal can start beside it. Since decision 085 a start waits up to about 20 s for the agent's answer, which widened the window. A start in the instant a removal took the service away could also load it again (traced, not measured): on a Mac a bootstrap of the file the removal had not removed yet, a job launchd then keeps until the logout; under systemd an `enable --now` between the removal's `disable --now` and the unit file's removal, a unit that then runs without its file until it is stopped.
 

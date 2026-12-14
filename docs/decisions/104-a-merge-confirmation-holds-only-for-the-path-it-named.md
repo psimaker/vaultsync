@@ -1,6 +1,6 @@
 # 104 — A merge confirmation holds only for the path the question named
 
-**Status.** Accepted.
+**Status.** Accepted. Amends 007. Amended by 107.
 
 **Context.** A share whose folder already holds files is accepted only after the user confirms the merge (007). The confirmation ran the accept again, placing the share anew and skipping the emptiness check for whatever folder it found. If another vault took the folder, a folder under the share's earlier name appeared, or the user gave VaultSync access to another folder while the question was open, the share was combined with a folder the question never named. The check in the bridge, given a Boolean, skipped that check for any path.
 

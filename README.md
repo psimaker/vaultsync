@@ -126,6 +126,7 @@ The [helper guide](notify/README.md) covers Docker Compose, prebuilt binaries, N
 | [Notification helper](notify/README.md) | Installing and checking `vaultsync-notify` |
 | [Architecture](docs/architecture.md) | How the app, the Hub, and the relay fit together |
 | [Relay protocol](docs/relay-spec.md) | The protocol between the helper, the relay, and the app |
+| [Decision records](docs/decisions/README.md) | Why the code is built the way it is: data safety, protocols, and design rules |
 | [Building from source](docs/setup.md) | Toolchain, signing, and tests |
 | [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) | What is planned and what has shipped |
 | [Privacy](PRIVACY.md) · [Terms](TERMS.md) · [Security](SECURITY.md) | Policies and how to report a vulnerability |

@@ -1,4 +1,6 @@
-# 073 — The viewer saves a note only over the version it opened, and keeps the person's text until the save is done
+# 073 — The viewer saves a note only over the version it opened
+
+**Status.** Proposed, not built.
 
 **Context.** #347 gives the desktop apps a window that opens any Markdown file on the computer, the notes VaultSync syncs among them, and turns it into its Markdown text to edit with one switch (decision 072). In this record a note is any file the viewer opens. Edit mode writes into notes that others write at the same time. In a folder the engine syncs, a newer version can arrive from another device, and anywhere another app on the computer can write the note. A save that replaces a version the person never saw loses that version, and in a synced folder it loses it on every device: the engine scans the saved note as this computer's change, a successor of the version it replaced, and sends it out. A note outside the engine's folders has no engine behind it, but other apps still write it.
 

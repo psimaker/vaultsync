@@ -1,4 +1,6 @@
-# 054 — The desktop agent never installs an older Syncthing than the one set up
+# 054 — Never install an older Syncthing than the one already set up
+
+**Status.** Accepted. Amends 046. Amended by 091 and 093.
 
 **Context.** The agent installs the Syncthing its `pins.go` names, and `setup` and the service's `run` install it again whenever `agent.json` records another version (decision 046). With VaultSync for Mac (decision 053) the service runs whatever build sits in Applications, and an older one can get there without any VaultSync command — a Finder drag of an old zip, a Time Machine restore; an old copy or an old download can run `setup` too. That older build would put its older Syncthing over the database and config a newer Syncthing wrote (#264).
 

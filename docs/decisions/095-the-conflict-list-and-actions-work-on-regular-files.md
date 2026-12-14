@@ -1,4 +1,6 @@
-# 095 — The conflict list and the conflict actions work on regular files inside the vault's own folder
+# 095 — Conflict actions touch only regular files inside the vault's folder
+
+**Status.** Accepted.
 
 **Context.** The conflict list, the comparison view's read and the actions on a conflict — keep this version, keep the other version, keep both, and the removal of an original's conflict copies when a file is skipped (`go/bridge/conflicts.go`) — work with a path relative to the vault's folder, which the app takes from the list.
 

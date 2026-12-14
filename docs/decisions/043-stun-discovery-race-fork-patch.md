@@ -1,4 +1,6 @@
-# 043 — The STUN and NAT-PMP cancel races get fork patches; no Syncthing upgrade removes them
+# 043 — Fix the STUN and NAT-PMP cancel races with fork patches
+
+**Status.** Accepted.
 
 **Context.** `go test -race` failed the bridge suite on a data race in the pinned Syncthing (#152). The QUIC listener runs a STUN service whose `runStunForServer` wraps the blocking NAT discovery in `svcutil.CallWithContext`, which returns as soon as the context is canceled while the discovery finishes on its own goroutine — and the discovery closure assigned the caller's `err`, which the returning call assigns, reads and returns. The path is live on iOS: the default listen addresses include QUIC, the bridge forces `natEnabled`, and a discovery runs for several seconds after every engine start (go-stun retransmits for up to ~9.5 s per unanswered test), so a stop in the middle of one is routine. No crash or sync fault has been traced to it; the read side can see a torn two-word interface value, which Syncthing's logging adapter formats on every call, whatever the log level. The same capture sits in `lib/pmp` (#195): the NAT-PMP device's `AddPortMapping` and `GetExternalIPv4Address` run their request through `CallWithContext` and read the request's `result` after the call whatever its error, while the request may still assign it. The NAT service passes its own context, so an engine stop during a request to a gateway that speaks NAT-PMP is the trigger; both callers discard the value when the call reports an error, which a stop always does, so nothing a user sees can change.
 

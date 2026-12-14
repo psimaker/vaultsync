@@ -1,4 +1,6 @@
-# 078 — A run keeps the engine it has when its pin cannot be installed
+# 078 — Keep the installed Syncthing when the pinned one cannot be installed
+
+**Status.** Accepted.
 
 **Context.** On a Mac the setup link puts the new VaultSync for Mac in place before it runs the app's `setup`. When that release pins a newer Syncthing and its download fails (no network for a moment, a checksum mismatch), setup stops. The old service process keeps syncing until it is restarted. At the next start (a login, a crash, `vaultsync start`) launchd runs the new app. Its `run` found the recorded engine differing from its pin, tried the download, failed and exited. launchd started it again every 10 s (`ThrottleInterval`, and systemd's `RestartSec` likewise), with nothing syncing until the download worked (#267). With the bare agent and on Linux, the copy is replaced only once the engine is in place, so the old agent kept syncing there. The app cannot wait the same way.
 

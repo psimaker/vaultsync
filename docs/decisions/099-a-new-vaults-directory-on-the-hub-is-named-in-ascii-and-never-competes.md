@@ -1,4 +1,6 @@
-# 099 — A new vault's directory on the Hub is named in ASCII, and two names never compete for one
+# 099 — Name a new vault's directory on the Hub in ASCII, without collisions
+
+**Status.** Accepted. Amends 037.
 
 **Context.** The Hub makes a new vault's directory under its vaults root from the vault's name (`slugify`, decision 037 (1)): ASCII letters and digits in lower case, ä, ö, ü and ß folded, hyphens between words, everything else dropped. #438 found:
 - A name with nothing left, such as 笔记, Заметки, Σημειώσεις or ノート, was refused as having "no letters or digits": from a paired device (`vaultsync pair --create`, the menu-bar app, which starts a vault under its folder's name, `vaultsync-hub pair --create`), from `vaultsync-hub vault create`, and at `vaultsync-hub pair`'s own prompt.

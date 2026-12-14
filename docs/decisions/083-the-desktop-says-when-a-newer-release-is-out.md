@@ -1,4 +1,6 @@
-# 083 — The desktop agent says when a newer release is out, and installs nothing
+# 083 — The desktop app reports a newer release and installs nothing
+
+**Status.** Accepted.
 
 **Context.** The setup link installs the newest stable desktop release (`latest_stable_tag` in `hub/scripts/setup.sh`). After that a computer stays on its version until someone runs the link again, so a fix reaches only the people who happen to look (#303). Nothing on the desktop asks today. The engine's own upgrade check is off (046 (2)), and the agent's one download is its pinned Syncthing. This is the first request the agent makes by itself, so what it sends is decided before its code.
 

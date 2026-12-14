@@ -1,5 +1,7 @@
 # 005 — The English literal string is the localization key
 
+**Status.** Accepted.
+
 **Context:** Every user-facing string is localized to en/de/es/zh-Hans through `L10n.tr(...)`/`L10n.fmt(...)`; the key scheme decides what users see when a translation is missing and how findable strings are in code.
 
 **Decision:** The key is the literal English string, present identically in all four `*.lproj/Localizable.strings` files; `en.lproj` maps it to itself.

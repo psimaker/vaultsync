@@ -1,4 +1,6 @@
-# 041 — Conflict-file reads are bounded at 1 MiB in both layers; larger notes are compared in Obsidian
+# 041 — Conflict reads are capped at 1 MiB in the app and the bridge
+
+**Status.** Accepted.
 
 **Context.** `ReadFileContent` read a conflict note of any size into memory and handed it across the bridge; the app rendered it as one `Text` and line-diffed it with `difference(from:)`. A large note froze the UI or got the app killed by the watchdog (#184).
 

@@ -1,4 +1,6 @@
-# 056 — The socket's answer names the Hubs that answered; its words and `needs` stay
+# 056 — A pairing refusal names the Hubs that answered
+
+**Status.** Accepted.
 
 **Context.** When several Hubs answer, the agent refuses with `needs: hub`, because a code goes only to the Hub the person chose (decision 045). The terminal offers a numbered list; the menu could only ask for an address under the refusal's words (#250). A Finder drag replaces the app while the old menu-bar app runs on, so the two ends of the socket can differ.
 

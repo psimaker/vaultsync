@@ -1,4 +1,6 @@
-# 006 — Removed vaults are never auto-re-accepted; manual share targets persist
+# 006 — Never auto-accept a removed vault, and keep its manual share target
+
+**Status.** Accepted. Amended by 060 and 107.
 
 **Context:** While a peer still shares a folder, its offer reappears moments after local removal, and the auto-accept loop pulled it straight back in — "Remove Vault" was silently undone, and the #52 manual target picker was unreachable because a share never stayed pending long enough to act on.
 

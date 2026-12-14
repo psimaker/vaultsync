@@ -1,5 +1,7 @@
 # 070 — The plan and its feature are named apart from the relay
 
+**Status.** Accepted.
+
 **Context.** The app's subscription was called "Cloud Relay" wherever it appeared: on the tab, on the page that sells it, on the cards that offer it and in the status that says it works. The same name stood in diagnostics and in the relay service's errors, where it names a piece of infrastructure. Every run in the background, whatever started it, was titled "Background Sync …". A person without the subscription saw that title in the activity history, so it could not also name what the subscription adds.
 
 **Decision.** There are three names, each kept for one meaning:

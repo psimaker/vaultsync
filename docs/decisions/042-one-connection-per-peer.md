@@ -1,4 +1,6 @@
-# 042 — One connection per peer, enforced: the multi-connection promotion race has no second connection to land on
+# 042 — Allow exactly one connection per peer
+
+**Status.** Accepted.
 
 **Context.** A server folder with a heavy deletion history crash-looped the app about one second after connect, at index exchange; a small control folder from the same server synced, and a server-side index rebuild made it go away (#135, #185). A loopback harness (a real peer built from the pinned tree, 7,500 tombstones) reproduced the signature on `main`: the bridge closed the connection with `handling index for <folder>: folder is not running`, and the folder never settled. Syncthing 2.x opens up to three connections per device; each side promotes the first connection *it* saw to carry index messages, the two sides can promote different connections, and an index arriving on the other one hits `handleIndex` without a registered index handler, which closes that connection. A heavy index keeps the exchange running long enough for a second connection to arrive mid-exchange, so it never completes.
 

@@ -1,5 +1,7 @@
 # 029 — Continued processing succeeds only on verified idle
 
+**Status.** Accepted.
+
 - Context: The continued-processing handler treated a stopped engine as success even when no readable folder snapshot proved completion (#146).
 - Decision: Success requires verified evidence at completion that every expected configured folder is idle with no pending work.
 - Decision: Engine death, an empty or unreadable snapshot, folder error, expiration, and cancellation are failures; foreground takeover is classified separately and never becomes idle success.

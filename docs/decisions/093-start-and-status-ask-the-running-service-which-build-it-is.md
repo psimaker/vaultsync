@@ -1,4 +1,6 @@
-# 093 — `vaultsync start` and `status` ask the running service which build it is
+# 093 — `start` and `status` ask the running service which build it is
+
+**Status.** Accepted. Amends 054, 085, and 091.
 
 **Context.** `vaultsync start` says "already running" or "running again" only where the background service runs this very build. Where this build is older than the VaultSync set up here, it says the service does not sync, because a service of this build parks (decision 054). Beside another build it says only that another build runs, and that `vaultsync status` says whether it syncs. `status` names `vaultsync stop`, then `vaultsync start`, as what installs this build's pin only where the service runs this build (decision 078). Both judged this by two files: this program, read at the path it runs from, and the program the service names, compared byte for byte or by their code directory (`sameBuild`). A file can be replaced while the program started from it runs on (#416):
 - In the instant between a `vaultsync` process's start and its read of itself, a newer VaultSync for Mac's run puts its own build in the copy's place as it comes up. An older copy then took the newer service for itself and said it does not sync, while the newer service synced. #415 (`0f91f5d`) left only this instant.

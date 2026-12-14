@@ -1,4 +1,4 @@
-# 106 — Restore a deleted note from its conflict copy, and check the note when acting
+# 106 — Restore a deleted note from its conflict copy
 
 **Status.** Accepted.
 

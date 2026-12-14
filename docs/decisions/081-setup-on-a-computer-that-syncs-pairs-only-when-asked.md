@@ -1,4 +1,6 @@
-# 081 — setup on a computer that already syncs pairs only when asked, and Ctrl-C ends every question
+# 081 — `setup` on a computer that already syncs pairs only when asked
+
+**Status.** Accepted.
 
 **Context.** The setup link is how the desktop agent is updated. `vaultsync status`, `vaultsync start` and an older build's refusal all say to run it. It runs the new build's `vaultsync setup`, which installed the engine, the service and VaultSync's own copy and then always paired: it searched for the Hub and asked for the code. Without a terminal it stopped with "Pass the code your Hub printed". Someone updating has no code at hand, and nothing said the update was already done. Ctrl-C at that question did not help either: the command turned Ctrl-C into a cancelled context, but the question read the terminal without looking at it and waited for Return (#380).
 
