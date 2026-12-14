@@ -652,7 +652,7 @@ final class VaultManager {
                 // lands. The chosen name is recorded only below, for an
                 // accept answered in time: it is consent for later accepts
                 // into that directory (#52), and a late landing is not
-                // checked again when it lands (#517).
+                // checked against the selected folder when it lands (#517).
                 return .notConfirmed(note: note)
             }
             return .refused(message: Self.presentable(engineRefusal: err))
@@ -1165,8 +1165,8 @@ final class VaultManager {
                 // Shown in the picker as it is, a note and not a refusal
                 // (#341). The choice is not recorded, also not once the
                 // accept lands: it is consent for later accepts into that
-                // directory (#52), and a late landing is not checked again
-                // when it lands (#517).
+                // directory (#52), and a late landing is not checked against
+                // the selected folder when it lands (#517).
                 return SyncthingManager.acceptNotConfirmedNote(forAnswer: err)
                     ?? Self.presentable(engineRefusal: err)
             }

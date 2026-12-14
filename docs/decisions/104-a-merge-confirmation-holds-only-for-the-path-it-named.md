@@ -14,8 +14,8 @@
 Rejected: judging the confirmed folder by its resolved path or inode, as the overlap check does (102). For consent, each verdict that finds one directory allows more, and a link or a case variant would count as confirmed. Rejected for now: an inode captured at the question, which would give a confirmation another shape than recorded consent.
 
 **Consequences.**
-- The binding is to the path, not to what lies there: a folder replaced under the same name, or a link pointed elsewhere, between the question and the yes is combined with the share without a new question. So is one replaced before Syncthing starts in the folder or a queued accept lands (#517).
+- The binding is to the path, not to what lies there: a folder replaced under the same name, or a link pointed elsewhere, between the question and the yes is combined with the share without a new question. Since #517 a queued accept is refused if its folder was replaced after the bridge checked it (107).
 - Another spelling of the folder you gave VaultSync access to costs one more question.
 - No persisted state changes.
 
-**Links.** #552; decisions 006, 007, 060, 084, 102.
+**Links.** #552; decisions 006, 007, 060, 084, 102, 107.
