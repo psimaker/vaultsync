@@ -17,11 +17,9 @@ import (
 	"github.com/syncthing/syncthing/lib/protocol"
 )
 
-// The skip wrote its lines and removed the copies at once: a scan that had
-// loaded the filters before the write still went on, and its pass over
-// deleted files took a removed copy for one the user deleted. Now a copy goes
-// only after a scan that loaded the written lines, while the filters stay as
-// checked (#617, decision 108).
+// The skip wrote its lines and removed the copies at once, so a scan that had
+// loaded the old filters took a removed copy for a deleted one. Now a copy goes
+// only after a scan that loaded the lines, while they stay as checked (#617).
 
 // issue617Quiet turns the folder's watcher and its timed scans off, so that
 // only the scans a test asks for run.
@@ -116,11 +114,9 @@ func issue617Removal(t *testing.T, folderID, note string) skipRemoval {
 	return r
 }
 
-// The reported order: a scan has loaded the filters without the skip's lines
-// and walked the vault when the skip writes them and removes the copy. The
-// scan's pass over deleted files then comes after the removal. The copy goes
-// only once that scan has ended and one that loaded the lines has run, so
-// this device's index never records the copy as deleted.
+// The reported order: a scan has loaded the old filters and walked the vault
+// when the skip writes its lines, and its pass over deleted files comes later.
+// The copy goes only after that scan, so this device never records a deletion.
 func TestIssue617_AScanThatLoadedTheOldFiltersSendsNoDeletion(t *testing.T) {
 	began := time.Now()
 	defer func() { t.Logf("duration %s", time.Since(began).Round(time.Millisecond)) }()
@@ -307,6 +303,36 @@ func TestIssue617_TheRemovalNeedsTheLinesInForce(t *testing.T) {
 		}
 		refused(t, folderID, folder, r, []string{"kept-rule"})
 	})
+	t.Run("the note's directory moved during the scan", func(t *testing.T) {
+		// The first look's handle would reach the copy at its new place, which
+		// the anchored lines do not cover.
+		const folderID = "issue617gatemoved"
+		const nested = "Projects/Note.md"
+		nestedCopy := issue617Copy(nested, "ABCDEFG")
+		folder := issue151Folder(t, base, folderID)
+		for _, name := range []string{nested, nestedCopy} {
+			issue151Write(t, filepath.Join(folder, filepath.FromSlash(name)), name)
+		}
+		issue604SetFilters(t, folderID, "kept-rule")
+		r := issue617Removal(t, folderID, nested)
+		moved := filepath.Join(folder, "Moved")
+		live := r.scan
+		r.scan = func(subs []string) error {
+			err := live(subs)
+			if moveErr := os.Rename(filepath.Join(folder, "Projects"), moved); moveErr != nil {
+				t.Errorf("move the note's directory: %v", moveErr)
+			}
+			return err
+		}
+		if removed, answer := runSkipRemoval(r); removed != 0 || answer != skipFilterNotInForceRefusal {
+			t.Errorf("removal = %d, %q; want the refusal %q with nothing removed", removed, answer, skipFilterNotInForceRefusal)
+		}
+		issue144AssertFileBytes(t, filepath.Join(moved, filepath.Base(nestedCopy)), []byte(nestedCopy))
+		issue144AssertFileBytes(t, filepath.Join(moved, "Note.md"), []byte(nested))
+		if got := issue604Filters(t, folderID); !reflect.DeepEqual(got, []string{"kept-rule"}) {
+			t.Errorf("filters = %q, want the skip's lines out", got)
+		}
+	})
 
 	t.Run("a copy that comes after the first look stays", func(t *testing.T) {
 		const folderID = "issue617gatelate"
@@ -327,6 +353,34 @@ func TestIssue617_TheRemovalNeedsTheLinesInForce(t *testing.T) {
 			t.Errorf("filters = %q, want %q", got, want)
 		}
 	})
+}
+
+// Once the first look knows the note's path, its every answer takes the skip's
+// lines out again, here for a directory that became a file (#617).
+func TestIssue617_AFailedFirstLookTakesTheLinesOut(t *testing.T) {
+	base := issue151Engine(t)
+	const folderID = "issue617lookfails"
+	folder := issue151Folder(t, base, folderID)
+	const note = "Projects/Note.md"
+	copyName := issue617Copy(note, "ABCDEFG")
+	for _, name := range []string{note, copyName} {
+		issue151Write(t, filepath.Join(folder, filepath.FromSlash(name)), name)
+	}
+	issue604SetFilters(t, folderID, "kept-rule")
+	r := issue617Removal(t, folderID, note)
+	moved := filepath.Join(folder, "Moved")
+	if err := os.Rename(filepath.Join(folder, "Projects"), moved); err != nil {
+		t.Fatal(err)
+	}
+	issue151Write(t, filepath.Join(folder, "Projects"), "a file now")
+	const want = "the original's directory is not a directory"
+	if removed, answer := runSkipRemoval(r); removed != 0 || answer != want {
+		t.Errorf("removal = %d, %q; want %q with nothing removed", removed, answer, want)
+	}
+	if got := issue604Filters(t, folderID); !reflect.DeepEqual(got, []string{"kept-rule"}) {
+		t.Errorf("filters = %q, want the skip's lines out", got)
+	}
+	issue144AssertFileBytes(t, filepath.Join(moved, filepath.Base(copyName)), []byte(copyName))
 }
 
 // A paused vault scans nothing, so the skip could not confirm its lines in

@@ -29,13 +29,9 @@ func issue617Poll(timeout time.Duration, cond func() bool) bool {
 	return true
 }
 
-// The reported case against a real peer: the skip of a note whose name holds
-// pattern characters removed its copy here, the filters did not ignore the
-// copy, and the deletion reached the peer. Now the peer keeps both notes'
-// copies, a later edit of a note with a similar name or in a subfolder still
-// arrives, the skipped notes' edits do not, a copy comes back once its note's
-// lines are taken out, and the skip of a root note named like a directive
-// leaves the folder syncing (#617).
+// The reported case against a real peer: the peer keeps the skipped notes'
+// copies, later edits of similar names arrive and the skipped notes' do not, a
+// copy comes back once its lines are out, and the folder keeps syncing (#617).
 func TestIssue617_TheSkipRemovesNoCopyOnTheOtherDevice(t *testing.T) {
 	began := time.Now()
 	defer func() { t.Logf("duration %s", time.Since(began).Round(time.Millisecond)) }()

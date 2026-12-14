@@ -1202,10 +1202,13 @@ func SkipFileRemoveConflictCopies(folderID, originalPath, addedJSON string) stri
 type skipRemoval struct {
 	lock, unlock func()
 	// list checks the folder and the note and lists the copies to remove;
-	// answer is a refusal.
-	list func() (listing skipListing, answer string)
+	// answer is a refusal, and located that the note's path was known.
+	list func() (listing skipListing, answer string, located bool)
 	// generation is the folder's count of the bridge's filter writes.
 	generation func() uint64
+	// place reports whether the note's path still leads to the directory the
+	// first look opened.
+	place func() bool
 	// scan scans the folder-relative paths through the folder's own queue.
 	scan func(subs []string) error
 	// lines are the folder's filter lines on disk; patterns are the patterns
@@ -1227,13 +1230,15 @@ type skipListing struct {
 }
 
 // runSkipRemoval removes a copy only after a scan that loaded the written
-// lines has run over it, and only while nothing has changed the filters since;
-// otherwise it removes nothing and takes the skip's lines out again.
+// lines has run over it, while neither the filters nor the note's directory
+// changed since; otherwise it removes nothing and takes the skip's lines out.
 func runSkipRemoval(r skipRemoval) (int, string) {
 	r.lock()
-	listing, answer := r.list()
+	listing, answer, located := r.list()
 	if answer != "" {
-		if isOriginalRefusal(answer) || answer == skipFilterNotInForceRefusal {
+		// A folder-level answer leaves the lines: the take-out would meet the
+		// same refusal.
+		if located {
 			answer = r.undo(answer)
 		}
 		r.unlock()
@@ -1250,7 +1255,7 @@ func runSkipRemoval(r skipRemoval) (int, string) {
 
 	r.lock()
 	defer r.unlock()
-	if scanned != nil || r.generation() != generation || !r.inForce(listing) {
+	if scanned != nil || r.generation() != generation || !r.place() || !r.inForce(listing) {
 		return 0, r.undo(skipFilterNotInForceRefusal)
 	}
 	removed, answer := r.remove(listing.copies)
@@ -1306,12 +1311,30 @@ func skipRemovalFor(folderID, originalPath string, added []string) (r skipRemova
 			return patterns, err
 		},
 	}
-	r.list = func() (skipListing, string) {
+	r.list = func() (skipListing, string, bool) {
 		var answer string
 		if note, answer = openSkipNote(folderID, originalPath); answer != "" {
-			return skipListing{}, answer
+			return skipListing{}, answer, note.notePath != ""
 		}
-		return listSkippedCopies(note)
+		listing, answer := listSkippedCopies(note)
+		return listing, answer, true
+	}
+	r.place = func() bool {
+		absOriginal, err := safePath(note.folder.Path, originalPath)
+		if err != nil {
+			return false
+		}
+		dir, _, err := openFolderEntry(note.folder.Path, absOriginal)
+		if err != nil {
+			return false
+		}
+		defer dir.Close()
+		first, err := note.dir.Stat(".")
+		if err != nil {
+			return false
+		}
+		now, err := dir.Stat(".")
+		return err == nil && os.SameFile(first, now)
 	}
 	r.remove = func(copies []string) (int, string) {
 		listed := make(map[string]bool, len(copies))

@@ -440,10 +440,9 @@ struct SyncBridgeService {
         return result.isEmpty ? nil : result
     }
 
-    /// "Always skip on this iPhone", first step: the bridge checks the two
-    /// filter lines it builds for the note and adds them to `.stignore`,
-    /// only while the note is there and the vault syncs (#604, #617). Returns
-    /// the lines it added, which the second step takes, and the error, if any.
+    /// "Always skip on this iPhone", first step: the bridge checks the note's
+    /// two filter lines and adds them to `.stignore` (#604, #617). Returns the
+    /// lines it added, which the second step takes, and the error, if any.
     static func skipFileWriteFilters(folderID: String, originalPath: String) -> (added: [String], error: String?) {
         let raw = BridgeSkipFileWriteFilters(folderID, originalPath)
         struct Payload: Decodable {
@@ -457,10 +456,9 @@ struct SyncBridgeService {
         return (decoded.added, decoded.error.isEmpty ? nil : decoded.error)
     }
 
-    /// Second step: the bridge removes the note's conflict copies only after
-    /// a scan that loaded the written lines, while nothing has changed the
-    /// filters since; otherwise it removes nothing and takes `added` out
-    /// again (#617, decision 108). Returns the copies removed and the error.
+    /// Second step: the bridge removes the note's conflict copies once a scan
+    /// loaded the lines, or removes nothing and takes `added` out again
+    /// (#617, decision 108). Returns the copies removed and the error.
     static func skipFileRemoveConflictCopies(folderID: String, originalPath: String, added: [String]) -> (removed: Int, error: String?) {
         guard let addedData = try? JSONEncoder().encode(added),
               let addedJSON = String(data: addedData, encoding: .utf8) else {

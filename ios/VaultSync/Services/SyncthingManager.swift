@@ -3928,32 +3928,22 @@ final class SyncthingManager {
         return "\(parent)/\(glob)"
     }
 
-    /// Perform the full "Always skip on this iPhone" action:
-    ///   1. Under the ignore rules lock, add the two lines the bridge builds for
-    ///      the note — the note and its conflict copies — to `.stignore`, once
-    ///      the bridge has checked that they take the note, its copies and
-    ///      nothing else (#617). A paused vault gets nothing written.
-    ///   2. Without the lock, remove the copies those lines ignore: the bridge
-    ///      first scans them through the vault's own queue and checks that the
-    ///      lines are in force and unchanged; otherwise it removes nothing and
-    ///      takes its lines out again (decision 108).
-    ///   3. Refresh the iOS-side conflict cache so the resolved conflict disappears.
-    /// Both steps need the note: for a note that is gone nothing is written or
-    /// removed, and a note that goes after the write takes the lines out again
-    /// (#604, decision 106).
+    /// "Always skip on this iPhone": write the note's filter lines, remove the
+    /// copies they ignore, then refresh the conflict cache (#604, #617; the
+    /// steps are in decision 108 and `docs/sync-filters-ux.md` section 6).
     /// Returns:
     ///   - `error`: a user-facing error if a step failed; check
     ///     `removedConflicts` to see how many copies were actually deleted
-    ///     before the failure.
+    ///     before the failure. The skip's lines can stay written only when
+    ///     taking them out failed too.
     ///   - `removedConflicts`: the number of on-disk conflict-copy files that were deleted.
     ///   - `refusal`: the bridge refused for the note's state (#604) or for
     ///     the filter lines (#617).
     @discardableResult
     func skipFileAndCleanupConflicts(folderID: String, originalPath: String) async -> (error: SyncUserError?, removedConflicts: Int, refusal: SyncBridgeService.ConflictRefusal?) {
-        // The filter write, the scan the removal waits for and the removal
-        // block on disk and on the engine — off the main actor (#184). Only
-        // the cache refresh touches manager state, and it runs after every
-        // outcome so a partial cleanup is visible too.
+        // The filter write, the removal's scan and the removal block on disk and
+        // on the engine, so they run off the main actor (#184); the cache refresh
+        // runs after every outcome so a partial cleanup is visible too.
         let folderIDs = folders.map(\.id)
         let (outcome, snapshot) = await Task.detached(priority: .userInitiated) {
             let outcome = Self.performSkipFileAndCleanup(folderID: folderID, originalPath: originalPath)
@@ -3965,11 +3955,9 @@ final class SyncthingManager {
         return outcome
     }
 
-    /// The bridge sequence behind `skipFileAndCleanupConflicts`: the filter
-    /// write under the ignore rules lock, then the removal without it. No
-    /// rescan follows: the engine schedules one for every filter write, and
-    /// the removal scans the copies itself. Pure bridge work, no manager
-    /// state (#184).
+    /// The bridge work behind `skipFileAndCleanupConflicts` (#184): the filter
+    /// write under the ignore rules lock, then the removal without it; no rescan
+    /// follows, since every filter write schedules one and the removal scans.
     private nonisolated static func performSkipFileAndCleanup(
         folderID: String,
         originalPath: String
