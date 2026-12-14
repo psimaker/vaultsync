@@ -3720,8 +3720,8 @@ final class SyncthingManager {
     /// (#184). The skip flow runs its RMW off the main actor while the
     /// preset toggles run on it; without one boundary the two can read the
     /// same old list and the last write drops the other's rule. Held across
-    /// the read and the write, and across the skip's removal in the note's own
-    /// directory (#604); never across a walk of a vault or a rescan.
+    /// the read and the write, and across the skip's write of its lines; never
+    /// across the skip's removal, which waits for a scan (#617), or a rescan.
     private nonisolated static let ignoreRulesLock = OSAllocatedUnfairLock()
 
     /// Read, transform and write a folder's `.stignore` under the ignore
@@ -3929,32 +3929,31 @@ final class SyncthingManager {
     }
 
     /// Perform the full "Always skip on this iPhone" action:
-    ///   1. Add the two lines the bridge builds for the note — the note and its
-    ///      conflict copies — to `.stignore`, once the bridge has checked that
-    ///      they take the note, its copies and nothing else (#617).
-    ///   2. Remove every existing sync-conflict copy of the original file that
-    ///      those filters ignore.
-    ///   3. Trigger a folder rescan so Syncthing's in-memory index reflects the changes.
-    ///   4. Refresh the iOS-side conflict cache so the resolved conflict disappears.
-    /// Steps 1 and 2 are one bridge call that needs the note: for a note that
-    /// is gone it writes nothing and removes nothing, and it takes its lines
-    /// out again if the note goes after the write (#604, decision 106).
+    ///   1. Under the ignore rules lock, add the two lines the bridge builds for
+    ///      the note — the note and its conflict copies — to `.stignore`, once
+    ///      the bridge has checked that they take the note, its copies and
+    ///      nothing else (#617). A paused vault gets nothing written.
+    ///   2. Without the lock, remove the copies those lines ignore: the bridge
+    ///      first scans them through the vault's own queue and checks that the
+    ///      lines are in force and unchanged; otherwise it removes nothing and
+    ///      takes its lines out again (decision 108).
+    ///   3. Refresh the iOS-side conflict cache so the resolved conflict disappears.
+    /// Both steps need the note: for a note that is gone nothing is written or
+    /// removed, and a note that goes after the write takes the lines out again
+    /// (#604, decision 106).
     /// Returns:
-    ///   - `error`: a user-facing error if ANY step failed (`.stignore` write,
-    ///     conflict-copy cleanup, or rescan). The `.stignore` write may have
-    ///     succeeded even when a later step reported an error — check
+    ///   - `error`: a user-facing error if a step failed; check
     ///     `removedConflicts` to see how many copies were actually deleted
     ///     before the failure.
     ///   - `removedConflicts`: the number of on-disk conflict-copy files that were deleted.
     ///   - `refusal`: the bridge refused for the note's state (#604) or for
-    ///     the filter lines (#617); nothing was written or removed.
+    ///     the filter lines (#617).
     @discardableResult
     func skipFileAndCleanupConflicts(folderID: String, originalPath: String) async -> (error: SyncUserError?, removedConflicts: Int, refusal: SyncBridgeService.ConflictRefusal?) {
-        // The .stignore read-modify-write, the conflict-copy walk over the
-        // vault and the rescan all block on disk and on the bridge lock —
-        // off the main actor (#184). Only the cache refresh touches manager
-        // state, and it runs after every outcome so a partial cleanup (the
-        // .stignore write succeeded, the copies did not go) is visible too.
+        // The filter write, the scan the removal waits for and the removal
+        // block on disk and on the engine — off the main actor (#184). Only
+        // the cache refresh touches manager state, and it runs after every
+        // outcome so a partial cleanup is visible too.
         let folderIDs = folders.map(\.id)
         let (outcome, snapshot) = await Task.detached(priority: .userInitiated) {
             let outcome = Self.performSkipFileAndCleanup(folderID: folderID, originalPath: originalPath)
@@ -3966,28 +3965,31 @@ final class SyncthingManager {
         return outcome
     }
 
-    /// The bridge sequence behind `skipFileAndCleanupConflicts`: ignore
-    /// write and conflict-copy cleanup in one bridge call, then the rescan.
-    /// Pure bridge work, no manager state (#184).
+    /// The bridge sequence behind `skipFileAndCleanupConflicts`: the filter
+    /// write under the ignore rules lock, then the removal without it. No
+    /// rescan follows: the engine schedules one for every filter write, and
+    /// the removal scans the copies itself. Pure bridge work, no manager
+    /// state (#184).
     private nonisolated static func performSkipFileAndCleanup(
         folderID: String,
         originalPath: String
     ) -> (error: SyncUserError?, removedConflicts: Int, refusal: SyncBridgeService.ConflictRefusal?) {
-        let skip = ignoreRulesLock.withLockUnchecked {
-            SyncBridgeService.skipFileAndRemoveConflictCopies(
-                folderID: folderID,
-                originalPath: originalPath
-            )
+        let write = ignoreRulesLock.withLockUnchecked {
+            SyncBridgeService.skipFileWriteFilters(folderID: folderID, originalPath: originalPath)
         }
-        if let skipError = skip.error {
-            return skipResult(bridgeError: skipError, removed: skip.removed)
+        if let writeError = write.error {
+            return skipResult(bridgeError: writeError, removed: 0)
         }
 
-        if let rescanError = SyncBridgeService.rescanFolder(folderID: folderID) {
-            return (SyncUserError.from(rawMessage: rescanError), skip.removed, nil)
+        let removal = SyncBridgeService.skipFileRemoveConflictCopies(
+            folderID: folderID,
+            originalPath: originalPath,
+            added: write.added
+        )
+        if let removalError = removal.error {
+            return skipResult(bridgeError: removalError, removed: removal.removed)
         }
-
-        return (nil, skip.removed, nil)
+        return (nil, removal.removed, nil)
     }
 
     /// The skip's report of a bridge error: a refusal for the note's state

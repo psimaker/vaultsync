@@ -109,9 +109,9 @@ func issue604SetFilters(t *testing.T, folderID string, lines ...string) {
 func issue604Skip(t *testing.T, folderID string) issue151RemoveResult {
 	t.Helper()
 	var result issue151RemoveResult
-	raw := SkipFileAndRemoveConflictCopies(folderID, issue604NoteName)
+	raw := issue617SkipRaw(folderID, issue604NoteName)
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
-		t.Fatalf("SkipFileAndRemoveConflictCopies unmarshal: %v (raw %q)", err, raw)
+		t.Fatalf("the skip's answer does not decode: %v (raw %q)", err, raw)
 	}
 	return result
 }

@@ -33,8 +33,9 @@ func issue617Poll(timeout time.Duration, cond func() bool) bool {
 // pattern characters removed its copy here, the filters did not ignore the
 // copy, and the deletion reached the peer. Now the peer keeps both notes'
 // copies, a later edit of a note with a similar name or in a subfolder still
-// arrives, the skipped notes' edits do not, and the skip of a root note named
-// like a directive leaves the folder syncing (#617).
+// arrives, the skipped notes' edits do not, a copy comes back once its note's
+// lines are taken out, and the skip of a root note named like a directive
+// leaves the folder syncing (#617).
 func TestIssue617_TheSkipRemovesNoCopyOnTheOtherDevice(t *testing.T) {
 	began := time.Now()
 	defer func() { t.Logf("duration %s", time.Since(began).Round(time.Millisecond)) }()
@@ -151,6 +152,31 @@ func TestIssue617_TheSkipRemovesNoCopyOnTheOtherDevice(t *testing.T) {
 			t.Errorf("the copy of %+q is gone from the peer: %s", n, issue604PeerEntry(t, rig, copies[n]))
 		}
 		issue144AssertPathMissing(t, filepath.Join(rig.own, copies[n]))
+	}
+
+	// The skip's lines taken out again, as the skip itself does when the note
+	// goes (decision 106): the peer still has the copy, and it comes back.
+	restored := skipped[0]
+	noteLine, copiesLine, _ := skipFilterLines(restored)
+	var kept []string
+	for _, line := range issue604Filters(t, issue315FolderID) {
+		if line != noteLine && line != copiesLine {
+			kept = append(kept, line)
+		}
+	}
+	issue604SetFilters(t, issue315FolderID, kept...)
+	if msg := RescanFolder(issue315FolderID); msg != "" {
+		t.Fatalf("RescanFolder after the lines were taken out = %q", msg)
+	}
+	if !issue617Poll(120*time.Second, func() bool {
+		_, err := os.Lstat(filepath.Join(rig.own, copies[restored]))
+		return err == nil
+	}) {
+		t.Errorf("the copy of %+q did not come back: the peer's entry %s", restored, issue604PeerEntry(t, rig, copies[restored]))
+	}
+	settle("after the lines were taken out")
+	if _, ok := rig.peerFile(t, copies[restored]); !ok {
+		t.Fatalf("the peer lost the copy of %+q once the lines were taken out: %s", restored, issue604PeerEntry(t, rig, copies[restored]))
 	}
 
 	// A root note named like a directive: the folder goes on syncing.

@@ -5,9 +5,9 @@ import Testing
 extension EngineBridgeSuites {
     /// "Always skip on this iPhone" writes the two lines the bridge builds,
     /// which filter the note and its conflict copies and nothing else, and
-    /// removes only the copies they filter; a skip the bridge cannot write
-    /// exactly is refused with a whole text and changes nothing (#617,
-    /// decision 108).
+    /// removes only the copies they filter, once they are in force; a skip
+    /// the bridge cannot write exactly is refused with a whole text and
+    /// changes nothing (#617, decision 108).
     @Suite("The skip filters only the note and its copies (#617)")
     struct Issue617SkipFilterTests {
 
@@ -97,9 +97,9 @@ extension EngineBridgeSuites {
                     try Self.write(name, in: folderURL)
                 }
 
-                let raw = SyncBridgeService.skipFileAndRemoveConflictCopies(folderID: folderID, originalPath: item.note)
+                let raw = SyncBridgeService.skipFileWriteFilters(folderID: folderID, originalPath: item.note)
                 #expect(raw.error == item.answer, "the bridge's answer for \(item.answer)")
-                #expect(raw.removed == 0)
+                #expect(raw.added.isEmpty)
                 #expect(SyncBridgeService.ConflictRefusal(bridgeAnswer: raw.error ?? "") == item.refusal)
 
                 let outcome = await manager.skipFileAndCleanupConflicts(folderID: folderID, originalPath: item.note)
@@ -119,6 +119,90 @@ extension EngineBridgeSuites {
                 for name in [item.note, copy] + item.extra {
                     #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent(name).path), "\(item.answer): \(name)")
                 }
+            }
+        }
+
+        /// iOS's filters fold case, so the copies' line would also take a file
+        /// whose name differs from a copy's only in case, which is no copy of
+        /// the note by its name.
+        @MainActor
+        @Test("A file named like a copy in other case is refused as too wide, and nothing changes")
+        func caseVariantIsRefusedAsTooWide() async throws {
+            TestSupport.resetSyncthingState()
+            let manager = SyncthingManager()
+            await manager.start()
+            defer {
+                manager.stop()
+                TestSupport.resetSyncthingState()
+            }
+            #expect(manager.isRunning)
+
+            let folderID = "issue617-case-\(UUID().uuidString)"
+            let folderURL = try await Self.makeFolder(folderID)
+            defer { try? FileManager.default.removeItem(at: folderURL) }
+            #expect(manager.addIgnorePatterns(["kept-rule"], folderID: folderID) == nil)
+            let before = try #require(manager.ignorePatterns(folderID: folderID))
+            let note = "Note.md"
+            let other = "NOTE.sync-conflict-20261213-101500-ABCDEFG.md"
+            for name in [note, other] {
+                try Self.write(name, in: folderURL)
+            }
+
+            let raw = SyncBridgeService.skipFileWriteFilters(folderID: folderID, originalPath: note)
+            #expect(raw.error == SyncBridgeService.skipFilterWiderRefusal)
+            let outcome = await manager.skipFileAndCleanupConflicts(folderID: folderID, originalPath: note)
+            #expect(outcome.refusal == .filterTooWide)
+            #expect(outcome.removedConflicts == 0)
+            #expect(try #require(manager.ignorePatterns(folderID: folderID)) == before)
+            for name in [note, other] {
+                #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent(name).path), "\(name)")
+            }
+        }
+
+        /// A paused vault scans nothing, so the skip could not confirm its
+        /// lines in force before the copies go: it writes nothing.
+        @MainActor
+        @Test("A skip in a paused vault is refused with the bridge's whole text, and nothing changes")
+        func pausedVaultIsNotSkipped() async throws {
+            TestSupport.resetSyncthingState()
+            let manager = SyncthingManager()
+            await manager.start()
+            defer {
+                manager.stop()
+                TestSupport.resetSyncthingState()
+            }
+            #expect(manager.isRunning)
+
+            let folderID = "issue617-paused-\(UUID().uuidString)"
+            let folderURL = try await Self.makeFolder(folderID)
+            defer { try? FileManager.default.removeItem(at: folderURL) }
+            #expect(manager.addIgnorePatterns(["kept-rule"], folderID: folderID) == nil)
+            let before = try #require(manager.ignorePatterns(folderID: folderID))
+            let note = "Note.md"
+            let copy = "Note.sync-conflict-20261213-101500-ABCDEFG.md"
+            for name in [note, copy] {
+                try Self.write(name, in: folderURL)
+            }
+            #expect(SyncBridgeService.setFolderPaused(folderID: folderID, paused: true) == nil)
+
+            let raw = SyncBridgeService.skipFileWriteFilters(folderID: folderID, originalPath: note)
+            #expect(raw.error == SyncBridgeService.skipFilterNotInForceRefusal)
+            #expect(raw.added.isEmpty)
+            let outcome = await manager.skipFileAndCleanupConflicts(folderID: folderID, originalPath: note)
+            #expect(outcome.refusal == .filterNotConfirmed)
+            #expect(outcome.removedConflicts == 0)
+            #expect(ConflictLabels.skipOutcome(
+                error: outcome.error,
+                refusal: outcome.refusal,
+                removed: outcome.removedConflicts,
+                originalPath: note
+            ) == .refused(.init(
+                title: "Nothing Changed",
+                message: "The new sync filter could not be confirmed, so the note was not skipped, and the conflict copies on this iPhone were kept. Try again when the vault is syncing."
+            ), then: .reload))
+            #expect(try #require(manager.ignorePatterns(folderID: folderID)) == before)
+            for name in [note, copy] {
+                #expect(FileManager.default.fileExists(atPath: folderURL.appendingPathComponent(name).path), "\(name)")
             }
         }
     }

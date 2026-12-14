@@ -273,11 +273,19 @@ func setFolderIgnoreLines(folderID string, lines []string) string {
 		return refusal
 	}
 
-	if err := internals.SetIgnores(folderID, lines); err != nil {
+	if err := writeFolderIgnores(internals, folderID, lines); err != nil {
 		return ignoresWriteError(err)
 	}
 
 	return ""
+}
+
+// writeFolderIgnores is the bridge's one write of a folder's .stignore, and
+// counts it in ignoresGeneration, also when it fails (#617). The caller holds
+// ignoresMu.
+func writeFolderIgnores(internals *syncthing.Internals, folderID string, lines []string) error {
+	ignoresGeneration[folderID]++
+	return internals.SetIgnores(folderID, lines)
 }
 
 // folderDirectoryRefusal returns "" when the folder's directory exists and
@@ -437,7 +445,7 @@ func EnsureDefaultIgnores(folderID, defaultsJSON string) string {
 		return ""
 	}
 
-	if err := internals.SetIgnores(folderID, merged); err != nil {
+	if err := writeFolderIgnores(internals, folderID, merged); err != nil {
 		return ignoresWriteError(err)
 	}
 	return ""

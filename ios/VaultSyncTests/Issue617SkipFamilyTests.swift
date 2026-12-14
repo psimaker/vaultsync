@@ -77,6 +77,8 @@ struct Issue617SkipFamilyTests {
              "A sync filter keeps the note or its conflict copies syncing, so the note was not skipped, and the conflict copies on this iPhone were kept. Check them in Sync Filters."),
             (SyncBridgeService.skipFilterWiderRefusal, .filterTooWide,
              "A filter for this note would also stop other files from syncing, so it was not skipped, and the conflict copies on this iPhone were kept."),
+            (SyncBridgeService.skipFilterNotInForceRefusal, .filterNotConfirmed,
+             "The new sync filter could not be confirmed, so the note was not skipped, and the conflict copies on this iPhone were kept. Try again when the vault is syncing."),
         ]
         for (answer, refusal, message) in cases {
             #expect(ConflictLabels.Refusal(bridgeAnswer: answer) == refusal)

@@ -21,6 +21,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -941,10 +942,9 @@ type conflictCopyOperations struct {
 	readDir func() ([]os.DirEntry, error)
 	lstat   func(name string) (os.FileInfo, error)
 	remove  func(name string) error
-	// ignored, when set, reports whether the filters the skip checked and
-	// wrote ignore the copy named name; a copy they do not ignore is kept
-	// (#617). The skip sets it; a removal without filters leaves it nil.
-	ignored func(name string) bool
+	// listed, when set, keeps every copy the skip did not list: one its
+	// filters do not ignore, or one that came after its first look (#617).
+	listed func(name string) bool
 }
 
 func systemConflictCopyOperations(dir *os.Root) conflictCopyOperations {
@@ -980,8 +980,8 @@ func isConflictCopyOf(name, baseName string) bool {
 
 // removeConflictCopies removes the conflict copies of the original named
 // baseName that are regular files, each only while the original is there as a
-// regular file and, where ops.ignored is set, only while the filters ignore
-// the copy, and answers how many it removed and the error, if any.
+// regular file and, where ops.listed is set, only a listed one, and answers
+// how many it removed and the error, if any.
 func removeConflictCopies(baseName string, ops conflictCopyOperations) (int, string) {
 	entries, err := ops.readDir()
 	if err != nil {
@@ -995,10 +995,9 @@ func removeConflictCopies(baseName string, ops conflictCopyOperations) (int, str
 		if !isConflictCopyOf(name, baseName) {
 			continue
 		}
-		// The skip removes a copy only if the filters it parsed and wrote
-		// ignore it: the removal of a copy they do not ignore would reach
-		// every other device as a deletion (#617, decision 108).
-		if ops.ignored != nil && !ops.ignored(name) {
+		// The removal of a copy the filters do not ignore would reach every
+		// other device as a deletion (#617, decision 108).
+		if ops.listed != nil && !ops.listed(name) {
 			continue
 		}
 		// At the check the copy is a regular file; anything else under a
@@ -1047,16 +1046,135 @@ func isOriginalRefusal(answer string) bool {
 		strings.HasPrefix(answer, "inspect original file: ")
 }
 
-// SkipFileAndRemoveConflictCopies is "Always skip on this iPhone": it adds the
-// two lines skipFilterLines builds for the note at originalPath to .stignore
-// and removes the note's conflict copies, answering {"removed", "error"}. It
-// needs the note: see decision 106 for each window. Before it writes, it
-// parses the filters with the two lines, the very content it then writes,
-// and refuses unless they load, ignore the note and the copies it would
-// remove, and ignore nothing else in reach that they do not ignore now
-// (#617, decision 108). It holds ignoresMu from its read of the filters to
-// the last removal, so no other filter write of the bridge comes between.
-func SkipFileAndRemoveConflictCopies(folderID, originalPath string) string {
+// skipNote is the note a step of the skip acts on: its folder, its path
+// (slash-separated, folder-relative; noteDir is "" at the root) and, once
+// opened, its own directory.
+type skipNote struct {
+	folder            config.FolderConfiguration
+	notePath, noteDir string
+	dir               *os.Root
+	baseName          string
+}
+
+// openSkipNote checks the folder and opens the note's directory. With an
+// answer nothing is open; folder and notePath are set once the path is known.
+func openSkipNote(folderID, originalPath string) (skipNote, string) {
+	var note skipNote
+	folder, running, exists := getFolderConfig(folderID)
+	if !running {
+		return note, "syncthing not running"
+	}
+	if !exists {
+		return note, "folder not found"
+	}
+	// A folder Syncthing refuses, or one that is gone, gets nothing written
+	// or removed.
+	if refusal := folderDirectoryRefusal(folder); refusal != "" {
+		return note, refusal
+	}
+	absOriginal, err := safePath(folder.Path, originalPath)
+	if err != nil || absOriginal == folder.Path {
+		return note, "invalid path: outside folder root"
+	}
+	rel, err := filepath.Rel(folder.Path, absOriginal)
+	if err != nil {
+		return note, "invalid path: outside folder root"
+	}
+	note.folder, note.notePath = folder, filepath.ToSlash(rel)
+	if note.noteDir = path.Dir(note.notePath); note.noteDir == "." {
+		note.noteDir = ""
+	}
+	dir, baseName, err := openFolderEntry(folder.Path, absOriginal)
+	if err != nil {
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return note, originalMissingError
+		case errors.Is(err, errNotDirectory):
+			return note, "the original's directory is not a directory"
+		case errors.Is(err, errNotRegularFile):
+			return note, "invalid path: outside folder root"
+		default:
+			return note, fmt.Sprintf("open the original's directory: %v", withoutPath(err))
+		}
+	}
+	note.dir, note.baseName = dir, baseName
+	return note, ""
+}
+
+// SkipFileWriteFilters is the first step of "Always skip on this iPhone": it
+// checks the two lines skipFilterLines builds for the note and writes them,
+// answering {"added": the lines it added, "error"} (#617, decision 108).
+func SkipFileWriteFilters(folderID, originalPath string) string {
+	type result struct {
+		Added []string `json:"added"`
+		Error string   `json:"error"`
+	}
+	emit := func(r result) string {
+		if r.Added == nil {
+			r.Added = []string{}
+		}
+		data, err := json.Marshal(r)
+		if err != nil {
+			return `{"added":[],"error":"marshal failed"}`
+		}
+		return string(data)
+	}
+
+	ignoresMu.Lock()
+	defer ignoresMu.Unlock()
+
+	note, answer := openSkipNote(folderID, originalPath)
+	if answer != "" {
+		return emit(result{Error: answer})
+	}
+	defer note.dir.Close()
+	// A paused vault scans nothing, so the second step could not confirm the
+	// lines in force.
+	if note.folder.Paused {
+		return emit(result{Error: skipFilterNotInForceRefusal})
+	}
+	// Nothing is written for a note that is not there (#604).
+	if answer := systemConflictCopyOperations(note.dir).originalRefusal(note.baseName); answer != "" {
+		return emit(result{Error: answer})
+	}
+	noteLine, copiesLine, ok := skipFilterLines(note.notePath)
+	if !ok {
+		return emit(result{Error: skipFilterNameRefusal})
+	}
+	current, err := readFolderIgnoreLines(note.folder)
+	if err != nil {
+		return emit(result{Error: fmt.Sprintf("read .stignore: %v", withoutPath(err))})
+	}
+	// The lines go after the user's own, which keep their order and win.
+	added := linesNotIn([]string{noteLine, copiesLine}, current)
+	next := append(append([]string{}, current...), added...)
+
+	root, err := os.OpenRoot(note.folder.Path)
+	if err != nil {
+		return emit(result{Error: fmt.Sprintf("open the folder: %v", withoutPath(err))})
+	}
+	defer root.Close()
+	reach, err := skipFilterReach(note.noteDir, func(rel string) ([]os.DirEntry, error) {
+		return listFolderDirectory(root, rel)
+	})
+	if err != nil {
+		return emit(result{Error: fmt.Sprintf("read the note's directory: %v", withoutPath(err))})
+	}
+	if refusal := checkSkipFilter(note.folder.Filesystem(), []string{noteLine, copiesLine}, current, next, note.notePath, reach); refusal != "" {
+		return emit(result{Error: refusal})
+	}
+	if len(added) > 0 {
+		if answer := setFolderIgnoreLines(folderID, next); answer != "" {
+			return emit(result{Error: answer})
+		}
+	}
+	return emit(result{Added: added})
+}
+
+// SkipFileRemoveConflictCopies is the second step: it removes the note's
+// conflict copies the written lines ignore (runSkipRemoval), answering
+// {"removed", "error"}; addedJSON is the first step's "added".
+func SkipFileRemoveConflictCopies(folderID, originalPath, addedJSON string) string {
 	type result struct {
 		Removed int    `json:"removed"`
 		Error   string `json:"error"`
@@ -1068,105 +1186,205 @@ func SkipFileAndRemoveConflictCopies(folderID, originalPath string) string {
 		}
 		return string(data)
 	}
-
-	ignoresMu.Lock()
-	defer ignoresMu.Unlock()
-
-	folder, running, exists := getFolderConfig(folderID)
-	if !running {
-		return emit(result{Error: "syncthing not running"})
+	var added []string
+	if err := json.Unmarshal([]byte(addedJSON), &added); err != nil {
+		return emit(result{Error: fmt.Sprintf("invalid JSON: %v", err)})
 	}
-	if !exists {
-		return emit(result{Error: "folder not found"})
-	}
-	// The folder's own check comes first, also when no line is added: a
-	// folder Syncthing refuses, or one that is gone, gets nothing removed.
-	if refusal := folderDirectoryRefusal(folder); refusal != "" {
-		return emit(result{Error: refusal})
-	}
-	absOriginal, err := safePath(folder.Path, originalPath)
-	if err != nil || absOriginal == folder.Path {
-		return emit(result{Error: "invalid path: outside folder root"})
-	}
-	dir, baseName, err := openFolderEntry(folder.Path, absOriginal)
-	if err != nil {
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			return emit(result{Error: originalMissingError})
-		case errors.Is(err, errNotDirectory):
-			return emit(result{Error: "the original's directory is not a directory"})
-		case errors.Is(err, errNotRegularFile):
-			return emit(result{Error: "invalid path: outside folder root"})
-		default:
-			return emit(result{Error: fmt.Sprintf("open the original's directory: %v", withoutPath(err))})
-		}
-	}
-	defer dir.Close()
-	ops := systemConflictCopyOperations(dir)
-
-	// Nothing is written for a note that is not there.
-	if answer := ops.originalRefusal(baseName); answer != "" {
-		return emit(result{Error: answer})
-	}
-	rel, err := filepath.Rel(folder.Path, absOriginal)
-	if err != nil {
-		return emit(result{Error: "invalid path: outside folder root"})
-	}
-	notePath := filepath.ToSlash(rel)
-	noteDir := path.Dir(notePath)
-	if noteDir == "." {
-		noteDir = ""
-	}
-	noteLine, copiesLine, ok := skipFilterLines(notePath)
-	if !ok {
-		return emit(result{Error: skipFilterNameRefusal})
-	}
-	current, err := readFolderIgnoreLines(folder)
-	if err != nil {
-		return emit(result{Error: fmt.Sprintf("read .stignore: %v", withoutPath(err))})
-	}
-	// The lines go after the user's own, which keep their order and win.
-	added := linesNotIn([]string{noteLine, copiesLine}, current)
-	next := append(append([]string{}, current...), added...)
-
-	root, err := os.OpenRoot(folder.Path)
-	if err != nil {
-		return emit(result{Error: fmt.Sprintf("open the folder: %v", withoutPath(err))})
-	}
-	defer root.Close()
-	reach, err := skipFilterReach(noteDir, func(rel string) ([]os.DirEntry, error) {
-		return listFolderDirectory(root, rel)
-	})
-	if err != nil {
-		return emit(result{Error: fmt.Sprintf("read the note's directory: %v", withoutPath(err))})
-	}
-	ignored, refusal := checkSkipFilter(folder.Filesystem(), []string{noteLine, copiesLine}, current, next, notePath, reach)
-	if refusal != "" {
-		return emit(result{Error: refusal})
-	}
-	if len(added) > 0 {
-		if answer := setFolderIgnoreLines(folderID, next); answer != "" {
-			return emit(result{Error: answer})
-		}
-	}
-
-	// A copy is removed only if the parse of the content just written
-	// ignores it: a removal the filters do not ignore reaches every other
-	// device as a deletion.
-	ops.ignored = func(name string) bool { return ignored(path.Join(noteDir, name)) }
-
-	// The note may have gone between the check and the write: then no copy
-	// is removed, and the note is not left ignored.
-	removed, answer := 0, ops.originalRefusal(baseName)
-	if answer == "" {
-		removed, answer = removeConflictCopies(baseName, ops)
-	}
-	if isOriginalRefusal(answer) {
-		if undo := takeOutIgnoreLines(folderID, folder, added); undo != "" {
-			return emit(result{Removed: removed, Error: "take out the filter lines: " + undo})
-		}
-	}
+	r, done := skipRemovalFor(folderID, originalPath, added)
+	defer done()
+	removed, answer := runSkipRemoval(r)
 	return emit(result{Removed: removed, Error: answer})
+}
+
+// skipRemoval is what the skip's second step reads and does; skipRemovalFor
+// builds the live one, and a test replaces any part. Every part but scan runs
+// under lock.
+type skipRemoval struct {
+	lock, unlock func()
+	// list checks the folder and the note and lists the copies to remove;
+	// answer is a refusal.
+	list func() (listing skipListing, answer string)
+	// generation is the folder's count of the bridge's filter writes.
+	generation func() uint64
+	// scan scans the folder-relative paths through the folder's own queue.
+	scan func(subs []string) error
+	// lines are the folder's filter lines on disk; patterns are the patterns
+	// the engine's matcher holds.
+	lines, patterns func() ([]string, error)
+	// remove removes the listed copies that are still regular files, the
+	// note checked before each.
+	remove func(copies []string) (int, string)
+	// takeOut takes the lines this skip added out again, or answers why not.
+	takeOut func() string
+}
+
+// skipListing is what the second step's first look found: the filter lines,
+// their parse, and the copies to remove, by name and as the engine's scan
+// names their paths.
+type skipListing struct {
+	lines, patterns []string
+	copies, subs    []string
+}
+
+// runSkipRemoval removes a copy only after a scan that loaded the written
+// lines has run over it, and only while nothing has changed the filters since;
+// otherwise it removes nothing and takes the skip's lines out again.
+func runSkipRemoval(r skipRemoval) (int, string) {
+	r.lock()
+	listing, answer := r.list()
+	if answer != "" {
+		if isOriginalRefusal(answer) || answer == skipFilterNotInForceRefusal {
+			answer = r.undo(answer)
+		}
+		r.unlock()
+		return 0, answer
+	}
+	if len(listing.copies) == 0 {
+		r.unlock()
+		return 0, ""
+	}
+	generation := r.generation()
+	r.unlock()
+
+	scanned := r.scan(listing.subs)
+
+	r.lock()
+	defer r.unlock()
+	if scanned != nil || r.generation() != generation || !r.inForce(listing) {
+		return 0, r.undo(skipFilterNotInForceRefusal)
+	}
+	removed, answer := r.remove(listing.copies)
+	// A note that goes between two copies leaves no line (decision 106).
+	if isOriginalRefusal(answer) {
+		answer = r.undo(answer)
+	}
+	return removed, answer
+}
+
+// inForce reports whether the filter lines on disk and the patterns the
+// engine's matcher holds are still those the first look parsed.
+func (r skipRemoval) inForce(listing skipListing) bool {
+	lines, err := r.lines()
+	if err != nil || !slices.Equal(lines, listing.lines) {
+		return false
+	}
+	patterns, err := r.patterns()
+	return err == nil && slices.Equal(patterns, listing.patterns)
+}
+
+// undo takes the skip's lines out again and answers answer, or, when it
+// cannot, why: then the lines stay.
+func (r skipRemoval) undo(answer string) string {
+	if failed := r.takeOut(); failed != "" {
+		return "take out the filter lines: " + failed
+	}
+	return answer
+}
+
+// skipRemovalFor is the live second step for the note at originalPath; added
+// is what the first step added. done closes what list opened.
+func skipRemovalFor(folderID, originalPath string, added []string) (r skipRemoval, done func()) {
+	var note skipNote
+	r = skipRemoval{
+		lock:       ignoresMu.Lock,
+		unlock:     ignoresMu.Unlock,
+		generation: func() uint64 { return ignoresGeneration[folderID] },
+		scan: func(subs []string) error {
+			internals := getInternals()
+			if internals == nil {
+				return errors.New("syncthing not running")
+			}
+			return internals.ScanFolderSubdirs(folderID, subs)
+		},
+		lines: func() ([]string, error) { return readFolderIgnoreLines(note.folder) },
+		patterns: func() ([]string, error) {
+			internals := getInternals()
+			if internals == nil {
+				return nil, errors.New("syncthing not running")
+			}
+			_, patterns, err := internals.Ignores(folderID)
+			return patterns, err
+		},
+	}
+	r.list = func() (skipListing, string) {
+		var answer string
+		if note, answer = openSkipNote(folderID, originalPath); answer != "" {
+			return skipListing{}, answer
+		}
+		return listSkippedCopies(note)
+	}
+	r.remove = func(copies []string) (int, string) {
+		listed := make(map[string]bool, len(copies))
+		for _, name := range copies {
+			listed[name] = true
+		}
+		ops := systemConflictCopyOperations(note.dir)
+		ops.listed = func(name string) bool { return listed[name] }
+		return removeConflictCopies(note.baseName, ops)
+	}
+	r.takeOut = func() string {
+		// Only the two lines the first step can add for this note.
+		noteLine, copiesLine, ok := skipFilterLines(note.notePath)
+		var own []string
+		for _, line := range added {
+			if ok && (line == noteLine || line == copiesLine) {
+				own = append(own, line)
+			}
+		}
+		return takeOutIgnoreLines(folderID, note.folder, own)
+	}
+	return r, func() {
+		if note.dir != nil {
+			note.dir.Close()
+		}
+	}
+}
+
+// listSkippedCopies needs the note, and filters that load and hold both of
+// the skip's lines; it lists the regular files of the note's directory that
+// are by name its conflict copies and that those filters ignore.
+func listSkippedCopies(note skipNote) (skipListing, string) {
+	ops := systemConflictCopyOperations(note.dir)
+	if answer := ops.originalRefusal(note.baseName); answer != "" {
+		return skipListing{}, answer
+	}
+	noteLine, copiesLine, ok := skipFilterLines(note.notePath)
+	if !ok {
+		return skipListing{}, skipFilterNameRefusal
+	}
+	lines, err := readFolderIgnoreLines(note.folder)
+	if err != nil {
+		return skipListing{}, fmt.Sprintf("read .stignore: %v", withoutPath(err))
+	}
+	m := skipFilterMatcher(note.folder.Filesystem(), ignoreFileContent(lines))
+	if m == nil || !slices.Contains(lines, noteLine) || !slices.Contains(lines, copiesLine) {
+		return skipListing{}, skipFilterNotInForceRefusal
+	}
+	entries, err := ops.readDir()
+	if err != nil {
+		return skipListing{}, fmt.Sprintf("read dir: %v", withoutPath(err))
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	listing := skipListing{lines: lines, patterns: m.Patterns()}
+	for _, e := range entries {
+		name := e.Name()
+		if !isConflictCopyOf(name, note.baseName) {
+			continue
+		}
+		info, err := ops.lstat(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return skipListing{}, fmt.Sprintf("inspect conflict copy: %v", withoutPath(err))
+		}
+		rel := path.Join(note.noteDir, name)
+		if info.Mode().IsRegular() && skipFilterIgnores(m, rel) {
+			listing.copies = append(listing.copies, name)
+			listing.subs = append(listing.subs, skipFilterEngineName(rel))
+		}
+	}
+	return listing, ""
 }
 
 // linesNotIn returns the lines, each once, that current does not hold.
@@ -1204,6 +1422,9 @@ func takeOutIgnoreLines(folderID string, folder config.FolderConfiguration, adde
 		if !drop[line] {
 			kept = append(kept, line)
 		}
+	}
+	if len(kept) == len(current) {
+		return ""
 	}
 	return setFolderIgnoreLines(folderID, kept)
 }

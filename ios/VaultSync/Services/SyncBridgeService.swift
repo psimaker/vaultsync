@@ -343,12 +343,14 @@ struct SyncBridgeService {
     static let conflictNoteNotRegularRefusal = "original file is not a regular file"
 
     /// The skip's refusals of the two filter lines it would write (#617,
-    /// decision 108): it wrote nothing and removed nothing. Compared as whole
-    /// texts; a real-engine suite holds each one against the bridge.
+    /// decision 108): it removed nothing, and wrote nothing or took its lines
+    /// out again. Compared as whole texts; a real-engine suite holds each one
+    /// against the bridge.
     static let skipFilterNameRefusal = "the note's name cannot be written as a filter"
     static let skipFilterParseRefusal = "the filters do not load with the skip's lines"
     static let skipFilterKeepsRefusal = "an earlier filter keeps the note or a copy syncing"
     static let skipFilterWiderRefusal = "the skip's lines would filter other files too"
+    static let skipFilterNotInForceRefusal = "the skip's filters are not confirmed in force"
 
     /// A refusal that changed nothing: for the note's state (#604), or, for
     /// the skip only, for its filter lines (#617). Only the bridge's whole
@@ -365,6 +367,9 @@ struct SyncBridgeService {
         case filterKeepsNote
         /// The lines would filter other files too.
         case filterTooWide
+        /// The vault is paused, or the lines could not be confirmed in force
+        /// before the copies would go.
+        case filterNotConfirmed
 
         init?(bridgeAnswer: String) {
             switch bridgeAnswer {
@@ -375,6 +380,7 @@ struct SyncBridgeService {
             case skipFilterParseRefusal: self = .filtersDoNotLoad
             case skipFilterKeepsRefusal: self = .filterKeepsNote
             case skipFilterWiderRefusal: self = .filterTooWide
+            case skipFilterNotInForceRefusal: self = .filterNotConfirmed
             default: return nil
             }
         }
@@ -434,14 +440,33 @@ struct SyncBridgeService {
         return result.isEmpty ? nil : result
     }
 
-    /// "Always skip on this iPhone" in the bridge: adds the two filter lines
-    /// the bridge builds for the note to `.stignore` and removes the note's
-    /// conflict copies, only while the note is there (#604, decision 106) and
-    /// only once the filters with those lines are checked to take the note,
-    /// its copies and nothing else (#617, decision 108). Returns the copies
-    /// removed and the error, if any.
-    static func skipFileAndRemoveConflictCopies(folderID: String, originalPath: String) -> (removed: Int, error: String?) {
-        let raw = BridgeSkipFileAndRemoveConflictCopies(folderID, originalPath)
+    /// "Always skip on this iPhone", first step: the bridge checks the two
+    /// filter lines it builds for the note and adds them to `.stignore`,
+    /// only while the note is there and the vault syncs (#604, #617). Returns
+    /// the lines it added, which the second step takes, and the error, if any.
+    static func skipFileWriteFilters(folderID: String, originalPath: String) -> (added: [String], error: String?) {
+        let raw = BridgeSkipFileWriteFilters(folderID, originalPath)
+        struct Payload: Decodable {
+            let added: [String]
+            let error: String
+        }
+        guard let data = raw.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(Payload.self, from: data) else {
+            return ([], "unparseable bridge response")
+        }
+        return (decoded.added, decoded.error.isEmpty ? nil : decoded.error)
+    }
+
+    /// Second step: the bridge removes the note's conflict copies only after
+    /// a scan that loaded the written lines, while nothing has changed the
+    /// filters since; otherwise it removes nothing and takes `added` out
+    /// again (#617, decision 108). Returns the copies removed and the error.
+    static func skipFileRemoveConflictCopies(folderID: String, originalPath: String, added: [String]) -> (removed: Int, error: String?) {
+        guard let addedData = try? JSONEncoder().encode(added),
+              let addedJSON = String(data: addedData, encoding: .utf8) else {
+            return (0, "unencodable filter lines")
+        }
+        let raw = BridgeSkipFileRemoveConflictCopies(folderID, originalPath, addedJSON)
         struct Payload: Decodable {
             let removed: Int
             let error: String

@@ -20,32 +20,35 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// ignoresMu serialises every write of a folder's .stignore the bridge makes:
-// SetFolderIgnores, EnsureDefaultIgnores and SkipFileAndRemoveConflictCopies
-// each hold it from their read of the file to their write. The skip's check
-// and its write are therefore one step to every other filter write of the
-// bridge. It is taken before mu and never while mu is held.
+// ignoresMu serialises the bridge's writes of a folder's .stignore, each held
+// from the read of the file to the write (SetFolderIgnores,
+// EnsureDefaultIgnores, the skip). Taken before mu, never while mu is held.
 var ignoresMu sync.Mutex
 
-// The skip's refusals. Each is compared by the app as a whole text, and none
-// carries a path or a name. The skip refused with one of them wrote nothing
-// and removed nothing.
+// ignoresGeneration counts the bridge's writes of each folder's .stignore
+// (writeFolderIgnores); the skip's removal step compares it across its scan
+// (#617). Guarded by ignoresMu.
+var ignoresGeneration = map[string]uint64{}
+
+// The skip's refusals, compared by the app as whole texts; none carries a
+// path or a name. A skip refused with one of them removed nothing, and wrote
+// nothing or took its lines out again.
 const (
-	// No filter line names the note's path: it holds a line break or is not
-	// valid UTF-8, or Syncthing's matcher does not match the two lines alone
-	// to the note and its copies (the glob library this build links does
-	// not match a class beside a character outside ASCII, which a name that
-	// ends in whitespace needs).
+	// No line names the note's path: a line break, invalid UTF-8, or a name
+	// the matcher this build links does not take with the two lines alone.
 	skipFilterNameRefusal = "the note's name cannot be written as a filter"
 	// The filters with the two lines do not load: the engine would stop the
 	// folder.
 	skipFilterParseRefusal = "the filters do not load with the skip's lines"
-	// An earlier line, which wins, keeps the note or a copy the skip would
-	// remove syncing.
+	// An earlier line, which wins, keeps the note or a copy syncing, or the
+	// filters set their own escape character.
 	skipFilterKeepsRefusal = "an earlier filter keeps the note or a copy syncing"
 	// The two lines would also filter another entry the filters do not
 	// filter now.
 	skipFilterWiderRefusal = "the skip's lines would filter other files too"
+	// The vault is paused, or the removal step could not confirm the written
+	// lines in force: no scan that loaded them, or the filters changed since.
+	skipFilterNotInForceRefusal = "the skip's filters are not confirmed in force"
 )
 
 // skipFilterSpecial are the characters Syncthing's filter parser reads as
@@ -53,13 +56,8 @@ const (
 const skipFilterSpecial = "\\*?[]{}"
 
 // skipFilterLines returns the two lines the skip adds for the note at notePath
-// (slash-separated, relative to the folder's root): one for the note and one
-// for its conflict copies, which Syncthing names <stem>.sync-conflict-<date>-
-// <time>-<device><ext>, with the extension cut as filepath.Ext cuts it. Both
-// are anchored at the folder's root ("/"), so they never match in another
-// directory, and every character of the name is a literal (skipFilterEscape).
-// ok is false for a path no line can name: one that is not a clean relative
-// path, one with a line break, or one that is not valid UTF-8.
+// (slash-separated, folder-relative): the note and its conflict copies, both
+// anchored and escaped; ok is false for a path no line can name (decision 108).
 func skipFilterLines(notePath string) (note, copies string, ok bool) {
 	if notePath == "" || notePath == "." || strings.HasPrefix(notePath, "/") || path.Clean(notePath) != notePath ||
 		strings.HasPrefix(notePath, "../") || notePath == ".." ||
@@ -73,9 +71,9 @@ func skipFilterLines(notePath string) (note, copies string, ok bool) {
 	return note, copies, true
 }
 
-// skipFilterEscape writes each pattern character of s behind the escape
-// character, the backslash, which Syncthing reads unless the filters set
-// another with #escape (then the check refuses).
+// skipFilterEscape writes each pattern character of s behind a backslash, the
+// escape character unless the filters set another with #escape, which the
+// check refuses (skipFilterSetsEscape).
 func skipFilterEscape(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -251,22 +249,22 @@ func skipFilterMatcher(fsys fs.Filesystem, content string) *ignore.Matcher {
 // in the form the engine's scan gives it to the matcher: decomposed on macOS
 // and iOS, composed elsewhere (lib/scanner normalizePath).
 func skipFilterIgnores(m *ignore.Matcher, rel string) bool {
-	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
-		rel = norm.NFD.String(rel)
-	} else {
-		rel = norm.NFC.String(rel)
-	}
-	return m.Match(rel).IsIgnored()
+	return m.Match(skipFilterEngineName(rel)).IsIgnored()
 }
 
-// checkSkipFilter parses the skip's two lines alone (own), the filters as
-// they are (current) and as the skip writes them (next, the very content the
-// write gives the file). It answers "" when own and next ignore the note and
-// each regular file in its directory that is by its name a conflict copy of
-// the note, next loads, and next ignores no other entry in reach that current
-// does not. Otherwise it answers the refusal. ignored reports what next
-// ignores; it is nil with a refusal.
-func checkSkipFilter(fsys fs.Filesystem, own, current, next []string, notePath string, reach []skipFilterEntry) (ignored func(rel string) bool, refusal string) {
+// skipFilterEngineName is the folder-relative path as the engine's scan names
+// it: decomposed on macOS and iOS, composed elsewhere.
+func skipFilterEngineName(rel string) string {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+		return norm.NFD.String(rel)
+	}
+	return norm.NFC.String(rel)
+}
+
+// checkSkipFilter parses the two lines alone (own), the filters as they are
+// (current) and as the skip writes them (next), and answers "" or the refusal;
+// decision 108 has the rules.
+func checkSkipFilter(fsys fs.Filesystem, own, current, next []string, notePath string, reach []skipFilterEntry) string {
 	base := path.Base(notePath)
 	var copies []string
 	for _, e := range reach {
@@ -287,15 +285,15 @@ func checkSkipFilter(fsys fs.Filesystem, own, current, next []string, notePath s
 	}
 
 	if m := skipFilterMatcher(fsys, ignoreFileContent(own)); m == nil || !takesAll(m) {
-		return nil, skipFilterNameRefusal
+		return skipFilterNameRefusal
 	}
 	before := skipFilterMatcher(fsys, ignoreFileContent(current))
 	after := skipFilterMatcher(fsys, ignoreFileContent(next))
 	if before == nil || after == nil {
-		return nil, skipFilterParseRefusal
+		return skipFilterParseRefusal
 	}
-	if !takesAll(after) {
-		return nil, skipFilterKeepsRefusal
+	if skipFilterSetsEscape(current) || !takesAll(after) {
+		return skipFilterKeepsRefusal
 	}
 	for _, e := range reach {
 		if skipFilterIgnores(before, e.path) || !skipFilterIgnores(after, e.path) {
@@ -304,10 +302,21 @@ func checkSkipFilter(fsys fs.Filesystem, own, current, next []string, notePath s
 		intended := e.own && (path.Base(e.path) == base ||
 			(e.regular && isConflictCopyOf(path.Base(e.path), base)))
 		if !intended {
-			return nil, skipFilterWiderRefusal
+			return skipFilterWiderRefusal
 		}
 	}
-	return func(rel string) bool { return skipFilterIgnores(after, rel) }, ""
+	return ""
+}
+
+// skipFilterSetsEscape reports whether the filters set their own escape
+// character, under which the skip's backslashes are no escapes.
+func skipFilterSetsEscape(lines []string) bool {
+	for _, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "#escape") {
+			return true
+		}
+	}
+	return false
 }
 
 // listFolderDirectory lists the directory at the folder-relative rel inside

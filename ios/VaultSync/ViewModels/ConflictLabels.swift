@@ -255,6 +255,8 @@ struct ConflictLabels: Equatable, Sendable {
             L10n.tr("A sync filter keeps the note or its conflict copies syncing, so the note was not skipped, and the conflict copies on this iPhone were kept. Check them in Sync Filters.")
         case .filterTooWide:
             L10n.tr("A filter for this note would also stop other files from syncing, so it was not skipped, and the conflict copies on this iPhone were kept.")
+        case .filterNotConfirmed:
+            L10n.tr("The new sync filter could not be confirmed, so the note was not skipped, and the conflict copies on this iPhone were kept. Try again when the vault is syncing.")
         }
     }
 
@@ -265,7 +267,7 @@ struct ConflictLabels: Equatable, Sendable {
             L10n.tr("The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept.")
         case .noteExists, .noteNotRegular:
             refusalMessage(.noteNotRegular)
-        case .filterCannotNameNote, .filtersDoNotLoad, .filterKeepsNote, .filterTooWide:
+        case .filterCannotNameNote, .filtersDoNotLoad, .filterKeepsNote, .filterTooWide, .filterNotConfirmed:
             refusalMessage(refusal)
         }
     }

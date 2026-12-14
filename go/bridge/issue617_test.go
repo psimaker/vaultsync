@@ -93,13 +93,35 @@ func issue617Intended(p, note string) bool {
 	return len(base) >= len(prefix)+len(ext) && strings.HasPrefix(base, prefix) && strings.HasSuffix(base, ext)
 }
 
+// issue617SkipRaw runs the skip's two steps as the app does, the second with
+// the first one's "added", and answers in the second one's form.
+func issue617SkipRaw(folderID, note string) string {
+	var write issue617WriteResult
+	raw := SkipFileWriteFilters(folderID, note)
+	if err := json.Unmarshal([]byte(raw), &write); err != nil {
+		return raw
+	}
+	if write.Error != "" {
+		data, _ := json.Marshal(issue151RemoveResult{Error: write.Error})
+		return string(data)
+	}
+	added, _ := json.Marshal(write.Added)
+	return SkipFileRemoveConflictCopies(folderID, note, string(added))
+}
+
+// issue617WriteResult is the answer of the skip's first step.
+type issue617WriteResult struct {
+	Added []string `json:"added"`
+	Error string   `json:"error"`
+}
+
 // issue617Skip runs the skip for note and decodes its answer.
 func issue617Skip(t *testing.T, folderID, note string) issue151RemoveResult {
 	t.Helper()
 	var result issue151RemoveResult
-	raw := SkipFileAndRemoveConflictCopies(folderID, note)
+	raw := issue617SkipRaw(folderID, note)
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
-		t.Fatalf("SkipFileAndRemoveConflictCopies unmarshal: %v (raw %q)", err, raw)
+		t.Fatalf("the skip's answer does not decode: %v (raw %q)", err, raw)
 	}
 	return result
 }
@@ -203,7 +225,7 @@ func TestIssue617_TheRecognizerReadsBackEveryLineTheSkipWrites(t *testing.T) {
 			want = skipFilterNameRefusal
 			refusedNames++
 		}
-		if _, refusal := checkSkipFilter(fs.NewFilesystem(fs.FilesystemTypeBasic, t.TempDir()), lines, nil, lines, p, reach); refusal != want {
+		if refusal := checkSkipFilter(fs.NewFilesystem(fs.FilesystemTypeBasic, t.TempDir()), lines, nil, lines, p, reach); refusal != want {
 			t.Errorf("the lines %+q, %+q for %+q: the check answers %q, want %q", noteLine, copiesLine, p, refusal, want)
 		}
 	}
@@ -260,7 +282,7 @@ func issue617Check(t *testing.T, note string, listing map[string][]issue617Entry
 	noteLine, copiesLine, _ := skipFilterLines(note)
 	current := []string{"kept-rule"}
 	next := []string{"kept-rule", noteLine, copiesLine}
-	_, refusal := checkSkipFilter(fs.NewFilesystem(fs.FilesystemTypeBasic, t.TempDir()), []string{noteLine, copiesLine}, current, next, note, reach)
+	refusal := checkSkipFilter(fs.NewFilesystem(fs.FilesystemTypeBasic, t.TempDir()), []string{noteLine, copiesLine}, current, next, note, reach)
 	return refusal
 }
 
@@ -306,8 +328,9 @@ func TestIssue617_TheCheckRefusesWhatTheFiltersFoldIntoTheNote(t *testing.T) {
 	}
 }
 
-// The removal takes a copy only while the filters the skip checked ignore it.
-func TestIssue617_TheRemovalTakesOnlyCopiesTheFiltersIgnore(t *testing.T) {
+// The removal takes only the copies the skip listed: those its filters
+// ignore, at its first look.
+func TestIssue617_TheRemovalTakesOnlyTheListedCopies(t *testing.T) {
 	dir := t.TempDir()
 	const note = "Note.md"
 	first, second := issue617Copy(note, "ABCDEFG"), issue617Copy(note, "HIJKLMN")
@@ -320,7 +343,7 @@ func TestIssue617_TheRemovalTakesOnlyCopiesTheFiltersIgnore(t *testing.T) {
 	}
 	defer root.Close()
 	ops := systemConflictCopyOperations(root)
-	ops.ignored = func(name string) bool { return name == first }
+	ops.listed = func(name string) bool { return name == first }
 	if removed, answer := removeConflictCopies(note, ops); removed != 1 || answer != "" {
 		t.Errorf("removeConflictCopies = %d, %q; want 1 removed", removed, answer)
 	}
@@ -465,6 +488,12 @@ func TestIssue617_TheSkipRefusesWhatItCannotFilterExactly(t *testing.T) {
 		const note = "a|b.md"
 		refused(t, "issue617escape", note, []string{"#escape=|"}, []string{note, issue617Copy(note, "ABCDEFG")}, skipFilterKeepsRefusal)
 	})
+	t.Run("another escape character that frees a wildcard", func(t *testing.T) {
+		// Under #escape=| the line /x|\*y.md reads /x\|*y.md: the star is a
+		// wildcard again, and nothing else in the directory shows it.
+		const note = "x|*y.md"
+		refused(t, "issue617escapestar", note, []string{"#escape=|"}, []string{note}, skipFilterKeepsRefusal)
+	})
 	t.Run("filters that do not load", func(t *testing.T) {
 		refused(t, "issue617include", "Note.md", []string{"#include missing.txt"}, []string{"Note.md", issue617Copy("Note.md", "ABCDEFG")}, skipFilterParseRefusal)
 	})
@@ -518,14 +547,14 @@ func TestIssue617_NoFilterWriteOfTheBridgeComesBetweenTheCheckAndTheWrite(t *tes
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			raw = SkipFileAndRemoveConflictCopies(folderID, note)
+			raw = SkipFileWriteFilters(folderID, note)
 		}()
 		go func() {
 			defer wg.Done()
 			merged = EnsureDefaultIgnores(folderID, "[\""+custom+"\"]")
 		}()
 		wg.Wait()
-		var skip issue151RemoveResult
+		var skip issue617WriteResult
 		if err := json.Unmarshal([]byte(raw), &skip); err != nil || skip.Error != "" {
 			t.Fatalf("round %d: skip = %q", round, raw)
 		}
