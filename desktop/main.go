@@ -1082,7 +1082,7 @@ func (a *app) installCommand(t *term, exe string) string {
 
 // commandFor is how a shell runs exe: "vaultsync" alone only when it
 // reaches this very program, the command link where that leads to it,
-// otherwise exe by its path.
+// otherwise exe by its path, as shellPath writes it for printed output.
 func (a *app) commandFor(exe string) string {
 	if found, err := exec.LookPath("vaultsync"); err == nil {
 		agent, aerr := filepath.EvalSymlinks(exe)
@@ -1094,7 +1094,7 @@ func (a *app) commandFor(exe string) string {
 	if target, err := os.Readlink(link); err == nil && target == exe {
 		return tildePath(a.home, link)
 	}
-	return shellQuote(exe)
+	return shellPath(a.home, exe)
 }
 
 // ownCommandTarget: a command link pointing there is one setup made — to

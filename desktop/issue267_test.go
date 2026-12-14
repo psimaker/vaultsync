@@ -316,12 +316,45 @@ func TestIssue267_SetupFromTheAppNamesTheAppToRunAgain(t *testing.T) {
 	if _, _, err := a.ensureEngine(context.Background(), tm); !strings.Contains(refusalText(err), "then run vaultsync setup again") {
 		t.Fatalf("setup's refusal from a vaultsync of its own: %v", err)
 	}
-	app := fakeMacApp(t, filepath.Join(a.home, "Applications"), appBundleName, shippedInfoPlist(t))
-	agent := filepath.Join(app, "Contents", "MacOS", "vaultsync")
-	a.appEnv = macAppEnv(a.home, filepath.Join(t.TempDir(), "none"), agent)
-	if _, _, err := a.ensureEngine(context.Background(), tm); !strings.Contains(refusalText(err), "then run "+a.commandFor(agent)+" setup again") {
-		t.Fatalf("setup's refusal from the app: %v", err)
+	systemApps, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
+	// The command runs when pasted, also as main prints it, the home folder
+	// shortened to ~: under it ~/ with the rest escaped, as a shell expands
+	// no ~ inside quotes; outside it the path in quotes.
+	for _, c := range []struct{ name, apps, want string }{
+		{"under the home folder", filepath.Join(a.home, "Applications"), `then run ~/Applications/VaultSync\ for\ Mac.app/Contents/MacOS/vaultsync setup again`},
+		{"outside the home folder", systemApps, "then run '" + filepath.Join(systemApps, appBundleName, "Contents", "MacOS", "vaultsync") + "' setup again"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			app := fakeMacApp(t, c.apps, appBundleName, shippedInfoPlist(t))
+			agent := filepath.Join(app, "Contents", "MacOS", "vaultsync")
+			a.appEnv = macAppEnv(a.home, systemApps, agent)
+			_, _, err := a.ensureEngine(context.Background(), tm)
+			if !strings.Contains(refusalText(err), c.want) {
+				t.Fatalf("setup's refusal from the app: %v", err)
+			}
+			if printed := printedInATerminal(t, err, a.home); !strings.Contains(printed, c.want) || strings.Contains(printed, "'~/") || strings.Contains(printed, "'<") {
+				t.Fatalf("setup's refusal from the app, as printed:\n%s", printed)
+			}
+		})
+	}
+}
+
+// printedInATerminal is err as main prints it where setup or uninstall ends
+// with it: through redactPaths, with home as the home folder and no
+// VaultSync folder to shorten (only run names one).
+func printedInATerminal(t *testing.T, err error, home string) string {
+	t.Helper()
+	t.Setenv("HOME", home)
+	saved := stateDirShown
+	stateDirShown = ""
+	defer func() { stateDirShown = saved }()
+	if msg := refusalText(err); msg != "" {
+		return redactPaths(msg)
+	}
+	return "error: " + redactPaths(err.Error())
 }
 
 // The program is hashed again after the failed attempt: one changed while

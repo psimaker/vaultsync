@@ -289,7 +289,7 @@ func TestIssue281_TheWayOnNamesTheVaultSyncSetUpHere(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeFile(t, mustUnitPath(t, a.svc), string(data))
-		copyCmd := shellQuote(a.lay.Agent)
+		copyCmd := `~/Library/Application\ Support/VaultSync/bin/vaultsync`
 		// Whether the service runs this older build, no look tells: a
 		// parked run never answers, and the files may have been replaced
 		// since the programs started (decision 093). The refusal claims
@@ -311,7 +311,7 @@ func TestIssue281_TheWayOnNamesTheVaultSyncSetUpHere(t *testing.T) {
 		planService(t, a, agent)
 		newerEngineHere(t, a.lay)
 		anOlderDownload(t, a)
-		appCmd := shellQuote(agent)
+		appCmd := `~/Applications/VaultSync\ for\ Mac.app/Contents/MacOS/vaultsync`
 		// What the person passed comes along, one shell word each.
 		refused(t, a.pair(context.Background(), []string{"--name", "Anna's Mac; rm -rf ~", "--code", "TULIP-ANCHOR-42"}),
 			"run "+appCmd+` pair --name 'Anna'\''s Mac; rm -rf ~' --code TULIP-ANCHOR-42, the VaultSync set up here.`,
@@ -326,7 +326,7 @@ func TestIssue281_TheWayOnNamesTheVaultSyncSetUpHere(t *testing.T) {
 		writeFile(t, a.lay.Agent, "the newer copy")
 		writeFile(t, a.lay.State, `{"version": 3, "guiPort": 8384}`+"\n")
 		anOlderDownload(t, a)
-		copyCmd := shellQuote(a.lay.Agent)
+		copyCmd := "~/.local/state/vaultsync/bin/vaultsync"
 		refused(t, a.pauseSync(context.Background(), true),
 			"run "+copyCmd+" pause, the VaultSync set up here.", copyCmd+" stop stops syncing now.")
 		refused(t, a.pauseSync(context.Background(), false),
