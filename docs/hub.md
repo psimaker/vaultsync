@@ -713,7 +713,10 @@ longer want to go back.
 
 **Back to 1.x with the copy.** Notes added, changed or deleted since the move
 stay as they are on the Hub and on your devices: Syncthing 1.x scans the
-vaults again and keeps them.
+vaults again and keeps them. A device you paired since the move is not in the
+copy, so the Hub's Syncthing no longer knows it and refuses its connection.
+Pair it again with a new pairing code, and its vault syncs with the Hub as
+before.
 
 ```sh
 cd /srv/vaultsync
