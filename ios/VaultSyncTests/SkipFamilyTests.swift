@@ -93,12 +93,12 @@ final class SkipFamilyTests: XCTestCase {
     }
 
     func test_underlyingLines_pair() {
-        let entry = SkipFamilyEntry(original: "notes.md", hasConflictGlob: true)
+        let entry = SkipFamilyGrouping.group(customLines: ["notes.md", "notes.sync-conflict-*"])[0]
         XCTAssertEqual(entry.underlyingLines, ["notes.md", "notes.sync-conflict-*"])
     }
 
     func test_underlyingLines_singleton() {
-        let entry = SkipFamilyEntry(original: "*.tmp", hasConflictGlob: false)
+        let entry = SkipFamilyGrouping.group(customLines: ["*.tmp"])[0]
         XCTAssertEqual(entry.underlyingLines, ["*.tmp"])
     }
 

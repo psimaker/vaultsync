@@ -19,6 +19,9 @@ const (
 	issue604CopyText = "issue-604-the-edit-made-here"
 	issue604NoteText = "issue-604-the-note"
 	issue604Glob     = "Note.sync-conflict-*"
+	// The two lines the skip writes for the note (#617).
+	issue604NoteLine   = "/Note.md"
+	issue604CopiesLine = "/Note.sync-conflict-*.md"
 )
 
 // issue604CopyWithoutNote adds a folder that holds a conflict copy and no note.
@@ -106,9 +109,9 @@ func issue604SetFilters(t *testing.T, folderID string, lines ...string) {
 func issue604Skip(t *testing.T, folderID string) issue151RemoveResult {
 	t.Helper()
 	var result issue151RemoveResult
-	raw := SkipFileAndRemoveConflictCopies(folderID, issue604NoteName, `["Note.md","Note.sync-conflict-*"]`)
+	raw := issue617SkipRaw(folderID, issue604NoteName)
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
-		t.Fatalf("SkipFileAndRemoveConflictCopies unmarshal: %v (raw %q)", err, raw)
+		t.Fatalf("the skip's answer does not decode: %v (raw %q)", err, raw)
 	}
 	return result
 }
@@ -387,7 +390,7 @@ func TestIssue604_TheSkipNeedsTheNote(t *testing.T) {
 		if got := issue604Skip(t, folderID); got.Error != "" || got.Removed != 1 {
 			t.Errorf("skip = %+v, want the copy removed", got)
 		}
-		want := []string{"kept-rule", issue604NoteName, issue604Glob}
+		want := []string{"kept-rule", issue604NoteName, issue604NoteLine, issue604CopiesLine}
 		if got := issue604Filters(t, folderID); !reflect.DeepEqual(got, want) {
 			t.Errorf("filters = %q, want %q", got, want)
 		}

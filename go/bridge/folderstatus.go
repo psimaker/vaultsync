@@ -248,11 +248,14 @@ func SetFolderIgnores(folderID, ignoresJSON string) string {
 	if err := json.Unmarshal([]byte(ignoresJSON), &lines); err != nil {
 		return fmt.Sprintf("invalid JSON: %v", err)
 	}
+	ignoresMu.Lock()
+	defer ignoresMu.Unlock()
 	return setFolderIgnoreLines(folderID, lines)
 }
 
 // setFolderIgnoreLines writes the folder's .stignore lines, only while the
-// folder's directory holds its marker (#371). Returns "" or the refusal.
+// folder's directory holds its marker (#371). Returns "" or the refusal. The
+// caller holds ignoresMu.
 func setFolderIgnoreLines(folderID string, lines []string) string {
 	internals := getInternals()
 	if internals == nil {
@@ -270,11 +273,19 @@ func setFolderIgnoreLines(folderID string, lines []string) string {
 		return refusal
 	}
 
-	if err := internals.SetIgnores(folderID, lines); err != nil {
+	if err := writeFolderIgnores(internals, folderID, lines); err != nil {
 		return ignoresWriteError(err)
 	}
 
 	return ""
+}
+
+// writeFolderIgnores is the bridge's one write of a folder's .stignore, and
+// counts it in ignoresGeneration, also when it fails (#617). The caller holds
+// ignoresMu.
+func writeFolderIgnores(internals *syncthing.Internals, folderID string, lines []string) error {
+	ignoresGeneration[folderID]++
+	return internals.SetIgnores(folderID, lines)
 }
 
 // folderDirectoryRefusal returns "" when the folder's directory exists and
@@ -378,6 +389,11 @@ func EnsureDefaultIgnores(folderID, defaultsJSON string) string {
 		return fmt.Sprintf("invalid JSON: %v", err)
 	}
 
+	// No other filter write of the bridge comes between the read and the
+	// write (#617).
+	ignoresMu.Lock()
+	defer ignoresMu.Unlock()
+
 	internals := getInternals()
 	if internals == nil {
 		return "syncthing not running"
@@ -429,7 +445,7 @@ func EnsureDefaultIgnores(folderID, defaultsJSON string) string {
 		return ""
 	}
 
-	if err := internals.SetIgnores(folderID, merged); err != nil {
+	if err := writeFolderIgnores(internals, folderID, merged); err != nil {
 		return ignoresWriteError(err)
 	}
 	return ""
