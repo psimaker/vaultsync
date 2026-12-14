@@ -564,6 +564,22 @@ that line it would start 1.x again. 1.x refuses a 2.x database: the Hub's
 Syncthing stops with "config file version … is newer than supported", and
 nothing is lost.
 
+### Keep your Hub's Syncthing current
+
+Your Hub's Syncthing runs the image its `.env` names, such as
+`syncthing/syncthing:2`. That tag stands for a release line and points to the
+line's newest release, but Docker keeps the release it downloaded until you
+fetch the image again. `docker compose pull && docker compose up -d` in the
+Hub's directory, the last command under [Update the Hub](#update-the-hub),
+fetches the newest release of the line. When only Syncthing has a newer
+release, Compose recreates its container alone: the Hub's service and the
+notification helper keep running, and devices connect again by themselves
+after some seconds. The command in
+[Which Syncthing your Hub runs](#which-syncthing-your-hub-runs) shows the
+release afterwards. Do this regularly, for example whenever you update the
+Hub. Running the setup link again on the Hub (**2) Hub**) fetches the newest
+release of the line too.
+
 ### Move your Hub to Syncthing 2.x
 
 This is for a Hub that follows the 1.x line (above). Syncthing 2.x converts
@@ -587,7 +603,11 @@ not in the `docker` group, put `sudo` in front of each `docker`.
    before new Hubs moved to 2.x: it names `syncthing/syncthing:1` itself, and
    the line the step adds to `.env` would change nothing. Run the setup link
    once first (**2) Hub**): it writes the current file and keeps your Hub on
-   1.x. Then start again at this step.
+   1.x. When it ships a newer Hub release than your `.env` names, it first
+   asks `Move it to … now?`. Either answer writes the current file and brings
+   the notification helper to the version the setup link ships; yes also moves
+   the Hub to that release, as in [Update the Hub](#update-the-hub). Then start
+   again at this step.
 
 2. Check that the disk has room for a copy of `syncthing/` and for a new
    database up to three times the size of the old one (for a vault of 50,000
@@ -631,7 +651,8 @@ not in the `docker` group, put `sudo` in front of each `docker`.
    docker compose logs -f syncthing
    ```
 
-   Syncthing logs `Migrating old-style database to SQLite`, then
+   Syncthing logs `Migrating old-style database to SQLite`, then, for a
+   conversion that takes longer than 10 seconds,
    `Still migrating folder … files=…` every 10 seconds, and
    `Migration complete` at the end. Press Ctrl-C then; closing the log does
    not stop the conversion.
@@ -642,6 +663,12 @@ not in the `docker` group, put `sudo` in front of each `docker`.
    docker compose exec syncthing syncthing --version     # syncthing v2.…
    docker compose exec hub vaultsync-hub status
    ```
+
+   Right after the conversion, `status` can list a device as `offline` for
+   some seconds, until it connects again by itself. When it does, Syncthing
+   logs the warning `Peer has mismatching index ID for us`: the conversion
+   gave the Hub a new index ID, so both sides send their index once more,
+   without sending any file again.
 
 **How long it takes.** Measured with Syncthing 2.1.7, one vault: 309 files
 converted in under a tenth of a second, and 50,204 files in 9 to 14
