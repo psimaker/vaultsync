@@ -131,16 +131,18 @@ RELAY_URL=https://relay.vaultsync.eu ./vaultsync-notify
 
 ## 🩺 Diagnostics
 
-### Opt-in helper runtime (helper-first; app support not yet released)
+### Controlled Diagnostics (opt-in)
 
-The source tree now connects the reviewed D022–D024 foundations to a local
-helper runtime, but only behind two explicit operator-supplied values:
+VaultSync 2.0.0 and later can check, when the user asks, that a file travels
+from the iPhone to this server and back: **Settings** → **Controlled
+Diagnostics** in the app. The helper side of that check is a separate runtime
+(decisions 022 to 024) that starts only when the operator supplies two values:
 `VAULTSYNC_DIAGNOSTICS_CONFIG` and `VAULTSYNC_DIAGNOSTICS_STATE`. With neither
 value, the helper opens no diagnostics listener, creates no state or credential,
-and changes no folder, trust, namespace, artifact, Syncthing setting, or Relay
+and changes no folder, trust, namespace, artifact, Syncthing setting, or relay
 request. The ordinary one-line installers, PowerShell installer, bootstrap
-script, and Docker Compose set neither value, so existing-user upgrades remain
-Trigger-v1-only.
+script, and Docker Compose set neither value, so a helper installed or upgraded
+that way only sends wake-ups (trigger v1).
 
 The configured runtime uses TLS 1.3 with a QR-delivered SPKI pin and exact
 Ed25519 application signatures. Its URLs are fixed; identifiers and paths never
@@ -154,7 +156,7 @@ Any Syncthing ignore-parser error fails closed.
 Folder and expanded-ignore responses also have fixed byte, count, and
 pattern-length ceilings.
 For this supported host-bind row the Syncthing API must be an exact local
-`http://127.0.0.1:<port>` endpoint. Syncthing, Relay, and local operator HTTP
+`http://127.0.0.1:<port>` endpoint. Syncthing, relay, and local operator HTTP
 clients reject redirects. It never
 edits `.stignore`, shares, peers, discovery, or Syncthing configuration.
 The explicitly selected diagnostics listener uses an unprivileged port from
@@ -189,30 +191,39 @@ creation and its protected root record became durable before the mount config
 was written, rerunning `diagnostics-docker.sh enable` can resume only that exact
 authenticated root after all Device/folder/ignore, source-inode, state, digest,
 key/epoch, signature, and fixed-layout checks. Recovery mode creates nothing and
-never adopts an unregistered or conflicting directory. Exact D023 authorization
-messages are likewise idempotent after their file and state became durable,
-even when the original signed candidate has since expired;
+never adopts an unregistered or conflicting directory. Exact namespace
+authorization messages are likewise idempotent after their file and state
+became durable, even when the original signed candidate has since expired;
 helper/TLS rotation remains unavailable while a registered root lacks its exact
 authorization.
 
 Each app installation pairs and authorizes independently. Another installation
-may join an existing authenticated namespace only through its own signed D022
-and D023 flow; there is no second namespace creation or transfer of trust or
-identity. Revoked immutable authorization records remain historical. A later
+may join an existing authenticated namespace only through its own signed
+pairing and namespace authorization; there is no second namespace creation or
+transfer of trust or identity. Revoked immutable authorization records remain
+historical. A later
 namespace-wide helper-key manifest does not rewrite them, while every active
-installation still needs a fresh exact D023 authorization epoch before it can
-resume operations. Manifest rotation also repeats the pinned Device ID,
+installation still needs a fresh exact namespace authorization epoch before it
+can resume operations. Manifest rotation also repeats the pinned Device ID,
 folder/ignore, root, and exact mount-binding preflight for every affected
 namespace before the helper key becomes current.
 A shared helper-key or TLS-pin rotation withholds signed capability success from
 an early installation until all required proposed-state confirmations permit the
 global commit; the early installation sees unavailable and then retries.
 
-This is helper readiness, not app evidence. The released app does not call these
-paths. No app-authored runtime request has established product upload evidence,
-no response has passed a fresh post-authorization iPhone `ItemFinished`, and no
-same-chain roundtrip exists. Upload, download, and roundtrip therefore remain
-unset; cleanup remains separate from evidence.
+The app calls these paths only after the user has paired it with the helper by
+QR code, compared the pairing fingerprint, and the operator has created the
+`VaultSync Diagnostics` namespace. Pairing and capability checks set no result.
+The check itself starts when the user taps **Start Foreground Upload and
+Download Check** and confirms. The app writes one signed request of 256 random
+bytes into the namespace, rescans that folder, and asks the helper up to eight
+times over about six minutes. Only a valid signed reply from the pinned helper
+sets *upload observed*. The app then authorizes one signed response file from
+the helper; only its fresh arrival through Syncthing, after that authorization
+and with full validation, sets *download observed*, and the two together
+confirm the roundtrip for that one operation. A roundtrip is not a statement
+about sync health in general or about later deliveries. The app never calls
+the cleanup path, and cleanup sets no result.
 
 **Doctor mode** — preflight checks with actionable failures (Compose reads `.env` for you):
 
@@ -224,11 +235,11 @@ Validates: Syncthing API reachable · API key valid · Device ID readable · rel
 
 **Runtime healthcheck** — the image's `HEALTHCHECK` runs `vaultsync-notify --healthcheck`, validating real readiness (Syncthing API, credentials, Device ID, relay health), not just process liveness. Peer state is deliberately excluded here: a legitimately offline peer must never flip the container to unhealthy.
 
-**Version** — `vaultsync-notify --version` prints the installed helper version (needs no configuration). The installer shows old → new on upgrades. Docker installs pull the reviewed `2.0.3` tag and run only its resolved local content ID; failed pulls do not fall back to a stale tag. Binary installs select the newest published `notify-v*` release, require its `SHA256SUMS`, replace the binary, and restart the service. Future Docker upgrades require another reviewed version tag or an explicit `VAULTSYNC_NOTIFY_IMAGE` override.
+**Version** — `vaultsync-notify --version` prints the installed helper version (needs no configuration). On a binary install, the installer prints the installed version (when that helper can report it) and the new one before it upgrades; on a Docker install it prints no version. Docker installs pull the pinned `2.0.3` tag and run only its resolved local content ID; failed pulls do not fall back to a stale tag. Binary installs select the newest published `notify-v*` release, require its `SHA256SUMS`, replace the binary, and restart the service. Future Docker upgrades require a new pinned version tag or an explicit `VAULTSYNC_NOTIFY_IMAGE` override.
 
 **Diagnostics pairing comparison** — after the app has authenticated the
 pending helper acceptance, run `diagnostics-docker.sh list` locally. The
-pending row includes the exact D022 `transcript=` fingerprint that must match
+pending row includes the exact pairing `transcript=` fingerprint that must match
 the value in the app before activation. It is local comparison output, not a
 credential; do not redirect it into service logs or support bundles. Active
 rows omit it.
@@ -253,7 +264,7 @@ Background Sync speeds up `server → iPhone`: the helper asks the relay to wake
 - **`LocalIndexUpdated`** — a direct change on the homeserver itself.
 - **`FolderCompletion`** with `needItems > 0` or `needBytes > 0` — a remote peer is behind and should be woken.
 
-`iPhone → server` stays foreground-first on iOS: open VaultSync to push local edits back. Background refresh may help opportunistically. The released product has no controlled helper upload path: the optional, unpublished diagnostics endpoints above have no released app caller and set no upload evidence. See the [relay specification](../docs/relay-spec.md) for the protocol.
+`iPhone → server` stays foreground-first on iOS: open VaultSync to push local edits back. Background refresh may help opportunistically. Controlled Diagnostics (above) checks one upload, on the user's tap, while VaultSync is open; it moves no notes. See the [relay specification](../docs/relay-spec.md) for the protocol.
 
 ---
 
@@ -271,6 +282,6 @@ docker build -t vaultsync-notify .  # Docker image
 
 Only the Syncthing Device ID is sent to the relay, as a routing identifier. No file names, folder names, file sizes, or other metadata leave your server.
 
-Operational logs contain fixed states, error categories, status codes, bounded counts, and durations. They do not contain Device IDs, folder IDs, event markers, local or Relay endpoint URLs, config paths, Syncthing API keys, pairing/namespace values, or raw request/response bodies. The default Trigger-v1 helper keeps the API key and watched-folder selection in process memory. Only the explicitly configured diagnostics runtime creates its separate protected credential and namespace-mapping state described above; that state is never synchronized or sent to the relay.
+Operational logs contain fixed states, error categories, status codes, bounded counts, and durations. They do not contain Device IDs, folder IDs, event markers, local or relay endpoint URLs, config paths, Syncthing API keys, pairing/namespace values, or raw request/response bodies. The default Trigger-v1 helper keeps the API key and watched-folder selection in process memory. Only the explicitly configured diagnostics runtime creates its separate protected credential and namespace-mapping state described above; that state is never synchronized or sent to the relay.
 
 Licensed [MPL-2.0](../LICENSE).

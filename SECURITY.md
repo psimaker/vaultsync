@@ -29,8 +29,8 @@ Only the **latest release** of each component receives security fixes. If you ar
 | VaultSync iOS app | Latest App Store release (currently 3.0.1) |
 | VaultSync Hub (`vaultsync-hub`) | Latest `hub-v*` release (currently 0.3.1) |
 | VaultSync for Mac and Linux (`vaultsync` desktop agent) | Latest `desktop-v*` release (currently 0.3.0) |
-| `vaultsync-notify` server helper | Latest `notify-v*` release (currently 2.0.3) |
-| Cloud Relay (hosted service) | The currently deployed version (1.4.2) — operated by the maintainer, no user action needed |
+| Notification helper (`vaultsync-notify`) | Latest `notify-v*` release (currently 2.0.3) |
+| The relay (hosted service) | The currently deployed version (1.4.2) — operated by the maintainer, no user action needed |
 
 ## Scope
 
@@ -39,12 +39,12 @@ In scope:
 - The **iOS app** (`ios/`), including the embedded Go sync bridge (`go/bridge/`)
 - The **VaultSync Hub** (`hub/`): the pairing coordinator and the Docker Compose stack it runs in
 - **VaultSync for Mac and Linux** (`desktop/`): the desktop agent and its menu-bar app
-- The **`vaultsync-notify` server helper** (`notify/`)
+- The **notification helper**, `vaultsync-notify` (`notify/`)
 - The **installer scripts**: `hub/scripts/setup.sh` (served at `https://vaultsync.eu/setup.sh`), `notify/scripts/install.sh` and `notify/scripts/install.ps1` (served at `https://vaultsync.eu/notify.sh` and `https://vaultsync.eu/notify.ps1`)
 - **Release artifacts**: the Docker images of the Hub and the helper, and the prebuilt binaries of the Hub, the helper and the desktop agent, including VaultSync for Mac
-- The **Cloud Relay service** at `relay.vaultsync.eu` — the code lives in a separate repository, but the service is operated by the maintainer, so reports about its protocol or behavior are welcome here
+- The **relay** at `relay.vaultsync.eu`, the service that sends wake-ups for VaultSync Plus — the code lives in a separate repository, but the service is operated by the maintainer, so reports about its protocol or behavior are welcome here
 
-Strict limits for the hosted Relay:
+Strict limits for the hosted relay:
 
 - **No testing against production infrastructure.** Report suspected issues from reading the [protocol reference](docs/relay-spec.md) or from traffic your own devices generate in normal use.
 - **No denial-of-service or load testing** of any kind.
@@ -52,4 +52,4 @@ Strict limits for the hosted Relay:
 
 ## Security design documentation
 
-The security-relevant design decisions — including threat models and the invariants that protect user data — are recorded in [`docs/decisions/`](docs/decisions/). The [Cloud Relay protocol reference](docs/relay-spec.md) documents the relay/helper/app trust boundaries.
+The security-relevant design decisions — including threat models and the invariants that protect user data — are recorded in [`docs/decisions/`](docs/decisions/). The [relay protocol reference](docs/relay-spec.md) documents the trust boundaries between the relay, the notification helper, and the app.
