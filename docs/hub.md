@@ -486,8 +486,61 @@ docker compose exec hub vaultsync-hub code            # new pairing code
 docker compose exec hub vaultsync-hub vault list
 docker compose exec hub vaultsync-hub vault create "Work"
 docker compose exec hub vaultsync-hub vault adopt "Old Notes"   # existing dir in vaults/
+docker compose exec hub vaultsync-hub device remove P56IOI7    # by the short ID status shows
 docker compose pull && docker compose up -d           # refresh the images the stack names
 ```
+
+`vaultsync-hub status` starts each device's row with its short ID, the first
+seven characters of its device ID, and ends it with `connected`,
+`offline, never seen`, or `offline, last seen` followed by the date and time
+in UTC.
+
+## Remove a device
+
+`vaultsync-hub device remove` takes a device the Hub no longer needs off the
+Hub: out of the Hub's Syncthing, out of every vault it had, and out of the
+Hub's list of paired devices. No file is touched, on the Hub or on the device,
+and a vault that is then shared with no device stays on the Hub with all its
+files. Name the device by its short ID or its full device ID, not by its name:
+
+```sh
+cd /srv/vaultsync
+docker compose exec hub vaultsync-hub device remove P56IOI7
+```
+
+It shows the device, its full device ID, when it was last seen and its vaults,
+then asks `Type P56IOI7 to remove it; anything else keeps it:`. Anything but
+the short ID keeps the device. Without a terminal, as in a script, add
+`--confirm` with the device's full device ID. It refuses, and says
+`Nothing was removed`, in these cases:
+
+- the Hub itself;
+- a device that is connected: stop VaultSync on that device first. A lost
+  device that still connects: pause it in the Hub's Syncthing Web UI, then
+  remove it;
+- any device while a device is marked as an introducer in the Hub's Syncthing,
+  since an introducer could add a removed device back. VaultSync never sets
+  that; turn it off in the Hub's Syncthing Web UI first;
+- a name instead of an ID, or an ID no device of this Hub has;
+- any device while Syncthing migrates its database.
+
+A removed device does not sync with the Hub again by itself: the Hub's
+Syncthing refuses its connection. With a new pairing code it can pair again,
+and then it gets only the vaults that pairing names. The command names the
+way back for each kind of device, and what each keeps:
+
+- in the Hub's Syncthing Web UI: add the device, then share its vaults with it
+  again;
+- on an iPhone: remove the vault in VaultSync (its files stay), then add the
+  Hub with a new code;
+- on a computer with VaultSync: `vaultsync uninstall --remove-data`, then set
+  it up again into an empty folder, and copy notes written in the old folder
+  meanwhile over by hand;
+- on a computer that runs its own Syncthing: `vaultsync-hub pair` with a new
+  code and `--vault` for each vault.
+
+In the first and the last way, what changed on the device meanwhile syncs: a
+note deleted on it is then deleted on the Hub too.
 
 ## Update the Hub
 
@@ -680,12 +733,27 @@ and several vaults convert one after another. While Syncthing converts:
 - `docker compose up -d` returns within seconds and calls Syncthing healthy:
   until the conversion ends, Syncthing answers on its port with
   `*** Database migration in progress ***`, and its health check accepts that.
-- `vaultsync-hub status` fails with `syncthing not reachable after 10s:
-  decode /rest/system/ping: invalid character '*' …`, and the Hub cannot
-  pair a device until it is done.
-- The Hub's own service waits two minutes for Syncthing, stops, and is started
-  again by Docker, as often as it takes (five times during the 12-minute
-  conversion). It answers seconds after the conversion ends.
+- `vaultsync-hub status`, `vault list` and `vault create` stop with
+  `error: syncthing is migrating its database after an update and does not
+  answer yet (from 1.x this can take long on a large vault); try again once
+  it answers` and change nothing. `device remove` says the same and adds
+  `Nothing was removed`.
+- The Hub's own service waits for Syncthing and is not restarted. It logs
+  `Syncthing is migrating its database after an update and does not answer
+  yet; …`, every five minutes a line such as
+  `The Hub has waited 5 min for Syncthing to migrate its database.`, and at
+  the end `Syncthing answers again: its database migration is done.` It
+  answers seconds after the conversion ends. With 50,059 files and Syncthing
+  held to a twentieth of a CPU, the conversion took 5 minutes 47 seconds and
+  Docker did not restart the service once.
+- The Hub cannot pair a device until the conversion is done, and creates no
+  vault and adds no device meanwhile. A Hub whose service started during the
+  conversion, as in steps 4 and 5, takes no connection yet:
+  `vaultsync-hub pair` ends with `connect: connection refused`. A Hub whose
+  service was already running answers `error: could not read vaults: …
+  syncthing is migrating its database after an update and does not answer yet
+  (from 1.x this can take long); try again once it answers`. Either way, the
+  same pairing code works once the conversion is done.
 - Devices show the Hub as disconnected, and connect again by themselves once
   it is done. The device of the 50,204-file vault was in sync again about 20
   seconds after the conversion ended.
@@ -714,12 +782,10 @@ longer want to go back.
 **Back to 1.x with the copy.** Notes added, changed or deleted since the move
 stay as they are on the Hub and on your devices: Syncthing 1.x scans the
 vaults again and keeps them. A device you paired since the move is not in the
-copy, so the Hub's Syncthing no longer knows it and refuses its connection.
-Pairing it again in VaultSync does not bring back a vault that is still on the
-device. In the Hub's Syncthing Web UI (see [Ports](#ports) for how to reach
-it), add the device, which waits there as a pending device, and share each of
-its vaults with it again: what changed on either side meanwhile then syncs,
-deletions too.
+copy, so the Hub's Syncthing no longer knows it and refuses its connection,
+as after a removal. Pairing it again in VaultSync does not bring back a vault
+that is still on the device; [Remove a device](#remove-a-device) gives the ways
+that do.
 
 ```sh
 cd /srv/vaultsync

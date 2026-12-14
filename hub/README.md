@@ -16,7 +16,7 @@ User documentation: [`docs/hub.md`](../docs/hub.md). Design records:
 
 | Path | Purpose |
 |---|---|
-| `main.go` | CLI: `init`, `serve`, `code`, `status`, `vault …` (Hub) and `pair` (device) |
+| `main.go` | CLI: `init`, `serve`, `code`, `status`, `vault …`, `device remove` (Hub) and `pair` (device) |
 | `pake/` | SPAKE2 over edwards25519 (RFC 9382) — the pairing code becomes a session key |
 | `pairing/` | device side of pairing protocol v1 and the shared wire types, boxes, code words, discovery, QR link (decision 045) — also linked by the iOS bridge |
 | `pairing.go` | the Hub's server side of the protocol: sessions, rate limits, failure counting |
