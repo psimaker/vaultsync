@@ -357,6 +357,42 @@ func printedInATerminal(t *testing.T, err error, home string) string {
 	return "error: " + redactPaths(err.Error())
 }
 
+// Where the home folder is a link, setup's refusal gets the app's agent by
+// its resolved path. The command is ~/ all the same: the shell's ~ is the
+// link, which leads there, and no ~ lands inside quotes as printed (#267).
+func TestIssue267_UnderAHomeFolderThatIsALinkTheCommandRunsInAShell(t *testing.T) {
+	pinServedBy(t, http.NotFound)
+	a, _ := runFixture(t)
+	if err := updateState(a.lay.State, func(s *agentState) { s.Syncthing.BinarySHA256 = "changed" }); err != nil {
+		t.Fatal(err)
+	}
+	tm, done := openTerm(&bytes.Buffer{})
+	defer done()
+	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(elsewhere, "home")
+	if err := os.Symlink(a.home, link); err != nil {
+		t.Fatal(err)
+	}
+	resolved := filepath.Join(fakeMacApp(t, filepath.Join(a.home, "Applications"), appBundleName, shippedInfoPlist(t)), "Contents", "MacOS", "vaultsync")
+	want := `~/Applications/VaultSync\ for\ Mac.app/Contents/MacOS/vaultsync`
+	if got := shellPath(link, resolved); got != want {
+		t.Errorf("shellPath under a home folder that is a link: %s", got)
+	}
+	// Run as ~/Applications/…/vaultsync setup, with the link as the home folder.
+	a.home = link
+	a.appEnv = macAppEnv(link, filepath.Join(elsewhere, "no-system-applications"), filepath.Join(link, "Applications", appBundleName, "Contents", "MacOS", "vaultsync"))
+	_, _, err = a.ensureEngine(context.Background(), tm)
+	if !strings.Contains(refusalText(err), "then run "+want+" setup again") {
+		t.Fatalf("setup's refusal under a home folder that is a link: %v", err)
+	}
+	if printed := printedInATerminal(t, err, link); !strings.Contains(printed, "then run "+want+" setup again") || strings.Contains(printed, "'~/") {
+		t.Fatalf("setup's refusal under a home folder that is a link, as printed:\n%s", printed)
+	}
+}
+
 // The program is hashed again after the failed attempt: one changed while
 // the run waited for its pin is no longer the engine its record names, and
 // is not kept (#267).

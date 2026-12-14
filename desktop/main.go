@@ -1175,10 +1175,16 @@ func shellQuote(p string) string {
 // shellPath is p as one word to type into a shell, shortened to ~ under the
 // home folder as printed paths are (redactPaths would shorten a full one):
 // a ~ inside single quotes would not expand, so the rest is escaped
-// character by character instead. Outside the home folder it is
-// shellQuote's word.
+// character by character instead. A home folder that is a link counts in its
+// resolved form too, as redactPaths reads it; the shell's ~, the link, leads
+// there. Outside the home folder it is shellQuote's word.
 func shellPath(home, p string) string {
 	short := tildePath(home, p)
+	if !strings.HasPrefix(short, "~/") && home != "" {
+		if resolved, err := filepath.EvalSymlinks(home); err == nil && resolved != home {
+			short = tildePath(resolved, p)
+		}
+	}
 	if !strings.HasPrefix(short, "~/") {
 		return shellQuote(p)
 	}
