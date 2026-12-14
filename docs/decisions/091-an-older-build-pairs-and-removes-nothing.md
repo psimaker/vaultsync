@@ -1,5 +1,7 @@
 # 091 — An older build pairs and removes nothing, pauses only through a running agent, and names the VaultSync set up here
 
+**Status.** Accepted. Amends 054. Amended by 093.
+
 **Context.** Decision 054 makes `setup`, the service's `run`, `start` and `status` of a build older than the one `agent.json` records say so and change nothing: `agent.json` names a newer Syncthing than the build's pin, or is in a newer format. `pair`, `pause`, `resume` and `uninstall` predate that guard and did not check (#281):
 - An older `pair` paired through the newer engine. It took the pairing lock, wrote `agent.json` in its own shape, which drops a field it does not know, and would add the Hub and the vault to the newer engine's configuration in its own shape, behind its own older checks.
 - An older `uninstall`, run from an older VaultSync for Mac, removed the service and the menu-bar icon's start at login. It put its own program over VaultSync's copy, the way back without the app (053 (4)), and wrote `agent.json` at the same format. With `--remove-data` it removed what it knew, in its own order. desktop-v0.1.0 knows no menu-bar app and leaves its start at login behind.

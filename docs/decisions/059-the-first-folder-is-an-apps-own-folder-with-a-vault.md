@@ -1,5 +1,7 @@
 # 059 — The first folder VaultSync connects to is an app's own folder with a vault in it
 
+**Status.** Accepted.
+
 **Context.** The folder check accepted a picked folder that was named "Obsidian", held a `.obsidian/`, or held a vault subfolder. Read on a device and on the iOS 18 and 26 simulators (#270): Obsidian's folder reaches the app as `…/Containers/Data/Application/<UUID>/Documents` — never under the name "Obsidian" — and it is listed under "On My iPhone" only while it holds a visible entry. A new user finds no "Obsidian" there, creates the folder by hand (`…/File Provider Storage/Obsidian`), and the check by name accepts exactly that folder. The vault then syncs to a place Obsidian never opens.
 
 **Decision.** `folderSelectionVerdict` has two modes. *First selection* (nothing syncs yet): the folder must be an app's own folder (`isAppDocumentsRoot`, 058) that holds a vault subfolder. A folder inside one, a folder anywhere else, and an app's folder without a vault are refused, each with its own guidance; the guidance says to create a vault in Obsidian first, stored on the iPhone. *Existing install* (a folder is configured — the reconciler's record or the engine's list): the earlier rule applies unchanged, at launch and when the folder is granted again. Restoring a saved grant always uses the existing-install rule.

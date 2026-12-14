@@ -1,5 +1,7 @@
 # 030 — Security-scoped access uses owned transactional leases
 
+**Status.** Accepted.
+
 - Context: Folder grants could start access repeatedly, replace visible/bookmark state before a successful scan, and let a stale background refresh overwrite a newer folder choice (#147).
 - Decision: Every successful security-scope start creates one idempotent owner token that performs exactly one matching stop; a failed start creates no token.
 - Decision: A foreground replacement validates, scans, and prepares its bookmark before committing the new URL, bookmark, lease, and visible state. The prior lease remains active until adoption; failure preserves it, and reselecting the same resource reuses it.

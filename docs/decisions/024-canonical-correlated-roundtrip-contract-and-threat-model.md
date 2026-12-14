@@ -1,6 +1,6 @@
 # 024 — Canonical correlated-roundtrip contract and threat model
 
-**Status:** Proposed design; not implemented, not independently reviewed, and not approved for runtime use. Human security and product approval is required. This decision authorizes no capability endpoint, credential, namespace, artifact, probe, bridge event, Relay change, helper rollout, or app implementation.
+**Status.** Accepted. Amended by 025. Shipped as Controlled Diagnostics in VaultSync 2.0.0; the section headed "Scope and current truth" describes the app before that release.
 
 ## Scope and current truth
 

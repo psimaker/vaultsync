@@ -1,6 +1,6 @@
 # 025 — Owner approval of diagnostics design gates
 
-**Status:** Owner-approved on 2026-07-12; no independent human review is claimed.
+**Status.** Accepted. Amends 022, 023, and 024.
 
 - Context: Decisions 022–024 remain formally proposed designs and their text and status are unchanged by this record.
 - Approval: The project owner explicitly approved every enumerated choice D022.1–D022.8, D023.1–D023.7, and D024.1–D024.7.

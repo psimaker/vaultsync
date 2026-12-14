@@ -1,5 +1,7 @@
 # 038 — Engine liveness follows the supervisor; lifecycle waits have deadlines, synchronous startup work does not
 
+**Status.** Accepted.
+
 **Context.** The bridge's running flag was set by `StartSyncthing` and cleared only by `StopSyncthing`. When Syncthing's main supervisor exited on its own (fatal service error), the flag stayed true: the app polled a dead engine and its one automatic restart (decision 009) bounced off "already running". Start and stop also waited on the early supervisor's config and event loops without a deadline while holding the bridge lock — a dead loop wedged every later call (#181).
 
 **Decision.** Liveness derives from the supervisor: a watcher goroutine blocks on `App.Wait()` and marks the instance exited; `IsRunning` and every "is the engine running" guard go through `engineUpLocked()`, and `EngineExitReason` carries the why to the app. Every wait on another goroutine — config commits, the event subscription, `App.Stop` — runs through `awaitWithin` with a deadline and reports a timeout as the error string. A stop that overruns its deadline releases the bridge state at once but records the pending stop; `StartSyncthing` refuses to start until that stop has finished. Synchronous startup work (`OpenDatabase`, `App.Start`) is not bounded.

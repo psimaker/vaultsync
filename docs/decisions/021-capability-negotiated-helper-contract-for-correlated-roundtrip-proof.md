@@ -1,6 +1,6 @@
 # 021 — Capability-negotiated helper contract for correlated roundtrip proof
 
-**Status:** Proposed design; not implemented. This decision authorizes no probe write, namespace creation, credential, endpoint, Trigger v2, Relay change, or runtime rollout.
+**Status.** Accepted. Shipped as Controlled Diagnostics in VaultSync 2.0.0; the sections headed "Context and current truth" and "Result" describe the app before that release.
 
 ## Context and current truth
 

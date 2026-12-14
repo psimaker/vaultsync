@@ -1,5 +1,7 @@
 # 080 — The setup link never replaces a newer VaultSync for Mac, by the version each app's agent says
 
+**Status.** Accepted.
+
 **Context.** The setup link puts the newest stable `desktop-v*` release's VaultSync for Mac in place of the installed one, unless the two hold the same programs, byte for byte (decision 053 (6)). It replaced any other build, a newer one too, and removed the replaced app once the new one was in place. A release that is withdrawn after it reached a Mac (deleted, or marked a pre-release) makes the link serve the release before it. The newer app was then removed and the older one put in its place. If the newer release had moved the Syncthing pin, the older agent's setup refused to run its engine over the newer one's state (decision 054), and its service parked. Running the link again changed nothing, and the withdrawn release cannot be downloaded again (#277).
 
 **Decision.**

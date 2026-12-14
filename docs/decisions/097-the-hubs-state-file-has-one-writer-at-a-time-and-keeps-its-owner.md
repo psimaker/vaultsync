@@ -1,5 +1,7 @@
 # 097 — The Hub's state file has one writer at a time and keeps its owner
 
+**Status.** Accepted.
+
 **Context.** The Hub keeps its pairing state in one file: the open code (as its password scalar), the count of wrong attempts on it (the lockout of decision 036) and the devices it paired. Two processes change it. The server (`vaultsync-hub serve`) does so when it records a pairing or counts a wrong attempt; a command does so when the operator runs it (`vaultsync-hub code`, and later `device remove`, decision 094). Each change is a fresh read, the change, then a temp file and a rename, ordered by a mutex that exists only inside one process. When two processes changed the file at the same moment, the later rename undid the other's change: a new code could be replaced by the old one, a recorded pairing could vanish, a failed attempt's count could be lost. Two stores on one file lost about half of 150 to 300 changes each (#490). A command run as root (`docker compose exec -u 0`, or a program on the host) also left the file owned by root and readable by root alone, so the server answered every pairing with "hub state unavailable".
 
 **Decision.**

@@ -1,5 +1,7 @@
 # 073 — The viewer saves a note only over the version it opened, and keeps the person's text until the save is done
 
+**Status.** Proposed, not built.
+
 **Context.** #347 gives the desktop apps a window that opens any Markdown file on the computer, the notes VaultSync syncs among them, and turns it into its Markdown text to edit with one switch (decision 072). In this record a note is any file the viewer opens. Edit mode writes into notes that others write at the same time. In a folder the engine syncs, a newer version can arrive from another device, and anywhere another app on the computer can write the note. A save that replaces a version the person never saw loses that version, and in a synced folder it loses it on every device: the engine scans the saved note as this computer's change, a successor of the version it replaced, and sends it out. A note outside the engine's folders has no engine behind it, but other apps still write it.
 
 The engine is stock Syncthing, pinned in `desktop/pins.go` (v2.2.0). Before it puts a received version in a note's place, it compares the note on disk with its index by size, modification time and permissions, not by content (`performFinish` → `scanIfItemChanged`, `IgnoreBlocks: true`). When they differ it rescans instead of replacing. Between that check and its own rename nothing is locked. A received version keeps the sender's modification time, set with `Chtimes`.

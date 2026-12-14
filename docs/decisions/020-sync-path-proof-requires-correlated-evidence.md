@@ -1,5 +1,7 @@
 # 020 — Sync-path proof requires correlated evidence
 
+**Status.** Accepted.
+
 - Context: Engine reachability, scans, index updates, `idle`, and completion can occur without transfer and cannot prove a controlled roundtrip.
 - Decision: Keep background start, local data progress, upload, download, and full-roundtrip proof as independent fields; never derive a global success flag.
 - Decision: This milestone may set only fresh local data progress after a successful file `ItemFinished` newer than both the check cursor and nanosecond start time within one stable engine generation.

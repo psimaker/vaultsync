@@ -1,5 +1,7 @@
 # 096 — A change to the configuration is on disk when the bridge answers
 
+**Status.** Accepted. Amends 075.
+
 **Context.** On the iPhone the bridge stands in for the sync engine's configuration API. Every change it makes goes through `commitConfigLocked`: it hands the change to the engine and waits, bounded (decision 038), for the engine's services. `config.xml`, the file the next start loads, was written only by the engine's configuration wrapper: five seconds after the first change since its last write, never while a change's services were still at work (`lib/config/wrapper.go:239-293`), and at a stop (decision 075). The engine's own configuration API writes the file after each change; the bridge did not.
 
 An app that ended before that started from a file without the change: closed in the app switcher, or ended by iOS, neither of which stops the engine.

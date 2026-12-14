@@ -1,5 +1,7 @@
 # 072 — What the viewer shows and writes: any Markdown file with the files beside it, Obsidian's common syntax, and only the file being edited
 
+**Status.** Proposed, not built.
+
 **Context.** #347 gives the desktop apps a window to read and edit Markdown files. A file opens in Preview, and one switch on top turns it into its Markdown text to edit. The window opens any Markdown file on the computer, and the notes VaultSync syncs are among them. It is a viewer with an edit mode, not a second Obsidian. Today, reading a note or changing a line in it needs another app (#347). Most folders VaultSync syncs today are Obsidian vaults, written in Obsidian's syntax: wikilinks, embeds, callouts, properties and tags. Some are plain Markdown folders, and many Markdown files lie in no vault at all, such as a README or a few notes in a folder of their own. A write to a file the engine syncs lands on every device (decision 073), while one its folder's ignore patterns leave out stays on this computer. Every byte the window shows comes from a file that another device, a download or a mail may have written.
 
 **Decision.**

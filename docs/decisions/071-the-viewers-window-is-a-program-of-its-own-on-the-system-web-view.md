@@ -1,5 +1,7 @@
 # 071 — The viewer's window is a program of its own on the system's web view, through Wails 3; it reads files itself and saves through the service
 
+**Status.** Proposed, not built.
+
 **Context.** #347 gives the desktop apps a window that opens any Markdown file on the computer, the notes VaultSync syncs among them, and edits it with one switch (decisions 072 and 073). The desktop part has no window today:
 - **The agent.** A headless service, pure Go, built with `CGO_ENABLED=0` and cross-compiled on a Linux runner for every target (decision 046).
 - **The menu-bar app.** `fyne.io/systray`, which uses Cocoa through cgo on macOS, built on a macOS runner, and is pure Go on Linux (decision 048). It asks the agent over a unix socket (decision 049) and asks the person through the desktop's own dialogs (decision 050).

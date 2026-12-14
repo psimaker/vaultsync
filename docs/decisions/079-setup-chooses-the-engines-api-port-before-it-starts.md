@@ -1,5 +1,7 @@
 # 079 — setup chooses the engine's API port before the engine starts
 
+**Status.** Accepted.
+
 **Context.** `agent.json` records the local port VaultSync's sync engine answers on (`guiPort`). The engine's supervisor moves off that port when another program holds it as the engine starts, and records the new one. `setup` built its engine client from the port it read before the engine started. Where the engine was not running and another program had taken the recorded port, `setup` waited a minute at the old port and stopped with "the sync engine did not start", although the engine ran on the new one. This happened in two cases, both measured with the real engine:
 - the engine's folder was moved aside, one of 077's ways out;
 - the engine was stopped while another program took its port.

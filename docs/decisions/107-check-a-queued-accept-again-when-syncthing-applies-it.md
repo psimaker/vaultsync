@@ -1,6 +1,6 @@
 # 107 — Check a queued accept again when Syncthing applies it
 
-**Status.** Accepted.
+**Status.** Accepted. Amends 006 and 104.
 
 **Context.** The bridge checked an accept only when queueing it in Syncthing's configuration, which applies it once the changes ahead are through (006). Meanwhile the target could get files, be replaced or removed, or a link be repointed, even after a merge confirmation (104, #517).
 

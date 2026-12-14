@@ -1,5 +1,7 @@
 # 086 — a run beside an engine that outlived its run
 
+**Status.** Accepted. Amends 051.
+
 **Context.** VaultSync's engine is a child process of the `vaultsync run` that starts it. Under the background service, no engine outlives its run. Measured with Syncthing 2.1.7, a run ended by SIGKILL, by a crash, by a stop, or by a stop the engine cannot follow in time:
 - launchd ends the job's process group;
 - systemd ends the unit's control group, and on Linux the engine gets a signal when its parent dies.

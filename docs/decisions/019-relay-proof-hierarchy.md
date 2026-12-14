@@ -1,5 +1,7 @@
 # 019 — Relay evidence stays layered
 
+**Status.** Accepted.
+
 - Context: Relay reachability, accepted v1 signals, local silent-push receipt, and sync progress answer different questions; collapsing them made setup status overclaim success (#91).
 - Decision: Model StoreKit verification, verified provisioning, backend reachability, per-homeserver v1 observation, local wake-up receipt, background-sync start, and observed sync progress as independent evidence.
 - Decision: A valid debounced v1 signal may update Relay observation, but cannot set APNs delivery or sync success.

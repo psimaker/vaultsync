@@ -1,5 +1,7 @@
 # 102 — The overlap floor judges where a path leads, not only how it is spelled
 
+**Status.** Accepted. Amends 001 and 058.
+
 **Context.** Two folders never overlap on disk (001). The bridge's floor, `folderPathOverlapError`, is asked by `AddFolder`, `AcceptPendingFolder` and, since 082, `SetFolderPath`. It compared the two paths as text: cleaned, in lower case, equal or one a prefix of the other. But one directory can have several spellings:
 - through a symbolic link above it or in its place;
 - through the system's own link: on Apple's systems `/var` and `/tmp` lead to `/private/…`;

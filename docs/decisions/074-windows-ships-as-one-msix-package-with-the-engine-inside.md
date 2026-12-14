@@ -1,5 +1,7 @@
 # 074 — VaultSync for Windows ships as one MSIX package through the Microsoft Store, with the engine inside it
 
+**Status.** Proposed, not built. Amends 048.
+
 **Context.** #217 brings the desktop part to Windows through the Microsoft Store, after sync without a Hub (#325), and with the viewer (#347) from its first release. On macOS and Linux the desktop part works like this today:
 - The agent downloads one pinned Syncthing and checks it against SHA-256 sums compiled into it (decision 046).
 - The agent runs as a LaunchAgent or a systemd user service. The menu-bar app starts at login beside it (decisions 048, 053).

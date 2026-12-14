@@ -1,5 +1,7 @@
 # 090 — An existing Hub moves to Syncthing 2.x only on its owner's yes, after a copy of its Syncthing
 
+**Status.** Accepted. Amends 068.
+
 **Context.** Decision 068 keeps every Hub set up before the setup link moved new Hubs to Syncthing 2.x on the 1.x line, whose last release is 1.30.0 of July 2025. Moving such a Hub converts its database for good. Measured on real Docker on 2026-11-27 with Syncthing 2.1.7 (`syncthing/syncthing:2`): 1.x Hubs made by the setup link as it stood before #361 and then updated by today's, a stock Syncthing 2.1.7 device paired with `vaultsync-hub pair`, vaults of 309 and 50,204 files with versions, a conflict copy and ignore patterns.
 
 - **The conversion** runs on 2.x's first start, folder by folder: 309 files in under 0.1 s, 50,204 files in 9 to 14 s on a 16-core server, and the same 50,204 in 1 min 49 s and 11 min 51 s with Syncthing's container held to 0.1 and 0.02 CPU. Syncthing logs "Still migrating folder … files=N" every 10 s and "Migration complete" at the end. The 2.x database is about 2.5 times the 1.x one (50 MB against 20 MB).

@@ -1,6 +1,6 @@
 # 023 — Diagnostics namespace and least-privilege access
 
-**Status:** Proposed design; not implemented, not independently reviewed, and not approved for runtime use. Human security and product approval is required. This decision creates no directory, manifest, mount, ACL, artifact, tombstone, credential, endpoint, installer change, or rollout.
+**Status.** Accepted. Amended by 025. Shipped as Controlled Diagnostics in VaultSync 2.0.0; the text was written before that release.
 
 ## Scope and invariants
 

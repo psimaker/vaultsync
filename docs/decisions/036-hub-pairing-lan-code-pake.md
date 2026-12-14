@@ -1,5 +1,7 @@
 # 036 — Hub pairing: LAN discovery, short code, SPAKE2
 
+**Status.** Accepted.
+
 **Context.** The Hub must let a device join without anyone reading a 56-character device ID or opening a Web UI. The only thing a human should carry between devices is a short code.
 
 **Decision.** Pairing protocol v1 (`hub/pairing.go`): the device finds Hubs by UDP broadcast on the pairing port, then runs SPAKE2 (RFC 9382, edwards25519, `hub/pake`) with the code as password. Both confirmation MACs are exchanged before any key is used; all later messages are AES-256-GCM boxes bound to the session and direction. Codes are `WORD-WORD-NN` (256-word list, ~22.6 bits), valid 24 h, locked after 5 wrong attempts; starts are rate-limited per address. Transport is plain HTTP on the LAN — no TLS, no PKI, no TOFU. The pairing port must never be forwarded. The Hub stores only the password scalar, never the code.
