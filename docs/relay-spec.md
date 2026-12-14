@@ -1,12 +1,12 @@
-# VaultSync Cloud Relay — Specification
+# VaultSync relay specification
 
 This document is the protocol and architecture reference for the relay, the notification helper (`vaultsync-notify`), and the iOS client.
 
 ## Overview
 
-Push-notification service that forwards Syncthing file-change events to iOS devices via APNs. It solves the core iOS limitation — no real-time background sync — by waking the app on demand instead of polling.
+The relay sends a silent APNs push to VaultSync on iPhone and iPad when the user's server reports a change. iOS gives apps no continuous background time, so the push wakes VaultSync to sync instead of polling. iOS decides when a wake-up arrives.
 
-The **Plus** tab (**Relay** before 3.0.1) → **Relay health & diagnostics** keeps backend reachability, per-homeserver Relay observation, and wake-ups received locally on this iPhone as separate evidence. None of those fields alone proves APNs delivery, background execution, or synchronization.
+The **Plus** tab (**Relay** before 3.0.1) → **Relay health & diagnostics** keeps backend reachability, per-homeserver relay observation, and wake-ups received locally on this iPhone as separate evidence. None of those fields alone proves APNs delivery, background execution, or synchronization.
 
 ---
 
@@ -75,7 +75,7 @@ Identity is based on **Syncthing Device IDs** — no user accounts, no API keys.
 
 - The homeserver container auto-reads its own Device ID from the local Syncthing API
 - The iOS app provisions the relay by sending the homeserver's Device ID (from its peer list), the APNs token, and the StoreKit **signed transaction (JWS)**
-- The central relay verifies the signed transaction against Apple's certificate chain to confirm an active subscription and read its expiry (offline — no per-request Apple API call). During the compatibility window, an older app can refresh only a pre-existing matching legacy registration; it cannot create a new one
+- The central relay verifies the signed transaction against Apple's certificate chain to confirm an active subscription and read its expiry (offline — no per-request Apple API call). A request without a signed transaction, as older app versions send it, is refused and changes no registration; the compatibility window for such requests ended on October 31, 2026
 - The App Store tells the relay when a subscription renews, is refunded, or is revoked (App Store Server Notifications). The relay verifies Apple's signature and keeps the stored expiry current, so a renewal does not depend on the app being opened
 - Trigger v1 requests are matched by Device ID. They do not carry cryptographic sender authentication; knowledge of a Device ID is not proof of helper identity
 
@@ -174,29 +174,29 @@ Wake-up signal from homeserver container. Sends silent push to all devices regis
 - Returns 202 Accepted immediately — push delivery is async
 - No file content, no folder names, no metadata — just a wake-up signal
 - Rate limited server-side (separate from the client `DEBOUNCE_SECONDS`): roughly 1 push per Device ID per ~30s window
-- The sidecar's **startup-announce** posts here too. Relay observation can therefore show that a v1 signal for the Device ID was accepted, but v1 does not authenticate who sent it
+- The notification helper's **startup-announce** posts here too. Relay observation can therefore show that a v1 signal for the Device ID was accepted, but v1 does not authenticate who sent it
 
-After syntax, active-subscription, and database checks succeed, the Relay stores
+After syntax, active-subscription, and database checks succeed, the relay stores
 the time at which it observed the signal. This happens before the 30-second push
 debounce: a valid debounced signal counts as observed but never as another push
 or APNs success. Rejected or database-failed requests do not update the time.
 
 #### Error responses and how `vaultsync-notify` reacts
 
-The trigger endpoint distinguishes a *subscription state* from a *misconfiguration*, and the sidecar reacts accordingly so a normal lapse never turns into a crash-restart loop:
+The trigger endpoint distinguishes a *subscription state* from a *misconfiguration*, and the notification helper reacts accordingly so a normal lapse never turns into a crash-restart loop:
 
-| Status | Meaning | Sidecar behaviour |
+| Status | Meaning | Helper behavior |
 |---|---|---|
 | `400`/`401`/`402`/`403` | No active subscription for this Device ID — expired, cancelled, or not yet provisioned | **Recoverable.** Log and keep running; re-check on a slow cadence so delivery resumes automatically once the subscription is active again. |
 | `404` | Endpoint missing — wrong `RELAY_URL` or a broken relay deployment | **Fatal.** Exit so the operator fixes the configuration (normally caught earlier by the startup `/health` check). |
 | `429` | Server-side rate limit | Recoverable. Retry honouring `Retry-After`. |
 | `5xx` / other | Transient relay/network fault | Recoverable. Retry with exponential backoff. |
 
-The sidecar never exits on a subscription-state response; only a genuine misconfiguration (`404`) is fatal.
+The helper never exits on a subscription-state response; only a genuine misconfiguration (`404`) is fatal.
 
 ### POST /status
 
-Read the last Relay-observed signal for one homeserver. This is a `POST` so the
+Read the last relay-observed signal for one homeserver. This is a `POST` so the
 Device ID and signed transaction stay out of URLs and query strings.
 
 ```json
@@ -220,7 +220,7 @@ Device ID and signed transaction stay out of URLs and query strings.
 }
 ```
 
-The Relay verifies the JWS with the same certificate, bundle, app, product,
+The relay verifies the JWS with the same certificate, bundle, app, product,
 environment, type, signed-date, expiry, revocation, and transaction-reason rules
 as provisioning. The original transaction, product, and environment must match
 the requested Device ID's active `verified` row. Missing, unverified, expired,
@@ -228,8 +228,8 @@ revoked, foreign, or legacy-only evidence fails closed. The route is
 rate-limited and never returns tokens, transaction identifiers, JWS, device
 counts, or information about another homeserver.
 
-This status means only “Relay observed a v1 signal for this Device ID.” It does
-not authenticate the helper, prove APNs delivery, or prove synchronization.
+This status means only “the relay observed a v1 signal for this Device ID.” It
+does not authenticate the helper, prove APNs delivery, or prove synchronization.
 
 ### GET /health
 
@@ -243,7 +243,7 @@ No authentication required.
 }
 ```
 
-The `notify` client validates only `status == "ok"`. A 200 means the relay is
+The notification helper validates only `status == "ok"`. A 200 means the relay is
 *reachable*, not that a server signal was observed or a push delivered. A silent
 push recorded locally on the iPhone is stronger delivery evidence, but still not
 proof that synchronization completed.
@@ -289,7 +289,7 @@ The container reads its own Syncthing Device ID automatically from `/rest/system
 ### Authentication
 
 - No API keys or user accounts. The Syncthing Device ID is a routing identifier; trigger v1 does not cryptographically authenticate the sender
-- Provisioning sends the StoreKit signed transaction (JWS), verified offline against Apple's certificate chain; the verified expiry gates the subscription server-side (an expired or revoked subscription stops receiving pushes). Compatibility requests from older apps can only refresh an exact pre-existing legacy mapping until the cutoff on October 31, 2026
+- Provisioning sends the StoreKit signed transaction (JWS), verified offline against Apple's certificate chain; the verified expiry gates the subscription server-side (an expired or revoked subscription stops receiving pushes). A request without a signed transaction is refused; the window in which older apps could refresh an exact pre-existing legacy mapping ended on October 31, 2026
 - App Store Server Notifications are authenticated by Apple's signature alone; the route has no other caller and accepts nothing unsigned. A verified renewal extends the stored expiry, and a verified refund or revocation ends it
 - Trigger requests are matched by Device ID — only Device IDs with an active, non-expired subscription receive push notifications
 - Rate limiting per Device ID: 60 requests/minute for provisioning, 10 triggers/minute
@@ -332,10 +332,15 @@ The released iOS client implements the relay flow described below; see `AppDeleg
 VaultSync Plus is set up from the app's **Plus** tab (**Relay** before 3.0.1), not onboarding.
 
 The app models StoreKit verification, verified provisioning, backend
-reachability, per-homeserver Relay observation, local silent-push receipt,
+reachability, per-homeserver relay observation, local silent-push receipt,
 background-sync start, and observed local sync progress as separate evidence.
-No weaker proof sets a stronger success state. Upload, controlled download, and
-a confirmed roundtrip are not implemented.
+No weaker proof sets a stronger success state. None of these fields shows that
+a file moved between the iPhone and the server. That is a separate check the
+user starts in **Settings** → **Controlled Diagnostics** (VaultSync 2.0.0 and
+later): the app pairs with the notification helper by QR code over a pinned
+TLS connection on the local network or a VPN, and reports upload, download, and
+the roundtrip as separate results for one operation. The relay takes no part in
+it; see [Architecture](architecture.md#opt-in-correlated-roundtrip-helper-runtime--upload-and-controlled-download).
 
 ---
 
@@ -355,4 +360,4 @@ Everything else about the system is already self-hosted: notes sync peer-to-peer
 ## Troubleshooting References
 
 - Relay/API/operator troubleshooting: [troubleshooting.md](troubleshooting.md)
-- notify container setup and doctor mode: [../notify/README.md](../notify/README.md)
+- Notification helper setup and doctor mode: [../notify/README.md](../notify/README.md)
