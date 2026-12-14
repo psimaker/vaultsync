@@ -21,13 +21,9 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// "Always skip on this iPhone" wrote the note's path and
-// <stem>.sync-conflict-* as filter lines, unanchored and unescaped: a name
-// with pattern syntax filtered other notes or none, a root note's line
-// filtered the same name in every subfolder, a name starting with #include
-// stopped the folder, and the copies were removed by their names whether the
-// filters ignored them or not, so the removal reached the other devices
-// (#617, decision 108).
+// The skip wrote unanchored, unescaped lines that filtered other notes or
+// stopped the folder, and removed copies its filters did not ignore, so the
+// removal reached the other devices (#617, decision 108).
 
 // issue617Folds is the platform's rule, which the assertions below follow:
 // the filters of macOS, iOS and Windows fold case
@@ -126,10 +122,9 @@ func issue617Skip(t *testing.T, folderID, note string) issue151RemoveResult {
 	return result
 }
 
-// The canary for a change of Syncthing's filter parser: the two lines of each
-// measured name, after the app's defaults, load and filter the note and the
-// names Syncthing gives its copies, and nothing else of a tree of names that
-// share their characters. A bump of the engine re-runs it.
+// The parser canary: each measured name's two lines, after the app's
+// defaults, filter the note and its copies and nothing else of a tree of
+// look-alike names. An engine bump re-runs it.
 func TestIssue617_TheLinesFilterTheNoteAndItsCopiesOnly(t *testing.T) {
 	names := issue617Names()
 	tree := map[string]bool{}
@@ -162,11 +157,9 @@ func TestIssue617_TheLinesFilterTheNoteAndItsCopiesOnly(t *testing.T) {
 	}
 }
 
-// A path goes into two lines and comes back out of the first, for the measured
-// names and three thousand drawn from a fixed seed, and no other line reads as
-// a skip's. The lines filter the path and its copy, or, for a name that ends
-// in whitespace, the check refuses the name: the glob library this build
-// links does not match a class beside a character outside ASCII.
+// Each path goes into two lines and back out of the first, for the measured
+// names and 3,000 seeded ones; no other line reads as a skip's, and the lines
+// filter path and copy, or the name ends in whitespace and is refused.
 func TestIssue617_TheRecognizerReadsBackEveryLineTheSkipWrites(t *testing.T) {
 	rng := rand.New(rand.NewPCG(617, 108))
 	alphabet := []rune("aZ09 .-_!#()*?[]{}\\,^$|~@%&+=;'")
@@ -286,10 +279,9 @@ func issue617Check(t *testing.T, note string, listing map[string][]issue617Entry
 	return refusal
 }
 
-// Where the platform's filters fold case, a name that differs from the note's
-// only in case is filtered too: on a file system that keeps both, as iOS's
-// does, the skip is refused, for a name beside the note and for a directory
-// on the way to it. Where the filters do not fold case, nothing is refused.
+// Where the filters fold case, a name differing from the note's only in case
+// is filtered too, so on a file system that keeps both the skip is refused,
+// beside the note and on the way to it; elsewhere nothing is refused.
 func TestIssue617_TheCheckRefusesWhatTheFiltersFoldIntoTheNote(t *testing.T) {
 	const copyName = "Note.sync-conflict-20261213-101500-ABCDEFG.md"
 	want := ""

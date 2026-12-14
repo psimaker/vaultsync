@@ -3,11 +3,9 @@ import Testing
 @testable import VaultSync
 
 extension EngineBridgeSuites {
-    /// "Always skip on this iPhone" writes the two lines the bridge builds,
-    /// which filter the note and its conflict copies and nothing else, and
-    /// removes only the copies they filter, once they are in force; a skip
-    /// the bridge cannot write exactly is refused with a whole text and
-    /// changes nothing (#617, decision 108).
+    /// The skip writes the bridge's two lines, which filter only the note and
+    /// its copies, and removes only filtered copies once the lines are in force;
+    /// a skip it cannot write exactly is refused whole and changes nothing (#617).
     @Suite("The skip filters only the note and its copies (#617)")
     struct Issue617SkipFilterTests {
 

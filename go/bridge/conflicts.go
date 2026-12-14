@@ -978,10 +978,9 @@ func isConflictCopyOf(name, baseName string) bool {
 	return matches != nil && matches[1] == stem && matches[4] == ext
 }
 
-// removeConflictCopies removes the conflict copies of the original named
-// baseName that are regular files, each only while the original is there as a
-// regular file and, where ops.listed is set, only a listed one, and answers
-// how many it removed and the error, if any.
+// removeConflictCopies removes baseName's conflict copies that are regular
+// files (only listed ones where ops.listed is set), each only while the
+// original is a regular file, and answers the count and the error, if any.
 func removeConflictCopies(baseName string, ops conflictCopyOperations) (int, string) {
 	entries, err := ops.readDir()
 	if err != nil {

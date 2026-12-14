@@ -342,10 +342,9 @@ struct SyncBridgeService {
     static let conflictNoteExistsRefusal = "original file exists"
     static let conflictNoteNotRegularRefusal = "original file is not a regular file"
 
-    /// The skip's refusals of the two filter lines it would write (#617,
-    /// decision 108): it removed nothing, and wrote nothing or took its lines
-    /// out again. Compared as whole texts; a real-engine suite holds each one
-    /// against the bridge.
+    /// The skip's refusals of its filter lines (decision 108): nothing removed,
+    /// nothing written or the lines taken out again. Compared as whole texts; a
+    /// real-engine suite holds each against the bridge.
     static let skipFilterNameRefusal = "the note's name cannot be written as a filter"
     static let skipFilterParseRefusal = "the filters do not load with the skip's lines"
     static let skipFilterKeepsRefusal = "an earlier filter keeps the note or a copy syncing"

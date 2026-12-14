@@ -26,24 +26,18 @@ struct SkipFamilyEntry: Hashable {
 }
 
 enum SkipFamilyGrouping {
-    /// Returns true iff `line` looks like a concrete file path that the Skip
-    /// flow of VaultSync 3.0.1 and older could have written. Excludes wildcard
-    /// patterns (`*`, `?`, `[…]`, `{…}`, `!`) and directory rules (trailing `/`).
-    /// Used to avoid spurious pairing of custom user patterns whose derived
-    /// conflict glob happens to match another entry by coincidence.
+    /// Whether `line` is a concrete file path, as the skip of VaultSync 3.0.1
+    /// and older wrote: no wildcard (`*`, `?`, `[…]`, `{…}`, `!`) and no trailing
+    /// `/`, so that a user's pattern is not paired by coincidence.
     private static func isConcreteFilePathPattern(_ line: String) -> Bool {
         if line.hasSuffix("/") { return false }
         let glob = CharacterSet(charactersIn: "*?[]{}!")
         return line.rangeOfCharacter(from: glob) == nil
     }
 
-    /// Group raw `.stignore` custom-section lines into Skip-Family entries.
-    /// A skip's two lines become one entry, wherever they stand: the lines
-    /// the bridge builds since #617, which `pairFor` recognises byte for byte
-    /// and names the note's path for, and the lines VaultSync 3.0.1 and older
-    /// wrote — a concrete path `X` and `conflictGlob(X)`. Every other line is
-    /// an entry of its own. Lines are compared by their bytes, never by
-    /// Unicode equivalence.
+    /// Groups `.stignore` custom lines into entries: the bridge's pair (#617,
+    /// via `pairFor`) and the older pair `X` + `conflictGlob(X)` each become one
+    /// wherever they stand; lines compare by bytes, never by Unicode equivalence.
     static func group(
         customLines: [String],
         pairFor: (String) -> SkipFilterPair? = SyncBridgeService.skipFilterPair(forLine:)

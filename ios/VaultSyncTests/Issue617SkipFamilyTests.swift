@@ -2,10 +2,9 @@ import Foundation
 import Testing
 @testable import VaultSync
 
-/// Sync Filters shows the two lines a skip wrote as one entry (#617): the
-/// lines the bridge builds, which only the bridge recognises, byte for byte,
-/// and the lines VaultSync 3.0.1 and older wrote. An entry is removed as the
-/// exact lines that were read.
+/// Sync Filters shows a skip's two lines as one entry, the bridge's pair (by
+/// bytes, through the bridge) and the older pair alike, and removes an entry
+/// as the exact lines it read (#617).
 @Suite("Sync Filters reads a skip's lines (#617)")
 struct Issue617SkipFamilyTests {
     private static let first = #"/Plan \[1\].md"#

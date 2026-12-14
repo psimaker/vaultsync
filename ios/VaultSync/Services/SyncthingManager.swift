@@ -3716,12 +3716,9 @@ final class SyncthingManager {
         Self.readIgnorePatternsFromBridge(folderID: folderID)
     }
 
-    /// Serializes every `.stignore` read-modify-write this app performs
-    /// (#184). The skip flow runs its RMW off the main actor while the
-    /// preset toggles run on it; without one boundary the two can read the
-    /// same old list and the last write drops the other's rule. Held across
-    /// the read and the write, and across the skip's write of its lines; never
-    /// across the skip's removal, which waits for a scan (#617), or a rescan.
+    /// Serializes this app's `.stignore` read-modify-writes, on and off the main
+    /// actor, so none drops another's rule (#184). Held over the skip's write of
+    /// its lines, never over its removal, which waits for a scan, or a rescan.
     private nonisolated static let ignoreRulesLock = OSAllocatedUnfairLock()
 
     /// Read, transform and write a folder's `.stignore` under the ignore
@@ -3905,11 +3902,9 @@ final class SyncthingManager {
 
     // MARK: - Skip Family
 
-    /// The second line VaultSync 3.0.1 and older wrote for a skipped note,
-    /// beside the note's path as is: Sync Filters still shows such a pair as
-    /// one entry. The skip itself writes the lines the bridge builds (#617).
-    /// Example: "Personal/diary.md" -> "Personal/diary.sync-conflict-*".
-    /// Files with no extension: "Makefile" -> "Makefile.sync-conflict-*".
+    /// The copies line VaultSync 3.0.1 and older wrote beside a note's path, which
+    /// Sync Filters still pairs with it (#617): "Personal/diary.md" ->
+    /// "Personal/diary.sync-conflict-*", "Makefile" -> "Makefile.sync-conflict-*".
     nonisolated static func conflictGlob(forOriginalPath originalPath: String) -> String {
         // Defensive: empty / root-equivalent inputs cannot have meaningful conflict copies.
         // Return the input unchanged so callers (e.g. group()) treat it as a singleton.
@@ -3928,17 +3923,9 @@ final class SyncthingManager {
         return "\(parent)/\(glob)"
     }
 
-    /// "Always skip on this iPhone": write the note's filter lines, remove the
-    /// copies they ignore, then refresh the conflict cache (#604, #617; the
-    /// steps are in decision 108 and `docs/sync-filters-ux.md` section 6).
-    /// Returns:
-    ///   - `error`: a user-facing error if a step failed; check
-    ///     `removedConflicts` to see how many copies were actually deleted
-    ///     before the failure. The skip's lines can stay written only when
-    ///     taking them out failed too.
-    ///   - `removedConflicts`: the number of on-disk conflict-copy files that were deleted.
-    ///   - `refusal`: the bridge refused for the note's state (#604) or for
-    ///     the filter lines (#617).
+    /// "Always skip on this iPhone" (decision 108): write the note's filter lines,
+    /// remove the copies they ignore, refresh the conflict cache. `removedConflicts`
+    /// counts removals before any error; lines stay only if their take-out failed.
     @discardableResult
     func skipFileAndCleanupConflicts(folderID: String, originalPath: String) async -> (error: SyncUserError?, removedConflicts: Int, refusal: SyncBridgeService.ConflictRefusal?) {
         // The filter write, the removal's scan and the removal block on disk and

@@ -146,10 +146,9 @@ func skipFilterPair(line string) (notePath, copies string, ok bool) {
 	return notePath, copies, true
 }
 
-// SkipFilterPairForLine lets Sync Filters show the skip's two lines as one
-// entry: for a line that is exactly the first line the skip writes, it
-// answers {"path": the note's path, "copies": the second line the skip writes
-// with it}; for any other line, "". It reads nothing and takes no lock.
+// SkipFilterPairForLine answers {"path", "copies"} for a line that is exactly
+// the first line the skip writes, and "" for any other, so Sync Filters can
+// show the pair as one entry. It reads nothing and takes no lock.
 func SkipFilterPairForLine(line string) string {
 	notePath, copies, ok := skipFilterPair(line)
 	if !ok {
@@ -185,11 +184,9 @@ type skipFilterEntry struct {
 	regular bool
 }
 
-// skipFilterReach lists the entries whose filtering the skip's two lines can
-// change: those of the note's directory, and those of every directory whose
-// path differs from it only in case or Unicode normalization, which the
-// filters of macOS and iOS do not tell apart. listDir lists one directory by
-// its folder-relative path ("" is the folder's root).
+// skipFilterReach lists the entries the skip's lines can newly filter: the
+// note's directory and every directory differing from it only in case or
+// normalization, which macOS and iOS fold. listDir lists a relative path.
 func skipFilterReach(noteDir string, listDir func(rel string) ([]os.DirEntry, error)) ([]skipFilterEntry, error) {
 	dirs := []string{""}
 	if noteDir != "" {
@@ -226,10 +223,9 @@ func skipFilterReach(noteDir string, listDir func(rel string) ([]os.DirEntry, er
 	return reach, nil
 }
 
-// skipFilterSameUnderFold reports whether the filters of a platform that
-// folds case can take two names for one: the matcher's own rule on macOS and
-// iOS (decomposed, then strings.ToLower), and Unicode's simple case folding
-// beside it. A wider rule only adds entries to the check.
+// skipFilterSameUnderFold reports whether case-folding filters can take a and
+// b for one name: the matcher's rule on macOS and iOS (NFD, then ToLower) or
+// Unicode simple folding; the wider rule only adds entries to the check.
 func skipFilterSameUnderFold(a, b string) bool {
 	a, b = norm.NFD.String(a), norm.NFD.String(b)
 	return strings.ToLower(a) == strings.ToLower(b) || strings.EqualFold(a, b)
