@@ -34,6 +34,7 @@
 - Every connected device that announced the folder is offered again in the same commit, so one accept shares the vault with all of them.
 - What the tests show (`TestIssue341_…` in `go/bridge`), against the peer built from the pinned module and against stock Syncthing 2.1.7 and 1.30.0 — a Hub on either line takes the replayed offer's accept on the connection that is up:
   - The offer is there when `RemoveFolder` returns, also for five vaults removed one after another.
+  - A vault shared with two devices is offered by both, and one accept shares it with both and syncs with each on the connection that was up before the removal (`TestIssue341_AVaultSharedWithTwoDevicesIsOfferedByBoth`). With a relay as the only path, the offer, the accept and the sync run on the relay connection set up first (`TestIssue341_OverARelay`).
   - The other vault syncs both ways after the removal, and the vault accepted again syncs on the same connection: the peer reports the connection it set up before the removal.
   - Until the tap, neither side logs an index received for the folder, download progress or a pull of it, while the peer changes it. After the tap, both do.
   - In every case the tests run — the peer stops sharing or pauses the folder, before the removal or once the offer is back — what is pending afterwards is what a fresh connection shows. That also holds when it stops sharing in the instant between the replay's read and its write: the handler of its new announcement waits for the replay and expires what it wrote.
