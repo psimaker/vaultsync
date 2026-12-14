@@ -8,9 +8,9 @@ import Testing
 struct DiagnosticsControlledDownloadRuntimeTests {
     @Test("Production response protocol matches the cross-language M6 golden vectors")
     func productionGoldenVectors() throws {
-        let m5 = try M5UploadFixtureLoader.load()
-        let m6 = try M6ResponseFixtureLoader.load()
-        let golden = try M6ResponseGoldenMessages.make(m5: m5, m6: m6)
+        let m5 = try UploadContractFixtureLoader.load()
+        let m6 = try ResponseContractFixtureLoader.load()
+        let golden = try ResponseContractGoldenMessages.make(m5: m5, m6: m6)
         let appKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: m5.appSeedHex))
         let helperKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: m5.helperSeedHex))
         var record = makeRuntimeRecord(
@@ -33,7 +33,7 @@ struct DiagnosticsControlledDownloadRuntimeTests {
         #expect(response.type == .responseArtifact)
         #expect(response.digest == (try Data(m1Hex: m6.responseDigestHex)))
 
-        let upload = try M5UploadGoldenMessages.make(m5)
+        let upload = try UploadContractGoldenMessages.make(m5)
         let goldenRequest = try DiagnosticsUploadProtocol.decode(upload.request, record: record)
         let goldenQuery = try DiagnosticsUploadProtocol.decode(upload.query, record: record)
         let operationID = try Data(m1Hex: m5.operationIdHex)
@@ -114,7 +114,7 @@ struct DiagnosticsControlledDownloadRuntimeTests {
         }
         _ = try store.installationCredential()
 
-        let m5 = try M5UploadFixtureLoader.load()
+        let m5 = try UploadContractFixtureLoader.load()
         let appSeed = try Data(m1Hex: m5.appSeedHex)
         let helperKey = try Curve25519.Signing.PrivateKey(
             rawRepresentation: Data(m1Hex: m5.helperSeedHex)

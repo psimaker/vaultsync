@@ -99,7 +99,7 @@ struct Issue552MergeConsentBindingTests {
         #expect(afterTheYes(for: "/Obsidian/Notes", decision) == .changed(targetName: earlierName, holdsFiles: true))
     }
 
-    @Test("Another folder was selected while the question was open: the yes opens nothing under it (decision 060)")
+    @Test("You gave VaultSync access to another folder while the question was open: the yes opens nothing under it (decision 060)")
     func aYesUnderAnotherSelectedFolder() {
         let decision = decide(
             root: "/Other",
@@ -110,7 +110,7 @@ struct Issue552MergeConsentBindingTests {
         #expect(afterTheYes(for: "/Obsidian/Notes", decision) == .changed(targetName: "Notes", holdsFiles: true))
     }
 
-    @Test("The selected folder spelled in another Unicode form or case: the yes is for the bytes the question named")
+    @Test("The folder you gave VaultSync access to, spelled in another Unicode form or case: the yes is for the bytes the question named")
     func anotherSpellingOfTheSelectedFolder() {
         let composed = "/Obsidian/Caf" + String(Unicode.Scalar(0xE9 as UInt32)!)
         let decomposed = "/Obsidian/Cafe" + String(Unicode.Scalar(0x301 as UInt32)!)
@@ -127,7 +127,7 @@ struct Issue552MergeConsentBindingTests {
         #expect(afterTheYes(for: question, same) == .holds)
     }
 
-    @Test("A recorded target chosen under another selected folder: the yes for its path opens it")
+    @Test("A recorded target chosen while VaultSync had access to another folder: the yes for its path opens it")
     func aYesForAnUnconsentedRecordedTarget() {
         let listings = ["/Obsidian/Personal": ["a.md"]]
         #expect(decide(manualTarget: "Personal", listings: listings)
@@ -433,7 +433,7 @@ extension EngineBridgeSuites {
         }
 
         @MainActor
-        @Test("Recorded consent under this selected folder syncs the share in its own target, with no question")
+        @Test("Recorded consent under the folder you gave VaultSync access to syncs the share in its own target, with no question")
         func recordedConsentNeedsNoQuestion() async throws {
             let rig = try Rig()
             defer { rig.tearDown() }
