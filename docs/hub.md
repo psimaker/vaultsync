@@ -715,8 +715,11 @@ longer want to go back.
 stay as they are on the Hub and on your devices: Syncthing 1.x scans the
 vaults again and keeps them. A device you paired since the move is not in the
 copy, so the Hub's Syncthing no longer knows it and refuses its connection.
-Pair it again with a new pairing code, and its vault syncs with the Hub as
-before.
+Pairing it again in VaultSync does not bring back a vault that is still on the
+device. In the Hub's Syncthing Web UI (see [Ports](#ports) for how to reach
+it), add the device, which waits there as a pending device, and share each of
+its vaults with it again: what changed on either side meanwhile then syncs,
+deletions too.
 
 ```sh
 cd /srv/vaultsync
