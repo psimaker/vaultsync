@@ -1,4 +1,6 @@
-# 065 — The inherited tint is the text token; fills name the brand teal
+# 065 — The inherited tint uses the text color token
+
+**Status.** Accepted.
 
 **Context.** The app set its root tint, and the `AccentColor` asset, to `vaultAccent`, the brand teal. Whatever inherits the tint draws it as text: toolbar buttons (Done, Cancel), the back button on iOS 18, the selected tab's label, links, menu glyphs, alert buttons. As text the brand teal measures 4.4:1 on white, short of WCAG AA; decision 044 already moved every text in the kit to `vaultAccentText`, but the inherited tint still handed the brand teal to everything not styled by hand.
 

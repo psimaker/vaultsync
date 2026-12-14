@@ -3,18 +3,18 @@ import Foundation
 import Testing
 @testable import VaultSync
 
-@Suite("D024 foreground upload-only contract (M5)")
-struct DiagnosticsUploadM5Tests {
+@Suite("Diagnostics upload check: request, query, and attestation contract")
+struct DiagnosticsUploadContractTests {
     @Test("Go and Swift reproduce the exact request, query, and attestation bytes")
     func crossLanguageGoldenBytes() throws {
-        let fixture = try M5UploadFixtureLoader.load()
-        let golden = try M5UploadGoldenMessages.make(fixture)
+        let fixture = try UploadContractFixtureLoader.load()
+        let golden = try UploadContractGoldenMessages.make(fixture)
         #expect(golden.request.m1Hex == fixture.requestMessageHex)
         #expect(golden.query.m1Hex == fixture.queryMessageHex)
         #expect(golden.attestation.m1Hex == fixture.attestationMessageHex)
 
         let active = try makeActive(fixture: fixture, golden: golden)
-        let attestation = try M5UploadMessage.decode(
+        let attestation = try UploadContractMessage.decode(
             golden.attestation,
             appPublicKey: active.appPublicKey,
             helperPublicKey: active.helperPublicKey
@@ -28,15 +28,15 @@ struct DiagnosticsUploadM5Tests {
         #expect(attestation.body.m1Hex == fixture.attestationBodyHex)
         #expect(attestation.digest.m1Hex == fixture.attestationDigestHex)
         #expect(try attestation.bytes(255, count: 64).m1Hex == fixture.attestationSignatureHex)
-        try M5UploadMessage.validateUploadChain(
+        try UploadContractMessage.validateUploadChain(
             request: active.request, query: active.query, attestation: attestation
         )
     }
 
     @Test("Production parser accepts the exact Go vectors and preserves upload-only evidence")
     func productionWireAndAcceptance() throws {
-        let fixture = try M5UploadFixtureLoader.load()
-        let golden = try M5UploadGoldenMessages.make(fixture)
+        let fixture = try UploadContractFixtureLoader.load()
+        let golden = try UploadContractGoldenMessages.make(fixture)
         let record = try makeProductRecord(fixture)
         let request = try DiagnosticsUploadProtocol.decode(golden.request, record: record)
         let query = try DiagnosticsUploadProtocol.decode(golden.query, record: record)
@@ -82,8 +82,8 @@ struct DiagnosticsUploadM5Tests {
 
     @Test("Production request creation is exclusive, confined, and collision-safe")
     func productionImmutableRequestStore() throws {
-        let fixture = try M5UploadFixtureLoader.load()
-        let golden = try M5UploadGoldenMessages.make(fixture)
+        let fixture = try UploadContractFixtureLoader.load()
+        let golden = try UploadContractGoldenMessages.make(fixture)
         let installation = try Data(m1Hex: fixture.installationBindingHex)
         let operationID = try Data(m1Hex: fixture.operationIdHex)
         let components = try DiagnosticsNamespaceProtocol.operationRequestComponents(
@@ -130,13 +130,13 @@ struct DiagnosticsUploadM5Tests {
 
     @Test("Only a pinned local response for the exact active query sets upload")
     func exactPinnedAcceptanceOnly() throws {
-        let fixture = try M5UploadFixtureLoader.load()
-        let golden = try M5UploadGoldenMessages.make(fixture)
+        let fixture = try UploadContractFixtureLoader.load()
+        let golden = try UploadContractGoldenMessages.make(fixture)
         let active = try makeActive(fixture: fixture, golden: golden)
-        let exact = M5MockLocalChannelResponse(
+        let exact = UploadContractMockLocalChannelResponse(
             pinned: true, exactQuery: golden.query, category: .signedBytes(golden.attestation)
         )
-        var model = M5UploadAcceptanceModel(active: active)
+        var model = UploadContractAcceptanceModel(active: active)
         model.accept(exact, now: fixture.attestationIssuedAt)
         #expect(model.phase == .completed)
         #expect(model.evidence.uploadObserved)
@@ -147,7 +147,7 @@ struct DiagnosticsUploadM5Tests {
         model.accept(exact, now: fixture.attestationIssuedAt)
         #expect(model.evidence == before)
 
-        let weakResponses: [M5MockLocalChannelResponse] = [
+        let weakResponses: [UploadContractMockLocalChannelResponse] = [
             .init(pinned: false, exactQuery: golden.query, category: .signedBytes(golden.attestation)),
             .init(pinned: true, exactQuery: Data(repeating: 0x91, count: golden.query.count), category: .signedBytes(golden.attestation)),
             .init(pinned: true, exactQuery: golden.query, category: .pending),
@@ -156,7 +156,7 @@ struct DiagnosticsUploadM5Tests {
             .init(pinned: true, exactQuery: golden.query, category: .timestamp(fixture.attestationIssuedAt)),
         ]
         for response in weakResponses {
-            var isolated = M5UploadAcceptanceModel(active: active)
+            var isolated = UploadContractAcceptanceModel(active: active)
             isolated.accept(response, now: fixture.attestationIssuedAt)
             #expect(isolated.phase == .checking)
             #expect(!isolated.evidence.uploadObserved)
@@ -167,27 +167,27 @@ struct DiagnosticsUploadM5Tests {
 
     @Test("Replay, wrong signatures, wrong clocks, and terminal operations never upgrade")
     func negativeAndTerminalCases() throws {
-        let fixture = try M5UploadFixtureLoader.load()
-        let golden = try M5UploadGoldenMessages.make(fixture)
+        let fixture = try UploadContractFixtureLoader.load()
+        let golden = try UploadContractGoldenMessages.make(fixture)
         let active = try makeActive(fixture: fixture, golden: golden)
         var mutated = golden.attestation
         mutated[mutated.index(before: mutated.endIndex)] ^= 0x01
-        var invalid = M5UploadAcceptanceModel(active: active)
+        var invalid = UploadContractAcceptanceModel(active: active)
         invalid.accept(
             .init(pinned: true, exactQuery: golden.query, category: .signedBytes(mutated)),
             now: fixture.attestationIssuedAt
         )
         #expect(!invalid.evidence.uploadObserved)
 
-        var stale = M5UploadAcceptanceModel(active: active)
+        var stale = UploadContractAcceptanceModel(active: active)
         stale.accept(
             .init(pinned: true, exactQuery: golden.query, category: .signedBytes(golden.attestation)),
             now: fixture.expiresAt + 121
         )
         #expect(!stale.evidence.uploadObserved)
 
-        for terminal in [M5UploadPhase.cancelled, .timedOut, .interrupted] {
-            var model = M5UploadAcceptanceModel(active: active)
+        for terminal in [UploadContractPhase.cancelled, .timedOut, .interrupted] {
+            var model = UploadContractAcceptanceModel(active: active)
             switch terminal {
             case .cancelled: model.cancel()
             case .timedOut: model.timeout()
@@ -203,7 +203,7 @@ struct DiagnosticsUploadM5Tests {
             #expect(!model.evidence.uploadObserved)
         }
 
-        var restarted = M5UploadAcceptanceModel(active: active)
+        var restarted = UploadContractAcceptanceModel(active: active)
         restarted.appRestart()
         #expect(restarted.phase == .interrupted)
         #expect(restarted.active == nil)
@@ -216,19 +216,19 @@ struct DiagnosticsUploadM5Tests {
 
     @Test("Cross-device clock skew is bounded but never used as causal evidence")
     func crossClockSkewUsesDigestCausality() throws {
-        let fixture = try M5UploadFixtureLoader.load()
-        let golden = try M5UploadGoldenMessages.make(fixture)
+        let fixture = try UploadContractFixtureLoader.load()
+        let golden = try UploadContractGoldenMessages.make(fixture)
         let active = try makeActive(fixture: fixture, golden: golden)
-        let skewedBytes = try M5UploadGoldenMessages.makeHelperClockBehindAttestation(
+        let skewedBytes = try UploadContractGoldenMessages.makeHelperClockBehindAttestation(
             fixture: fixture, request: active.request, query: active.query
         )
-        let skewed = try M5UploadMessage.decode(
+        let skewed = try UploadContractMessage.decode(
             skewedBytes, appPublicKey: active.appPublicKey, helperPublicKey: active.helperPublicKey
         )
         try active.request.validateClock(now: fixture.requestIssuedAt)
         try active.query.validateClock(now: fixture.requestIssuedAt)
         try skewed.validateClock(now: fixture.requestIssuedAt)
-        try M5UploadMessage.validateUploadChain(
+        try UploadContractMessage.validateUploadChain(
             request: active.request, query: active.query, attestation: skewed
         )
         #expect(try skewed.uint(12) < active.request.uint(12))
@@ -237,12 +237,12 @@ struct DiagnosticsUploadM5Tests {
 
     @Test("Tuple evidence is isolated and cleanup is orthogonal")
     func tupleAndCleanupIsolation() throws {
-        let fixture = try M5UploadFixtureLoader.load()
-        let golden = try M5UploadGoldenMessages.make(fixture)
+        let fixture = try UploadContractFixtureLoader.load()
+        let golden = try UploadContractGoldenMessages.make(fixture)
         let active = try makeActive(fixture: fixture, golden: golden)
-        var first = M5UploadAcceptanceModel(active: active)
-        var second = M5UploadAcceptanceModel(active: active)
-        let response = M5MockLocalChannelResponse(
+        var first = UploadContractAcceptanceModel(active: active)
+        var second = UploadContractAcceptanceModel(active: active)
+        let response = UploadContractMockLocalChannelResponse(
             pinned: true, exactQuery: golden.query, category: .signedBytes(golden.attestation)
         )
         first.accept(response, now: fixture.attestationIssuedAt)
@@ -266,15 +266,15 @@ struct DiagnosticsUploadM5Tests {
     func randomPayloadAndBoundedPolling() throws {
         var firstGenerator = SystemRandomNumberGenerator()
         var secondGenerator = SystemRandomNumberGenerator()
-        let first = M5UploadTestPayload.random(using: &firstGenerator)
-        let second = M5UploadTestPayload.random(using: &secondGenerator)
+        let first = UploadContractTestPayload.random(using: &firstGenerator)
+        let second = UploadContractTestPayload.random(using: &secondGenerator)
         #expect(first.count == 256)
         #expect(second.count == 256)
         #expect(first != second)
-        #expect(M5BoundedPollModel.delays == [2, 4, 8, 16, 30, 60, 120, 120])
-        #expect(M5BoundedPollModel.categories(Array(repeating: .pending, count: 32)).count == 8)
+        #expect(UploadContractBoundedPollModel.delays == [2, 4, 8, 16, 30, 60, 120, 120])
+        #expect(UploadContractBoundedPollModel.categories(Array(repeating: .pending, count: 32)).count == 8)
 
-        var limiter = M5AppOperationLimiter()
+        var limiter = UploadContractAppOperationLimiter()
         let firstStarted = limiter.begin(tuple: "app/server/folder-a/helper/epochs")
         let duplicateStarted = limiter.begin(tuple: "app/server/folder-a/helper/epochs")
         let secondStarted = limiter.begin(tuple: "app/server/folder-b/helper/epochs")
@@ -290,13 +290,13 @@ struct DiagnosticsUploadM5Tests {
 
     @Test("Canonical parser rejects every truncation and arbitrary input stays fail-closed")
     func parserNegativeProperty() throws {
-        let fixture = try M5UploadFixtureLoader.load()
-        let golden = try M5UploadGoldenMessages.make(fixture)
+        let fixture = try UploadContractFixtureLoader.load()
+        let golden = try UploadContractGoldenMessages.make(fixture)
         let active = try makeActive(fixture: fixture, golden: golden)
         for message in [golden.request, golden.query, golden.attestation] {
             for length in 0..<message.count {
                 #expect(throws: (any Error).self) {
-                    _ = try M5UploadMessage.decode(
+                    _ = try UploadContractMessage.decode(
                         message.prefix(length),
                         appPublicKey: active.appPublicKey,
                         helperPublicKey: active.helperPublicKey
@@ -306,7 +306,7 @@ struct DiagnosticsUploadM5Tests {
             var trailing = message
             trailing.append(0)
             #expect(throws: (any Error).self) {
-                _ = try M5UploadMessage.decode(
+                _ = try UploadContractMessage.decode(
                     trailing,
                     appPublicKey: active.appPublicKey,
                     helperPublicKey: active.helperPublicKey
@@ -314,11 +314,11 @@ struct DiagnosticsUploadM5Tests {
             }
         }
 
-        var generator = M5DeterministicGenerator(state: 0x024)
+        var generator = UploadContractDeterministicGenerator(state: 0x024)
         for _ in 0..<1_000 {
             let count = Int.random(in: 0...512, using: &generator)
             let bytes = Data((0..<count).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
-            _ = try? M5UploadMessage.decode(
+            _ = try? UploadContractMessage.decode(
                 bytes,
                 appPublicKey: active.appPublicKey,
                 helperPublicKey: active.helperPublicKey
@@ -328,7 +328,7 @@ struct DiagnosticsUploadM5Tests {
 
     @Test("Product upload runtime remains isolated from response, durable state, and external systems")
     func privacyAndProductBoundary() throws {
-        let fixture = try M5UploadFixtureLoader.load()
+        let fixture = try UploadContractFixtureLoader.load()
         let testDirectory = URL(fileURLWithPath: "\(#filePath)").deletingLastPathComponent()
         let productDirectory = testDirectory.deletingLastPathComponent().appendingPathComponent("VaultSync", isDirectory: true)
         let enumerator = FileManager.default.enumerator(
@@ -408,23 +408,23 @@ struct DiagnosticsUploadM5Tests {
     }
 
     private func makeActive(
-        fixture: M5UploadFixture,
-        golden: M5UploadGoldenMessages
-    ) throws -> M5ActiveUpload {
+        fixture: UploadContractFixture,
+        golden: UploadContractGoldenMessages
+    ) throws -> UploadContractActiveUpload {
         let appPrivate = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: fixture.appSeedHex))
         let helperPrivate = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: fixture.helperSeedHex))
-        let request = try M5UploadMessage.decode(
+        let request = try UploadContractMessage.decode(
             golden.request,
             appPublicKey: appPrivate.publicKey,
             helperPublicKey: helperPrivate.publicKey
         )
-        let query = try M5UploadMessage.decode(
+        let query = try UploadContractMessage.decode(
             golden.query,
             appPublicKey: appPrivate.publicKey,
             helperPublicKey: helperPrivate.publicKey
         )
-        try M5UploadMessage.validateRequestAndQuery(request, query)
-        return M5ActiveUpload(
+        try UploadContractMessage.validateRequestAndQuery(request, query)
+        return UploadContractActiveUpload(
             request: request,
             query: query,
             appPublicKey: appPrivate.publicKey,
@@ -432,7 +432,7 @@ struct DiagnosticsUploadM5Tests {
         )
     }
 
-    private func makeProductRecord(_ fixture: M5UploadFixture) throws -> DiagnosticsPairingRecord {
+    private func makeProductRecord(_ fixture: UploadContractFixture) throws -> DiagnosticsPairingRecord {
         let appSeed = try Data(m1Hex: fixture.appSeedHex)
         let helperSeed = try Data(m1Hex: fixture.helperSeedHex)
         let appKey = try Curve25519.Signing.PrivateKey(rawRepresentation: appSeed)
@@ -480,7 +480,7 @@ struct DiagnosticsUploadM5Tests {
     }
 }
 
-private struct M5DeterministicGenerator: RandomNumberGenerator {
+private struct UploadContractDeterministicGenerator: RandomNumberGenerator {
     var state: UInt64
 
     mutating func next() -> UInt64 {

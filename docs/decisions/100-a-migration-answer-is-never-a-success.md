@@ -1,4 +1,6 @@
-# 100 — An answer from Syncthing's database migration is never a success: the Hub's service waits through it, a question ends at once
+# 100 — A database-migration answer from Syncthing never counts as success
+
+**Status.** Accepted.
 
 **Context.** When Syncthing's database takes longer than 5 s to open at a start, a temporary server stands on the GUI port until it is open. It answers every request — any path, any method — with HTTP 200, `text/plain`, the line `*** Database migration in progress ***` and the engine's log so far, which names folders and paths (`cmd/syncthing`, `migratingAPI`). Two starts bring it:
 

@@ -1,4 +1,6 @@
-# 047 — The Hub proves a vault empty before it says so; unknown is -1
+# 047 — The Hub reports a vault empty only after proving it
+
+**Status.** Accepted. Amends 046.
 
 **Context.** Devices decide from the Hub's file count whether a folder that already holds files may join a vault (`join.AcceptShare`: 0 = the local content becomes the first copy, > 0 = refused, < 0 = refused as unknown); the desktop agent's new-vault evidence (046) requires 0 right after the create and again before the add. Syncthing's local count is 0 for an empty folder *and* for one whose first scan has not finished, it omits files other devices announced but the Hub has not downloaded, and the catalogue left 0 when the status could not be read (#214).
 

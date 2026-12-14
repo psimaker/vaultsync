@@ -1,12 +1,12 @@
-# 023 — Diagnostics namespace and least-privilege access
+# 023 — Diagnostics files stay in one visible, app-owned namespace
 
-**Status:** Proposed design; not implemented, not independently reviewed, and not approved for runtime use. Human security and product approval is required. This decision creates no directory, manifest, mount, ACL, artifact, tombstone, credential, endpoint, installer change, or rollout.
+**Status.** Accepted. Amended by 025. Shipped as Controlled Diagnostics in VaultSync 2.0.0; the text was written before that release.
 
 ## Scope and invariants
 
-This decision supplies the namespace/access milestone required by [Decision 021](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md). It applies only after separate mutual pairing and canonical-contract decisions are approved. Trigger v1, Cloud Relay, APNs, StoreKit, Syncthing folder configuration, existing paths, mappings, ignores, versioning, backups, and user data remain unchanged.
+This is the namespace/access decision required by [Decision 021](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md). It applies only after separate mutual pairing and canonical-contract decisions are made. Trigger v1, Cloud Relay, APNs, StoreKit, Syncthing folder configuration, existing paths, mappings, ignores, versioning, backups, and user data remain unchanged.
 
-These invariants — including the prohibition on automatic Syncthing configuration changes and the rejection of vault-wide access — confine the diagnostics capability only. They neither authorize nor constrain a future, separately decided capability that legitimately manages Syncthing configuration under its own reviewed threat model; such a capability must neither inherit nor weaken the boundaries defined here.
+These invariants — including the prohibition on automatic Syncthing configuration changes and the rejection of vault-wide access — confine the diagnostics capability only. They neither authorize nor constrain a future, separately decided capability that legitimately manages Syncthing configuration under its own threat model; such a capability must neither inherit nor weaken the boundaries defined here.
 
 - The exact visible namespace name is **`VaultSync Diagnostics`** at the root of one explicitly selected Syncthing folder.
 - Namespace enablement is a separate, explicit app-and-operator action. App/helper upgrade, pairing, launch, onboarding, silent push, background execution, or Relay activity never creates it.
@@ -214,7 +214,7 @@ Live TTL and cleanup do not erase backups, snapshots, Syncthing `.stversions`, r
 | Key-rotation manifests | Eight retained immutable epochs. |
 | Authorization-epoch records | Eight retained immutable records after the initial authorization. |
 
-The canonical contract sets TTL, skew, rate, retry, and HTTP-body limits. Namespace limits cannot be raised by network input or capability negotiation; a later version requires a new reviewed decision.
+The canonical contract sets TTL, skew, rate, retry, and HTTP-body limits. Namespace limits cannot be raised by network input or capability negotiation; a later version requires a new decision.
 
 ## Cleanup and lifecycle
 
@@ -261,7 +261,7 @@ Operational logs, telemetry, crash reports, and support bundles omit folder/Devi
 | Helper/app crash or downgrade | No proof resume; bounded authenticated cleanup only; root/credentials persist. |
 | Cleanup entry explosion | Stop at hard scan limits and report cleanup failed; no unbounded loop or broad deletion. |
 
-## Required tests before implementation approval
+## Required tests
 
 - Cross-language deterministic-CBOR golden bytes and signature/digest-chain fixtures for enablement, root, helper epochs, initial authorization, authorization epochs, app/helper key rotation, and TLS-pin state changes.
 - Namespace absent/create race, pre-existing file/directory, valid and invalid manifests, copied/forked roots, stable installation bindings, multiple installations, exhausted authorization/rotation epochs, and collision UX.
@@ -274,9 +274,9 @@ Operational logs, telemetry, crash reports, and support bundles omit folder/Devi
 - Privacy snapshots proving identifiers, paths, names, artifacts, correlation values, and raw bodies stay out of logs, durable result stores, and Cloud Relay.
 - Old/new app × old/new helper, both downgrades, multiple folders/homeservers, and unsupported deployments without any existing-user mutation.
 
-## Human approval required
+## Design choices
 
-Review must explicitly approve or reject each of these choices before implementation:
+Decision 025 accepts each of these choices:
 
 1. The exact visible root name `VaultSync Diagnostics` and its unavoidable visibility in Obsidian, Files, peers, backups, versions, and tombstones.
 2. Helper-side explicit creation by a local privileged installer step, followed by an exact-subdirectory runtime mount/ACL and no parent-vault access.
@@ -286,14 +286,14 @@ Review must explicitly approve or reject each of these choices before implementa
 6. The fixed scan/file/install/rotation limits and conflict behavior that leaves all unexpected content untouched.
 7. Explicit disable/rollback behavior that removes no user data, namespace root, or credentials automatically.
 
-Approval of this document still does not approve credentials/pairing, the canonical operation contract, a probe, packaging changes, helper rollout, or app implementation.
+Decision 022 covers credentials and pairing, and decision 024 the canonical operation contract.
 
 ## Result
 
-The proposed design can confine a future helper to a visible, authenticated app-owned namespace without granting runtime access to user notes. That claim is conditional on real per-platform installer, ACL, subdirectory-mount, path-race, ignore, backup, conflict, tombstone, and rollback evidence. Until human review accepts those tradeoffs and every supported deployment proves confinement, Decision 021 remains blocked and the current helper stays config-read-only/Trigger-v1-only.
+The proposed design can confine a future helper to a visible, authenticated app-owned namespace without granting runtime access to user notes. That claim is conditional on real per-platform installer, ACL, subdirectory-mount, path-race, ignore, backup, conflict, tombstone, and rollback evidence.
 
 ## Links
 
 - [Decision 019 — Relay evidence stays layered](019-relay-proof-hierarchy.md)
 - [Decision 020 — Sync-path proof requires correlated evidence](020-sync-path-proof-requires-correlated-evidence.md)
-- [Decision 021 — Capability-negotiated helper contract](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md)
+- [Decision 021 — Claim a roundtrip only through a negotiated helper contract](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md)

@@ -1,11 +1,11 @@
-# vaultsync — the VaultSync desktop agent
+# vaultsync — VaultSync for Mac and Linux
 
 One program that turns a Mac or a Linux computer into a VaultSync device: it
 installs its own pinned Syncthing, pairs with a VaultSync Hub by code and
 keeps Obsidian vaults in sync as a background service. A second program,
 `vaultsync-tray`, is its menu-bar icon.
 
-User documentation: [`docs/hub.md`](../docs/hub.md#desktop-agent-macos-and-linux).
+User documentation: [`docs/hub.md`](../docs/hub.md#vaultsync-for-mac-and-linux).
 Design records: [046](../docs/decisions/046-desktop-agent-pinned-syncthing-child.md)
 (the agent), [048](../docs/decisions/048-tray-separate-process-fyne-systray.md)
 and [050](../docs/decisions/050-tray-asks-through-the-desktops-dialogs.md)
@@ -66,7 +66,7 @@ says that VaultSync is not set up, while `vaultsync status` in setup's shell
 answers. `systemctl --user cat vaultsync` names the folder after
 `--state-dir`; start the menu-bar app with it, from a terminal or an
 autostart entry, as
-[`docs/hub.md`](../docs/hub.md#desktop-agent-macos-and-linux) shows.
+[`docs/hub.md`](../docs/hub.md#vaultsync-for-mac-and-linux) shows.
 
 ## Run the tests
 

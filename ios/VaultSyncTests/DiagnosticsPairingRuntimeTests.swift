@@ -4,8 +4,8 @@ import Security
 import Testing
 @testable import VaultSync
 
-@Suite("Controlled diagnostics app runtime (M3)", .serialized)
-struct DiagnosticsAppRuntimeM3Tests {
+@Suite("Controlled diagnostics runtime: pairing, credentials, and namespace", .serialized)
+struct DiagnosticsPairingRuntimeTests {
     @Test("Production pairing decoder accepts every Decision 022 golden and rejects tampering")
     func productionPairingGoldens() throws {
         let fixture = try loadDiagnosticsHexFixture(named: "diagnostics-pairing-m3")
@@ -1056,7 +1056,7 @@ struct DiagnosticsAppRuntimeM3Tests {
         #expect(!DiagnosticsPinnedTransport.isCanonicalIPAddress("2001:0db8::1"))
     }
 
-    @Test("Pinned transport accepts only the four fixed M3 control paths")
+    @Test("Pinned transport accepts only the four fixed control paths")
     func fixedTransportPaths() async throws {
         let transport = try DiagnosticsPinnedTransport(
             host: "127.0.0.1",

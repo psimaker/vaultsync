@@ -1,4 +1,6 @@
-# 037 — Hub storage layout and configuration rules
+# 037 — Keep Hub data in plain bind mounts, and never move or remove a folder
+
+**Status.** Accepted. Amended by 094 and 099.
 
 **Context.** The Hub is a Docker Compose stack that users install with one link and must be able to back up, inspect and move without help. It changes Syncthing's configuration on the user's behalf, which is exactly where the app's data-safety doctrine applies.
 

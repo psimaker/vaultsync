@@ -1,4 +1,6 @@
-# 089 — A vault's label is cleaned where it comes in, counted in characters, and never cut
+# 089 — Clean a vault's label on input and never cut it
+
+**Status.** Accepted. Amends 061.
 
 **Context.** A vault's label is set on the Hub: by its operator (`vault create`, `vault adopt`, Syncthing's own settings) or by a paired device that started the vault with `--create`. The Hub stores a name it creates as it was sent, and it resolves a selector by ID or by label without regard to case (`findVaultByLabel`). Decision 061 cleaned the names that cross a pairing, but not a label. #320 found:
 - The pairing client handed labels out as they came.

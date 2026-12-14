@@ -61,10 +61,9 @@ default route, when that is a private one — or when you name it: pass
 say), or `--no-qr` when your terminal cannot draw the QR code.
 
 **Mac or Linux computer** — run the same link and choose **1) Obsidian
-device**. It installs VaultSync for Mac and Linux, the desktop agent
-`vaultsync` that brings its own Syncthing (see
-[Desktop agent](#desktop-agent-macos-and-linux) below), from its newest
-release — checked against the release's `SHA256SUMS` — and runs its setup,
+device**. It installs VaultSync for Mac and Linux, the desktop app that
+brings its own Syncthing ([details below](#vaultsync-for-mac-and-linux)),
+from its newest release — checked against the release's `SHA256SUMS` — and runs its setup,
 which asks for the code and the vault. On a Mac — from `desktop-v0.2.0`
 on — it installs the app **VaultSync for Mac** into Applications (into
 `~/Applications` when your account cannot write to Applications or another
@@ -119,7 +118,9 @@ offers **Reconnect with Hub** instead (it re-adds the Hub as a device if it was
 removed). The Device ID way (Add Device) keeps working; a Hub's QR code scanned
 there offers **Add Hub** instead.
 
-## Desktop agent (macOS and Linux)
+<a id="desktop-agent-macos-and-linux"></a>
+
+## VaultSync for Mac and Linux
 
 `vaultsync` is one program that turns a Mac or a Linux computer into a
 VaultSync device: it installs its own Syncthing, pairs with your Hub by code
@@ -659,7 +660,8 @@ release of the line too.
 
 ### Move your Hub to Syncthing 2.x
 
-This is for a Hub that follows the 1.x line (above). Syncthing 2.x converts
+This is for a Hub that follows the 1.x line (see
+[Which Syncthing your Hub runs](#which-syncthing-your-hub-runs)). Syncthing 2.x converts
 the Hub's database on its first start, and 1.x cannot open the converted one,
 so the step copies the Hub's Syncthing first: that copy is your way back.
 Vaults, their folder settings and ignore patterns, devices, ports, the

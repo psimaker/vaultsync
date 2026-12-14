@@ -1,4 +1,6 @@
-# 090 — An existing Hub moves to Syncthing 2.x only on its owner's yes, after a copy of its Syncthing
+# 090 — Move an existing Hub to Syncthing 2.x only on consent, after a backup
+
+**Status.** Accepted. Amends 068.
 
 **Context.** Decision 068 keeps every Hub set up before the setup link moved new Hubs to Syncthing 2.x on the 1.x line, whose last release is 1.30.0 of July 2025. Moving such a Hub converts its database for good. Measured on real Docker on 2026-11-27 with Syncthing 2.1.7 (`syncthing/syncthing:2`): 1.x Hubs made by the setup link as it stood before #361 and then updated by today's, a stock Syncthing 2.1.7 device paired with `vaultsync-hub pair`, vaults of 309 and 50,204 files with versions, a conflict copy and ignore patterns.
 

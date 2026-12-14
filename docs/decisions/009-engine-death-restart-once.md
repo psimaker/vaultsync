@@ -1,4 +1,6 @@
-# 009 — Engine death under an attached manager: restart once, then stop honestly
+# 009 — Restart Syncthing once after it dies, then stop and report the error
+
+**Status.** Accepted. Amended by 040.
 
 **Context.** Adoption (#60) claims the lifecycle lock before verifying the engine runs, but a background stop whose lock re-read happened just before the claim can still land after verification. The manager then polls a dead engine: empty folder JSON rendered as a healthy "Ready" while nothing synced (#61).
 

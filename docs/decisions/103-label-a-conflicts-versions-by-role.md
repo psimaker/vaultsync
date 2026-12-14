@@ -1,6 +1,6 @@
 # 103 — Label a conflict's versions by role, not by device
 
-**Status.** Accepted.
+**Status.** Accepted. Amends 087.
 
 **Context.** When Syncthing receives a change that conflicts with its local file, it renames the local file to `<name>.sync-conflict-<date>-<short ID>.<ext>` and puts the incoming file in its place. The short ID is the incoming file's `ModifiedBy`: the author of the change that won. The copy holds the text that lost on the device that made it, this iPhone or any other. The comparison labeled the note "This Device" and the copy "Other Device (<short ID>)": both labels were reversed whenever this iPhone made the copy, and a copy from elsewhere could name this iPhone's own index as the other device. Since decision 087 a VaultSync folder's changes carry the folder's index ID, so a name can also be an index no paired device has, including an earlier index of this iPhone's.
 

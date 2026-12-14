@@ -1,4 +1,6 @@
-# 059 — The first folder VaultSync connects to is an app's own folder with a vault in it
+# 059 — The first folder must be an app's own folder that holds a vault
+
+**Status.** Accepted.
 
 **Context.** The folder check accepted a picked folder that was named "Obsidian", held a `.obsidian/`, or held a vault subfolder. Read on a device and on the iOS 18 and 26 simulators (#270): Obsidian's folder reaches the app as `…/Containers/Data/Application/<UUID>/Documents` — never under the name "Obsidian" — and it is listed under "On My iPhone" only while it holds a visible entry. A new user finds no "Obsidian" there, creates the folder by hand (`…/File Provider Storage/Obsidian`), and the check by name accepts exactly that folder. The vault then syncs to a place Obsidian never opens.
 

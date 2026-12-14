@@ -399,7 +399,7 @@
 "VaultSync’s sync engine is running." = "El motor de sincronización de VaultSync está en ejecución.";
 "VaultSync’s sync engine is still starting or unavailable." = "El motor de sincronización de VaultSync todavía se está iniciando o no está disponible.";
 "If this stays unavailable, restart VaultSync and check the home screen for issues." = "Si sigue sin estar disponible, reinicia VaultSync y revisa la pantalla de inicio en busca de problemas.";
-/* Sync Filters */
+/* Sync filters */
 "Sync Filters" = "Filtros de sincronización";
 "Recommended" = "Recomendado";
 "Found in this vault" = "Encontrado en este Vault";
@@ -423,7 +423,7 @@
 "Could not read current sync filters. Please try again." = "No se pudieron leer los filtros de sincronización actuales. Inténtalo de nuevo.";
 "%@ — %d files" = "%@ — %d archivos";
 
-/* IgnorePreset labels and descriptions */
+/* Sync filter presets: names and descriptions */
 "Workspace state" = "Estado del espacio de trabajo";
 "Prevents sync conflicts on which notes were open." = "Evita conflictos de sincronización sobre qué notas estaban abiertas.";
 "Trash" = "Papelera";
@@ -438,7 +438,7 @@
 "Obsidian app cache" = "Caché de la app Obsidian";
 "Auto-regenerated Obsidian internal cache." = "Caché interna de Obsidian regenerada automáticamente.";
 
-// Sync Issue titles & messages
+/* Home screen issues: titles and messages */
 "1 Vault Has Sync Errors" = "1 Vault tiene errores de sincronización";
 "%d Vaults Have Sync Errors" = "%d Vaults tienen errores de sincronización";
 "At least one folder is currently in an error state." = "Al menos una carpeta se encuentra actualmente en un estado de error.";
@@ -449,16 +449,16 @@
 "1 Conflict Needs Resolution" = "1 conflicto necesita resolverse";
 "%d Conflicts Need Resolution" = "%d conflictos necesitan resolverse";
 
-/* Issue #10 — conflict notification body */
+/* Conflict notification */
 "1 file has a sync conflict. Open VaultSync to resolve it." = "1 archivo tiene un conflicto de sincronización. Abre VaultSync para resolverlo.";
 "%d files have sync conflicts. Open VaultSync to resolve them." = "%d archivos tienen conflictos de sincronización. Abre VaultSync para resolverlos.";
 
-/* Issue #10 — conflict-notifications toggle (Settings) */
+/* Settings: conflict notifications */
 "Notifications" = "Notificaciones";
 "Conflict Notifications" = "Notificaciones de conflictos";
 "Show a banner when sync conflicts are detected. Turning this off does not affect syncing in the background — your vault keeps syncing." = "Muestra un aviso cuando se detectan conflictos de sincronización. Desactivarlo no afecta a la sincronización en segundo plano: tu Vault sigue sincronizándose.";
 
-/* Issue #10 — relay/alert decoupling (Relay Diagnostics) */
+/* Relay diagnostics: notification permission and push token */
 "Alert Banners" = "Avisos";
 "Allowed" = "Permitido";
 "Denied" = "Denegado";
@@ -467,10 +467,8 @@
 "APNs token is missing. Retry APNs registration; if it keeps failing, check your internet connection. (Silent push does not require notification banners.)" = "Falta el token de APNs. Reintenta el registro de APNs; si sigue fallando, comprueba tu conexión a internet. (El push silencioso no requiere avisos de notificación.)";
 "APNs registration failed. Check your internet connection and retry registration. Silent push does not require notification banners to be enabled." = "El registro de APNs falló. Comprueba tu conexión a internet y reintenta el registro. El push silencioso no requiere que los avisos de notificación estén activados.";
 
-/* Issue #10 — background-sync reliability (error-settled outcome) */
+/* Background run outcome */
 "The background run settled with at least one folder in an error state." = "La ejecución en segundo plano terminó con al menos una carpeta en un estado de error.";
-
-/* Issue #10 — relay reachable (vs delivering) */
 
 /* Subscription period units */
 "month" = "mes";
@@ -481,7 +479,7 @@
 "years" = "años";
 "%@ / %@" = "%@ / %@";
 "%1$@ / %2$d %3$@" = "%1$@ / %2$d %3$@";
-/* Contributions / tip jar */
+/* Contributions */
 "Support VaultSync" = "Apoyar VaultSync";
 "Small Contribution" = "Contribución pequeña";
 "Big Contribution" = "Contribución grande";
@@ -491,9 +489,8 @@
 "Thank you!" = "¡Gracias!";
 "Your contribution means a lot and directly supports VaultSync development. Thank you!" = "Tu contribución significa mucho y apoya directamente el desarrollo de VaultSync. ¡Gracias!";
 "VaultSync is an independent, open-source app (MPL-2.0). A one-time contribution keeps it independent, ad-free, and moving forward — it unlocks nothing, and the app stays fully functional without it." = "VaultSync es una app independiente y de código abierto (MPL-2.0). Una contribución única la mantiene independiente, sin anuncios y en marcha: no desbloquea nada y la app sigue siendo totalmente funcional sin ella.";
-/* Cloud Relay price (localized via StoreKit) */
 
-/* Issue #10 pre-merge polish — added missing localization keys */
+/* Shared labels, conflict review, background runs, and relay errors */
 "Not available" = "No disponible";
 "Copied" = "Copiado";
 "Rescanning…" = "Reescaneando…";
@@ -543,7 +540,7 @@
 "Unauthorized request." = "Solicitud no autorizada.";
 "relay network: %@" = "red del relay: %@";
 
-/* Cloud Relay activation (2026-05-31): honest server-setup + conversion */
+/* VaultSync Plus: status and server setup */
 "VaultSync Plus is not active. Without it, incoming changes arrive when you open VaultSync." = "VaultSync Plus no está activo. Sin él, los cambios entrantes llegan cuando abres VaultSync.";
 "Get VaultSync Plus on the Plus tab if you want your server to wake VaultSync when it has changes." = "Consigue VaultSync Plus en la pestaña Plus si quieres que tu servidor despierte a VaultSync cuando tenga cambios.";
 "Background Sync — finish server setup" = "Background Sync: completa la configuración del servidor";
@@ -570,7 +567,7 @@
 "Get faster updates" = "Recibe actualizaciones más rápidas";
 "With VaultSync Plus" = "Con VaultSync Plus";
 
-/* Redesign (Vault OS) strings — added in branch redesign/vault-os-foundation */
+/* Onboarding, the Plus tab, and plans */
 "%1$@ — %2$@" = "%1$@ — %2$@";
 "%@: %@" = "%@: %@";
 "(%d%%)" = "(%d%%)";
@@ -604,7 +601,7 @@
 "One-step setup: a single line on your server." = "Configuración en un solo paso: una única línea en tu servidor.";
 "Your vault already syncs free and peer-to-peer. VaultSync Plus only removes the “open the app to sync” wait — it isn’t cloud storage." = "Tu Vault ya se sincroniza gratis y de igual a igual. VaultSync Plus solo elimina la espera de «abrir la app para sincronizar»; no es almacenamiento en la nube.";
 
-/* Folder path resilience (#25) */
+/* Removing a vault, and checks of a vault's folder */
 "Remove Vault" = "Eliminar Vault";
 "Remove This Vault" = "Eliminar este Vault";
 "Reconnect to Obsidian" = "Volver a conectar con Obsidian";
@@ -623,7 +620,7 @@
 "VaultSync tries again by itself. If this message stays, close VaultSync in the app switcher and open it again." = "VaultSync vuelve a intentarlo por sí sola. Si este mensaje no desaparece, cierra VaultSync en el selector de aplicaciones y vuelve a abrirla.";
 "Stops syncing this vault on this iPhone. The notes on your other devices are not affected." = "Detiene la sincronización de este Vault en este iPhone. Las notas en tus otros dispositivos no se ven afectadas.";
 
-/* Cloud Relay activation (lab → wave 1; es/zh-Hans need a native review) */
+/* Background Sync setup status */
 "Could not accept share '%@'.\n\n%@" = "No se pudo aceptar la compartición «%@».\n\n%@";
 "Finish setting up Background Sync" = "Termina de configurar Background Sync";
 "You’re subscribed, but your server has never woken this iPhone. One step finishes setup." = "Estás suscrito, pero tu servidor nunca ha despertado este iPhone. Un paso completa la configuración.";
@@ -636,21 +633,21 @@
 "Relay reachable — but no wake-up has arrived recently. Check the helper is still running on your server." = "Relay accesible, pero últimamente no ha llegado ninguna señal de activación. Comprueba que el asistente siga ejecutándose en tu servidor.";
 "Relay reachable — but no wake-up delivered yet. Run the helper on your server." = "Relay accesible, pero aún no se ha entregado ninguna señal de activación. Ejecuta el asistente en tu servidor.";
 
-/* Relay diagnostics — delivery visibility (force-quit / Low Power education, 7-day counter) */
+/* Relay diagnostics: wake-up count, Low Power Mode, and force-quit */
 "Wake-ups (Last 7 Days)" = "Señales de activación (últimos 7 días)";
 "Low Power Mode is on — iOS defers silent wake-ups until it is off or the iPhone is charging." = "El modo de bajo consumo está activado: iOS aplaza las señales de activación silenciosas hasta que se desactive o el iPhone se cargue.";
 "Keep VaultSync in the background: if you force-quit it from the app switcher, iOS stops delivering wake-ups until you open the app again." = "Mantén VaultSync en segundo plano: si la cierras desde el selector de aplicaciones, iOS dejará de entregar señales de activación hasta que vuelvas a abrir la app.";
 
-/* Manual conflict review — notes and .obsidian state (Settings) */
+/* Settings: manual conflict review */
 "Review Conflicts Manually" = "Revisar conflictos manualmente";
 "VaultSync does not automatically choose between conflicting copies in your notes, Obsidian settings, or plugin state. Review each conflict and decide what to keep." = "VaultSync no elige automáticamente entre copias en conflicto de tus notas, los ajustes de Obsidian o el estado de los plugins. Revisa cada conflicto y decide qué conservar.";
 
-/* Path collision migration shield (#45) — vaults an older version already merged onto one folder */
+/* Two vaults in one folder: the startup check pauses them (#45) */
 "Two Vaults Are Sharing One Folder" = "Dos Vaults comparten una misma carpeta";
 "Two or more vaults sync into the same local folder, so their contents are being mixed together. The affected vaults have been paused to stop further damage." = "Dos o más Vaults se sincronizan en la misma carpeta local, por lo que sus contenidos se están mezclando. Los Vaults afectados se han pausado para evitar más daños.";
 "Read all the steps first: this message is shown only while vaults share a folder.\n1. If the files are already mixed, first copy to a folder outside your vaults every note written or changed since the clean copy on your computer was made. Do this on this iPhone too, in the Files app. Then restore the clean copy on your computer.\n2. Remove an affected vault on this iPhone, then accept the vault again under Pending Shares once it shows there — it moves into its own folder.\n3. If you made that folder in step 1, wait until the vault's notes have arrived in its new folder. Then copy the notes you set aside back into the vaults they belong to, keeping both versions of every note whose text differs." = "Lee primero todos los pasos: este mensaje solo se muestra mientras varios Vaults compartan una carpeta.\n1. Si los archivos ya están mezclados, copia primero a una carpeta fuera de tus Vaults cada nota escrita o modificada desde que se hizo la copia limpia en tu equipo. Hazlo también en este iPhone, en Archivos. Después, restaura la copia limpia en tu equipo.\n2. Elimina un Vault afectado en este iPhone y acepta el Vault de nuevo en \"Comparticiones pendientes\" cuando aparezca allí: pasará a su propia carpeta.\n3. Si creaste esa carpeta en el paso 1, espera hasta que las notas del Vault hayan llegado a su nueva carpeta. Después, copia las notas que apartaste de vuelta a los Vaults a los que pertenecen, conservando ambas versiones de cada nota cuyo texto sea distinto.";
 
-/* Nested vaults (#45 follow-up) — a share may never nest inside another vault's folder */
+/* Nested vaults, a target folder that holds files, and incoming shares */
 "One Vault Is Nested Inside Another" = "Un Vault está anidado dentro de otro";
 "A vault's folder is inside another vault's folder, so the outer vault syncs the inner vault's notes to its own devices. The affected vaults have been paused to stop further mixing." = "La carpeta de un Vault está dentro de la carpeta de otro Vault, por lo que el Vault exterior sincroniza las notas del Vault interior con sus propios dispositivos. Los Vaults afectados se han pausado para detener más mezclas.";
 "Read all the steps first: this message is shown only while one vault's folder is inside another's.\n1. Select the folder that contains your vaults (\"On My iPhone\" → \"Obsidian\") as VaultSync's Obsidian directory.\n2. Remove the inner vault on this iPhone and accept the inner vault again under Pending Shares once it shows there — it gets its own folder.\n3. Keep the leftover copy inside the outer vault until the inner vault's notes have arrived in its new folder.\n4. Then copy from the leftover copy into the inner vault every note the inner vault does not have and every note whose text differs, keeping both versions. Do this on this iPhone in the Files app, and on each device where you will delete the leftover copy.\n5. Only afterwards, delete the leftover copy inside the outer vault on your other devices." = "Lee primero todos los pasos: este mensaje solo se muestra mientras la carpeta de un Vault esté dentro de la carpeta de otro.\n1. Selecciona como directorio de Obsidian de VaultSync la carpeta que contiene tus Vaults (\"En mi iPhone\" → \"Obsidian\").\n2. Elimina el Vault interior en este iPhone y acepta el Vault interior de nuevo en \"Comparticiones pendientes\" cuando aparezca allí: obtendrá su propia carpeta.\n3. Conserva la copia restante dentro del Vault exterior hasta que las notas del Vault interior hayan llegado a su nueva carpeta.\n4. Después, copia desde la copia restante al Vault interior cada nota que el Vault interior no tenga y cada nota cuyo texto sea distinto, conservando ambas versiones. Hazlo en este iPhone, en Archivos, y en cada dispositivo donde vayas a borrar la copia restante.\n5. Solo después, borra la copia restante dentro del Vault exterior en tus otros dispositivos.";
@@ -671,7 +668,7 @@
 "Offer “%@” received — connect your Obsidian folder first." = "Oferta \"%@\" recibida — conecta primero tu carpeta de Obsidian.";
 "Offer “%@” needs your attention. Tap “Finish Setup Later” below to review it on the home screen." = "La oferta \"%@\" necesita tu atención. Toca \"Terminar la configuración más tarde\" abajo para revisarla en la pantalla principal.";
 
-/* Device pairing errors (#93) */
+/* Adding a device: ID and QR code errors */
 "Invalid Device ID" = "ID de dispositivo no válido";
 "The value you entered or scanned is not a valid Syncthing device ID." = "El valor introducido o escaneado no es un ID de dispositivo de Syncthing válido.";
 "Check the ID for typos, or scan the QR code shown on the other device under Syncthing → Actions → Show ID." = "Revisa el ID por si hay errores de escritura o escanea el código QR que muestra el otro dispositivo en Syncthing → Acciones → Mostrar ID.";
@@ -685,7 +682,7 @@
 "This is not a Syncthing device QR code. On the other device, open Syncthing → Actions → Show ID and scan the QR code shown there." = "Esto no es un código QR de dispositivo de Syncthing. En el otro dispositivo, abre Syncthing → Acciones → Mostrar ID y escanea el código QR que aparece ahí.";
 "Waiting for first sync" = "Esperando la primera sincronización";
 
-/* Onboarding guidance polish (#95) */
+/* Setup guidance */
 "Device added. Now confirm this iPhone in Syncthing on your computer — a confirmation prompt appears there. Then share your vault to start syncing." = "Dispositivo añadido. Ahora confirma este iPhone en Syncthing en tu ordenador — allí aparece una solicitud de confirmación. Después comparte tu Vault para empezar a sincronizar.";
 "The folder you selected is stored in iCloud Drive. iCloud can keep files as placeholders that are not fully downloaded on this iPhone, which can stall syncing and create conflicts. For reliable syncing, use your vaults under \"On My iPhone\" → \"Obsidian\" and select that folder instead." = "La carpeta que seleccionaste está en iCloud Drive. iCloud puede mantener archivos como marcadores de posición no descargados por completo en este iPhone, lo que puede detener la sincronización y crear conflictos. Para una sincronización fiable, guarda tus Vaults en \"En mi iPhone\" → \"Obsidian\" y selecciona esa carpeta en su lugar.";
 "Opens the setup checklist." = "Abre la lista de comprobación de configuración.";
@@ -695,13 +692,13 @@
 "The camera could not be started on this device. Enter the Device ID manually instead — in Syncthing on your computer, choose Actions → Show ID." = "No se pudo iniciar la cámara en este dispositivo. Introduce el ID del dispositivo manualmente — en Syncthing en tu ordenador, elige Acciones → Mostrar ID.";
 "Enter Device ID Manually" = "Introducir ID del dispositivo manualmente";
 
-/* Relay setup --doctor escalation (#91) */
+/* Server setup: the notification helper's self-check */
 "Already ran it and nothing happened?" = "¿Ya lo ejecutaste y no pasó nada?";
 "On your server, run the helper’s built-in self-check. It tests every link in the chain — config, Syncthing access, relay connection, wake-up trigger — and prints exactly which step fails:" = "En tu servidor, ejecuta la autocomprobación integrada del asistente. Prueba cada eslabón de la cadena — configuración, acceso a Syncthing, conexión con el relay, señal de activación — e indica exactamente qué paso falla:";
 "Installed without Docker, or not sure which flavor you have? Just run the installer again — it is safe to repeat and finishes with the same self-check. The troubleshooting guide has the exact --doctor command for every install flavor." = "¿Lo instalaste sin Docker o no sabes qué variante tienes? Vuelve a ejecutar el instalador — es seguro repetirlo y termina con la misma autocomprobación. La guía de solución de problemas incluye el comando --doctor exacto para cada variante de instalación.";
 "Self-check command" = "Comando de autocomprobación";
 
-/* Purchase-path UX (#96) */
+/* Purchases, restore, and relay registration */
 "The subscription plans could not be loaded. This is usually a brief network or App Store hiccup." = "No se pudieron cargar los planes de suscripción. Suele ser un fallo breve de red o del App Store.";
 "Try Again" = "Reintentar";
 "Waiting for approval" = "Esperando aprobación";
@@ -727,7 +724,7 @@
 "Wake-ups went quiet. If there were no vault changes recently, this is normal — the helper only sends when something changes. Otherwise the most common cause is force-quitting VaultSync from the app switcher — iOS then blocks wake-ups until the next manual launch. Also check that the helper on your server is still running." = "Las señales de activación se detuvieron. Si no hubo cambios recientes en el Vault, es normal — el asistente solo envía cuando algo cambia. De lo contrario, la causa más común es cerrar VaultSync a la fuerza desde el selector de apps — iOS bloquea entonces las señales hasta el siguiente inicio manual. Comprueba también que el asistente de tu servidor siga en marcha.";
 "Notification permission is not required for this. Check that the iPhone is online and signed in to an Apple Account, then reopen the app so push registration can retry." = "El permiso de notificaciones no es necesario para esto. Comprueba que el iPhone esté en línea y con sesión iniciada en un Apple Account, y vuelve a abrir la app para que el registro push lo reintente.";
 
-/* Observación del Relay y jerarquía de pruebas (#91 Stage 2) */
+/* Relay diagnostics: server signal and wake-up status */
 "A wake-up recorded on this iPhone is stronger delivery evidence. Observed sync progress is separate; a confirmed upload and download roundtrip is not available yet." = "Una señal de activación registrada en este iPhone es una prueba de entrega más sólida. El progreso de sincronización observado es independiente; todavía no hay una confirmación completa de subida y descarga.";
 "A wake-up signal reached this iPhone. This confirms delivery to this device, not that every change has finished syncing." = "Una señal de activación llegó a este iPhone. Esto confirma la entrega al dispositivo, no que hayan terminado de sincronizarse todos los cambios.";
 "A wake-up signal was received on this iPhone. VaultSync then started its normal sync check." = "Este iPhone recibió una señal de activación. Después, VaultSync inició su comprobación de sincronización normal.";
@@ -762,7 +759,7 @@
 "Your server reached the Relay. Delivery to this iPhone can take a moment." = "Tu servidor llegó al Relay. La entrega a este iPhone puede tardar un momento.";
 "Your server reached the Relay. This iPhone is still waiting for the wake-up signal." = "Tu servidor llegó al Relay. Este iPhone todavía espera la señal de activación.";
 
-/* Synchronization-path proof (2.0) */
+/* Synchronization path check, and Syncthing and relay errors */
 "Synchronization path is being checked" = "Se está comprobando la ruta de sincronización";
 "Local data progress was observed" = "Se observó progreso local de datos";
 "The last successful check is out of date" = "La última comprobación correcta está desactualizada";
@@ -812,9 +809,9 @@
 "Relay request timed out." = "La solicitud de Relay agotó el tiempo de espera.";
 "Relay response could not be read." = "No se pudo leer la respuesta de Relay.";
 
-/* Texto de consentimiento M4 inactivo; ningún flujo del producto usa esta clave. */
+/* Controlled diagnostics: consent question for one server and vault (no screen shows it) */
 "Enable VaultSync Diagnostics for homeserver “%@” and vault “%@”? After separate confirmation by the local operator, this creates the visible app-owned folder “VaultSync Diagnostics”. It contains only opaque random protocol data, public-key identifiers, signatures, hashes, and expiry metadata—never note content or user-derived filenames. The folder, temporary files, and deletion tombstones synchronize and can be visible in Obsidian, Files, and on every configured peer. Backups, Syncthing versioning, remote history, and tombstones may retain artifacts after live cleanup. Disabling stops new operations but does not automatically delete the root, credentials, peer copies, backups, versions, or tombstones." = "¿Activar VaultSync Diagnostics para el servidor doméstico “%@” y el Vault “%@”? Tras una confirmación separada por parte del operador local, se crea la carpeta visible propiedad de la aplicación “VaultSync Diagnostics”. Solo contiene datos aleatorios opacos del protocolo, identificadores de claves públicas, firmas, hashes y metadatos de caducidad; nunca contenido de notas ni nombres de archivo derivados del usuario. La carpeta, los archivos temporales y los registros de eliminación se sincronizan y pueden verse en Obsidian, Archivos y en cada par configurado. Las copias de seguridad, el versionado de Syncthing, el historial remoto y los registros de eliminación pueden conservar artefactos tras la limpieza activa. La desactivación detiene las operaciones nuevas, pero no elimina automáticamente la raíz, las credenciales, las copias de los pares, las copias de seguridad, las versiones ni los registros de eliminación.";
-/* Diagnóstico controlado */
+/* Controlled diagnostics */
 "A certificate renewal with the same pinned key needs no change. A new TLS key requires this signed transition." = "Renovar el certificado con la misma clave fijada no requiere cambios. Una clave TLS nueva requiere esta transición firmada.";
 "A conflicting immutable state was found. VaultSync did not adopt or overwrite it." = "Se encontró un estado inmutable en conflicto. VaultSync no lo adoptó ni lo sobrescribió.";
 "Add the existing homeserver device and folder in Syncthing first." = "Añade primero en Syncthing el dispositivo del servidor doméstico y la carpeta existentes.";
@@ -940,6 +937,7 @@
 "Upload check rate limited — upload unobserved" = "Comprobación de carga limitada por frecuencia — carga sin observar";
 "Upload check unsupported for this exact folder and peer" = "Comprobación de carga no compatible con esta carpeta y este par exactos";
 "Upload capability unavailable — no upload evidence" = "Capacidad de carga no disponible — sin evidencia de carga";
+/* Sync filters, conflict review, and vault and device details */
 "Sync filters are unavailable" = "Los filtros de sincronización no están disponibles";
 "The filter file for this vault could not be read. Make sure the vault is still accessible, then try again." = "No se pudo leer el archivo de filtros de este Vault. Asegúrate de que el Vault siga siendo accesible y vuelve a intentarlo.";
 "Sync Engine Still Stopping" = "El motor de sincronización aún se está deteniendo";
@@ -963,7 +961,7 @@
 "Waiting for First Sync" = "Esperando la primera sincronización";
 "Three steps. They turn green as you go; you can finish later from the home screen." = "Tres pasos. Se iluminan en verde a medida que avanzas; puedes terminarlos más tarde desde la pantalla de inicio.";
 
-/* Hub pairing (#174) */
+/* Hub pairing */
 "%d devices" = "%d dispositivos";
 "1 device" = "1 dispositivo";
 "Add Device by ID" = "Añadir dispositivo por ID";
@@ -1052,27 +1050,27 @@
 "This Is a Hub QR Code" = "Es un código QR de Hub";
 "Open Add Hub to pair this iPhone with your VaultSync Hub." = "Abre \"Añadir Hub\" para emparejar este iPhone con tu VaultSync Hub.";
 
-/* A vault's Location: the place an app's own folder is listed in the Files app (#307) */
+/* A vault's Location row: where the Files app lists the folder */
 "On My iPhone" = "En mi iPhone";
 "iCloud Drive" = "iCloud Drive";
 "App Folder" = "Carpeta de la app";
 
-/* Remove Vault: the engine has not confirmed the removal yet (#343) */
+/* Remove Vault: Syncthing has not confirmed the removal yet */
 "VaultSync has asked the sync engine to stop syncing this vault on this iPhone, and the engine has not confirmed it yet. If the vault is still listed in a minute, remove it again. If its share is offered again, VaultSync does not accept it by itself." = "VaultSync ha pedido al motor de sincronización que deje de sincronizar este Vault en este iPhone, y el motor aún no lo ha confirmado. Si el Vault sigue en la lista dentro de un minuto, elimínalo de nuevo. Si su compartición se vuelve a ofrecer, VaultSync no la acepta por su cuenta.";
 
-/* A vault's own folder found where another vault syncs it, a folder inside it or one around it (#330) */
+/* A vault's folder that overlaps another vault's folder is not repaired (#330) */
 "The Folder Found Overlaps Another Vault" = "La carpeta encontrada se solapa con otro Vault";
 "This vault's folder was found, but it is another vault's folder too, or lies inside or around another vault's folder. Two vaults never sync in one place, so VaultSync does not continue this vault there; when one of the two is removed, the other goes on there. To bring this vault back, remove it and accept the vault again under Pending Shares once it shows there — it gets a folder of its own. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name." = "Se encontró la carpeta de este Vault, pero también es la carpeta de otro Vault, o está dentro de la carpeta de otro Vault o la contiene. Dos Vaults nunca se sincronizan en un mismo lugar, así que VaultSync no continúa con este Vault ahí; cuando se elimine uno de los dos, el otro continuará ahí. Para recuperarlo, elimina este Vault y acepta el Vault de nuevo en \"Comparticiones pendientes\" cuando aparezca allí: tendrá una carpeta propia. Si la compartición indica entonces que su carpeta ya contiene archivos, no los combines: toca \"Elegir Vault…\" y da al Vault otro nombre de carpeta.";
 
-/* Accept: the engine has not confirmed the accept yet (#341) */
+/* Accept: Syncthing has not confirmed the accept yet */
 "Accept Not Confirmed Yet" = "Aceptación aún no confirmada";
 "VaultSync has asked the sync engine to sync this vault on this iPhone, and the engine has not confirmed it yet. The vault shows in the list once it has; accepting it again meanwhile changes nothing. If it still waits after a minute, close VaultSync in the app switcher and open it again: the vault is then listed, or it shows again under Pending Shares, where you can accept it." = "VaultSync ha pedido al motor de sincronización que sincronice este Vault en este iPhone, y el motor aún no lo ha confirmado. El Vault aparece en la lista en cuanto lo haga; aceptarlo de nuevo mientras tanto no cambia nada. Si sigue esperando después de un minuto, cierra VaultSync en el selector de aplicaciones y vuelve a abrirla: entonces el Vault aparece en la lista, o vuelve a aparecer en \"Comparticiones pendientes\", donde puedes aceptarlo.";
 
-/* The offered shares could not be read (#464) */
+/* Pending shares could not be read */
 "VaultSync could not read the shares offered to this iPhone just now. It tries again in a moment." = "VaultSync no pudo leer ahora las comparticiones ofrecidas a este iPhone. Lo vuelve a intentar en un momento.";
 "VaultSync could not read the shares offered to this iPhone just now. Try again in a moment." = "VaultSync no pudo leer ahora las comparticiones ofrecidas a este iPhone. Inténtalo de nuevo en un momento.";
 
-/* #310: the folder picker only while no other vault syncs in the selected folder (decision 060) */
+/* Folder picker: offered only while no vault syncs in the folder the user gave VaultSync access to (#310) */
 "This vault points to storage that no longer exists on this iPhone, so it can no longer sync. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. If you moved this vault's folder, move it back to its place, shown under Location on the vault's page. Otherwise remove this vault and accept the vault again under Pending Shares once it shows there." = "Este Vault apunta a un almacenamiento que ya no existe en este iPhone, por lo que ya no puede sincronizarse. En la carpeta que seleccionaste todavía hay otros Vaults configurados, así que VaultSync no ofrece ahora otra carpeta: seleccionar una los separaría de sus carpetas. Si moviste la carpeta de este Vault, devuélvela a su lugar, que aparece en \"Ubicación\" en la página del Vault. Si no, elimina este Vault y acepta el Vault de nuevo en \"Comparticiones pendientes\" cuando aparezca allí.";
 "A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. Other vaults are still set up in the folder you selected, so VaultSync does not offer another folder now: selecting one would cut them off from their folders. Remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name." = "En la carpeta que seleccionaste hay una carpeta con el nombre de este Vault, pero es una copia y no la carpeta en la que este Vault se sincronizaba. VaultSync no continúa en una copia. En la carpeta que seleccionaste todavía hay otros Vaults configurados, así que VaultSync no ofrece ahora otra carpeta: seleccionar una los separaría de sus carpetas. Elimina este Vault y acepta el Vault de nuevo en \"Comparticiones pendientes\" cuando aparezca allí. Si la compartición indica entonces que su carpeta ya contiene archivos, no los combines: toca \"Elegir Vault…\" y da al Vault otro nombre de carpeta.";
 "A folder with this vault's name is in the folder you selected, but it is a copy, not the folder this vault synced in. VaultSync does not continue in a copy. VaultSync cannot tell yet whether other vaults are set up in the folder you selected, so it offers no other folder for now. If the vault's own folder is gone, remove this vault and accept the vault again under Pending Shares once it shows there. If the share then says that its folder already holds files, do not combine them: tap \"Choose Vault…\" and give the vault another folder name." = "En la carpeta que seleccionaste hay una carpeta con el nombre de este Vault, pero es una copia y no la carpeta en la que este Vault se sincronizaba. VaultSync no continúa en una copia. VaultSync todavía no puede saber si hay otros Vaults configurados en la carpeta que seleccionaste, así que por ahora no ofrece otra carpeta. Si la carpeta propia del Vault ya no existe, elimina este Vault y acepta el Vault de nuevo en \"Comparticiones pendientes\" cuando aparezca allí. Si la compartición indica entonces que su carpeta ya contiene archivos, no los combines: toca \"Elegir Vault…\" y da al Vault otro nombre de carpeta.";
@@ -1082,7 +1080,7 @@
 "VaultSync cannot tell yet which vaults are set up in the folder it is connected to, so it keeps that folder for now. You can select the same folder again; to select another one, try again in a moment." = "VaultSync todavía no puede saber qué Vaults están configurados en la carpeta a la que está conectado, así que por ahora mantiene esa carpeta. Puedes volver a seleccionar la misma carpeta; para seleccionar otra, vuelve a intentarlo en un momento.";
 "VaultSync cannot tell yet which vaults are set up in this folder. Once it can, this notice says what to do." = "VaultSync todavía no puede saber qué Vaults están configurados en esta carpeta. En cuanto pueda, este aviso te dirá qué hacer.";
 
-/* #604: a conflict copy whose note no longer exists (decision 106) */
+/* A conflict copy whose note no longer exists, and skipping a note */
 "Restore Note" = "Restaurar la nota";
 "Delete Conflict Copy" = "Eliminar la copia de conflicto";
 "Creates the note again from the conflict copy." = "Crea de nuevo la nota a partir de la copia de conflicto.";

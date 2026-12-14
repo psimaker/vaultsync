@@ -1,5 +1,7 @@
 # 076 — An existing Hub's files change only after their images are pulled
 
+**Status.** Accepted.
+
 **Context.** Run again on an existing Hub, the setup link updates the Hub's stack. It writes `docker-compose.yml` anew on every run, and the helper's image is named there. After a yes, it also moves the `VAULTSYNC_HUB_IMAGE` line of `.env` to the release it ships (#216). Both files were written first, and `docker compose pull --quiet` ran afterwards. A pull that failed (registry unreachable, rate limit) ended the setup under `set -e` without a word, with the files naming images the host never pulled. The Hub ran on its old containers, and a later `docker compose up -d` failed for as long as the registry could not be reached (#368). The next helper release would send every existing Hub that runs the link through the compose-file half of this (#266).
 
 **Decision.**

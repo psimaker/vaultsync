@@ -556,8 +556,8 @@ func TestDiagnosticsNamespaceConcurrentPreparationCreatesExactlyOneRoot(t *testi
 }
 
 func TestDiagnosticsNamespaceDockerInstallerPhase(t *testing.T) {
-	parent := os.Getenv("VAULTSYNC_M4_DOCKER_PARENT")
-	statePath := os.Getenv("VAULTSYNC_M4_DOCKER_STATE")
+	parent := os.Getenv("VAULTSYNC_DOCKER_CONFINEMENT_PARENT")
+	statePath := os.Getenv("VAULTSYNC_DOCKER_CONFINEMENT_STATE")
 	if parent == "" || statePath == "" {
 		t.Skip("Docker installer proof environment not provided")
 	}
@@ -590,9 +590,9 @@ func TestDiagnosticsNamespaceDockerInstallerPhase(t *testing.T) {
 }
 
 func TestDiagnosticsNamespaceDockerRuntimeConfinement(t *testing.T) {
-	rootPath := os.Getenv("VAULTSYNC_M4_DOCKER_ROOT")
-	statePath := os.Getenv("VAULTSYNC_M4_DOCKER_STATE")
-	configPath := os.Getenv("VAULTSYNC_M4_DOCKER_CONFIG")
+	rootPath := os.Getenv("VAULTSYNC_DOCKER_CONFINEMENT_ROOT")
+	statePath := os.Getenv("VAULTSYNC_DOCKER_CONFINEMENT_STATE")
+	configPath := os.Getenv("VAULTSYNC_DOCKER_CONFINEMENT_CONFIG")
 	if rootPath == "" || statePath == "" || configPath == "" {
 		t.Skip("Docker runtime proof environment not provided")
 	}
@@ -657,7 +657,7 @@ func TestDiagnosticsNamespaceDockerRuntimeConfinement(t *testing.T) {
 }
 
 func TestDiagnosticsNamespaceDockerMountSwapRejected(t *testing.T) {
-	rootPath := os.Getenv("VAULTSYNC_M4_DOCKER_MOUNT_SWAP_ROOT")
+	rootPath := os.Getenv("VAULTSYNC_DOCKER_CONFINEMENT_MOUNT_SWAP_ROOT")
 	if rootPath == "" {
 		t.Skip("Docker mount-swap proof environment not provided")
 	}

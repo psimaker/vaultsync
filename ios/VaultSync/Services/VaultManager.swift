@@ -992,9 +992,9 @@ final class VaultManager {
         a.utf8.elementsEqual(b.utf8)
     }
 
-    /// The path the bridge may combine with the share: the one the merge
-    /// question named once the user said yes to it, else a target recorded
-    /// under this selected folder (#52/006); the bridge refuses any other (#552).
+    /// The path the bridge may combine with the share: the merge question's path
+    /// once the user said yes to it, else a target recorded under the folder the
+    /// user gave VaultSync access to (#52/006). The bridge refuses any other (#552).
     nonisolated static func bridgeConsent(path: String, manualTargetConsented: Bool, confirmedPath: String?) -> String? {
         if let confirmedPath { return confirmedPath }
         return manualTargetConsented ? path : nil

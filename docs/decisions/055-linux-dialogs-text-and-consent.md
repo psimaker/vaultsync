@@ -1,4 +1,6 @@
-# 055 — The Linux dialogs: each text written for what its dialog reads, and a consent only a row can give
+# 055 — Linux dialogs escape text per program and take consent only from a row
+
+**Status.** Accepted.
 
 **Context.** Decision 050 asked through `zenity` on Linux and sent everyone without it to a terminal (#249). Its `--entry` text was escaped for a markup that dialog does not read, so `R&D` showed as `R&amp;D`. Tried with the real programs on zenity 3.42, 3.44, 4.0.1, 4.1.90 and kdialog 21.12, 22.12, 23.08, 25.04, which all behave alike.
 

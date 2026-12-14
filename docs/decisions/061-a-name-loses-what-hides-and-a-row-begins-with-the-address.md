@@ -1,4 +1,6 @@
-# 061 — A name loses what can hide or reorder a line; beside an address, the address comes first
+# 061 — Names drop characters that can hide or reorder text
+
+**Status.** Accepted. Amended by 089.
 
 **Context.** `pairing.SanitizeName` cleans the names that cross a pairing: a Hub's name from a discovery answer (anyone on the network can send one) and from the handshake, a device's name on the Hub, and on the desktop the name typed for a new vault (cleaned without the cut and counted in characters since 089). It dropped the C0 controls and DEL only (#292). U+2028 broke the line in a list, U+202E reversed what followed, a direction mark moved an address standing beside the name, and U+009B starts a terminal sequence. The terminal lines that show a Hub (`vaultsync pair`, `vaultsync-hub pair`) printed the name first and the address after it, and `vaultsync-hub pair` printed and stored the Hub's name from the handshake as it came.
 

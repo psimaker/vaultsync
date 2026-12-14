@@ -1,4 +1,6 @@
-# 058 — A share never syncs into the selected folder itself
+# 058 — A share syncs only into a subfolder of the folder VaultSync can access
+
+**Status.** Accepted. Amended by 102.
 
 **Context.** A share's local directory was `root/<name>`, with two shortcuts into the root: when the label matched the root's name on disk (1.0.2, against `Obsidian/obsidian`), and when the root held a `.obsidian/` and no vault subfolder (a single vault picked as root). Read on a device and on the iOS 18 and 26 simulators (#270): the picker returns Obsidian's folder as `…/Containers/Data/Application/<UUID>/Documents` — its name on disk is `Documents`, never `Obsidian` — and Obsidian lists the direct subfolders of its folder as vaults, nothing else. So the first shortcut fired for a vault labelled "Documents" and inside folders users had made and named "Obsidian"; the second for a `.obsidian/` left behind in Obsidian's folder. Either way the vault arrived in full and never appeared in Obsidian.
 

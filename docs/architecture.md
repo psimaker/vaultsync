@@ -62,7 +62,7 @@ causal roundtrip derives only inside that same
 operation from exactly those two acceptances.
 
 Server snapshots contain only entitlement, provisioning, backend, and
-per-homeserver Relay observation. The v1 push contains no homeserver/folder
+per-homeserver relay observation. The v1 push contains no homeserver/folder
 identifier, so push receipt, background start, and organic background progress
 remain explicitly iPhone-wide and must not mark server A or B. Only the manual
 check can scope fresh local evidence to one folder and its sole configured peer.
@@ -99,9 +99,9 @@ define the proof and rollout boundaries. Helper 2.0.3 is published and its
 immutable digest plus upgrade, downgrade, and forward-recovery path are
 verified. VaultSync 2.0.0 shipped the app-side explicit
 capability, pairing, credential-lifecycle, and namespace-authorization control
-plane plus the explicit M5 foreground upload operation and the M6 controlled
-download leg and the M7 causal-roundtrip derivation. Product upload is
-implemented to the exact signed-attestation boundary, controlled download to
+plane plus the explicit foreground upload operation, the controlled download
+that follows it, and the causal roundtrip derived from the two. Product upload
+is implemented to the exact signed-attestation boundary, controlled download to
 the exact fresh-apply response boundary, and the causal roundtrip derives
 solely from those two acceptances of one operation.
 
@@ -145,8 +145,9 @@ namespace, mapping, artifact, trust, or network request. The ordinary helper
 installers and Compose configuration do not activate it.
 
 When explicitly enabled, one TLS-1.3-only listener exposes exact fixed POST
-paths for D022 pairing, D023 enablement/authorization, and D024 capability,
-upload attestation, response authorization, and cleanup. A QR supplies the
+paths for pairing (decision 022), namespace enablement and authorization
+(decision 023), and capability, upload attestation, response authorization, and
+cleanup (decision 024). A QR supplies the
 one-time HMAC secret, helper public key, and P-256 SPKI pin; deterministic CBOR
 and Ed25519 application signatures remain authoritative. Paths, identifiers,
 keys, pins, bindings, nonces, bodies, and artifacts stay out of URLs and logs.
@@ -157,9 +158,9 @@ The helper state store keeps separate signing/TLS keys, opaque bindings,
 authorized app public keys, lifecycle state, revocations, and stable local
 folder-to-mount mappings. App-key, helper-key, and TLS-pin transitions remain
 operation-unavailable until a capability query authenticated under the exact
-committed proposed state succeeds. Helper rotation appends a dual-signed D023
-manifest; app/helper rotation then requires a new dual-signed immutable
-authorization epoch before any operation can resume. Loss or suspected
+committed proposed state succeeds. Helper rotation appends a dual-signed
+namespace manifest; app/helper rotation then requires a new dual-signed
+immutable authorization epoch before any operation can resume. Loss or suspected
 compromise requires explicit re-pairing, never trust transfer.
 A shared helper-key or TLS-pin transition does not return signed capability
 success to an early installation while another required installation is still
@@ -188,7 +189,7 @@ Syncthing-expanded ignore patterns; a reported ignore-parser error fails closed.
 Folder and ignore responses are bounded by fixed byte, entry-count, and
 pattern-length ceilings before matching.
 The supported package permits only an exact
-loopback HTTP Syncthing API endpoint. Syncthing, Relay, and operator HTTP clients
+loopback HTTP Syncthing API endpoint. Syncthing, relay, and operator HTTP clients
 reject redirects. The helper never edits configuration, ignores, discovery,
 shares, peers, or trust.
 
@@ -203,7 +204,7 @@ Device/folder, and ignores. Recovery mode creates nothing and never adopts an
 unregistered root; helper/TLS rotation is blocked while a registered root lacks
 authorization.
 
-Each app installation pairs separately and receives an independent stable D023
+Each app installation pairs separately and receives an independent stable
 installation binding. It can join an existing authenticated namespace only with
 its own signed authorization; no trust or identity is inherited and no second
 namespace is created. Revocation preserves that installation's immutable signed
@@ -229,10 +230,11 @@ namespace, mappings, backups, versions, conflict copies, and tombstones; an old
 helper yields capability unavailable and never a weaker success.
 
 The helper can reconstruct an exact authorized runtime session and process the
-existing D024 foundations. The released app uses only its capability,
-upload-attestation, and response-authorization paths, but signatures establish
-only authorship and causal bindings—not transport route, exact network bytes,
-direct peer, block provenance, future delivery, or global sync health. The
+roundtrip messages of decision 024. Of those paths the released app calls
+capability, upload attestation, and response authorization, never cleanup;
+signatures establish only authorship and causal bindings—not transport route,
+exact network bytes, direct peer, block provenance, future delivery, or global
+sync health. The
 fresh post-authorization cursor/wall-clock/generation/`ItemFinished` download
 gate is part of the released flow and is covered by injected event streams plus
 byte-exact artifacts from isolated local Syncthing instances. Cleanup remains
@@ -240,7 +242,7 @@ evidence-orthogonal.
 The app-side scope, compatibility, persistence, consent, and rollback boundaries
 are documented in
 [app capability, pairing, and namespace readiness](app-capability-pairing-namespace-readiness.md)
-and [M5 foreground upload-only readiness](m5-upload-attestation-readiness.md).
+and [foreground upload readiness](m5-upload-attestation-readiness.md).
 
 ### Connection paths & iOS network privacy
 

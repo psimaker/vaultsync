@@ -1,5 +1,7 @@
 # 003 — Never re-point a live folder (`.stfolder` marker is ground truth)
 
+**Status.** Accepted. Amended by 063.
+
 **Context:** iOS moves the app container, and users can re-select a different Obsidian folder — both leave Syncthing's configured folder paths pointing somewhere other than the data. Path repair (`FolderPathReconciler`, #25) must decide when moving a folder's configured path is safe.
 
 **Decision:** `SetFolderPath` requires the target directory to hold this folder's own `.stfolder` marker, and the reconciler only rebases folders whose configured path is dead; a folder alive on disk always keeps its location, and its stored position is refreshed from reality instead (1.7.2).

@@ -1,4 +1,6 @@
-# 091 — An older build pairs and removes nothing, pauses only through a running agent, and names the VaultSync set up here
+# 091 — An older build of the desktop app pairs, removes, and writes nothing
+
+**Status.** Accepted. Amends 054. Amended by 093.
 
 **Context.** Decision 054 makes `setup`, the service's `run`, `start` and `status` of a build older than the one `agent.json` records say so and change nothing: `agent.json` names a newer Syncthing than the build's pin, or is in a newer format. `pair`, `pause`, `resume` and `uninstall` predate that guard and did not check (#281):
 - An older `pair` paired through the newer engine. It took the pairing lock, wrote `agent.json` in its own shape, which drops a field it does not know, and would add the Hub and the vault to the newer engine's configuration in its own shape, behind its own older checks.

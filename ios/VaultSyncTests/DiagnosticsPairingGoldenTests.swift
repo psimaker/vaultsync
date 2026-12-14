@@ -2,11 +2,11 @@ import CryptoKit
 import Foundation
 import Testing
 
-@Suite("Diagnostics helper pairing cross-language foundation (M3)")
-struct DiagnosticsPairingM3GoldenTests {
+@Suite("Diagnostics helper pairing: cross-language golden messages")
+struct DiagnosticsPairingGoldenTests {
     @Test("Decision 022 message types 0 through 24 are byte-exact and signed by the declared key")
     func allMessageTypes() throws {
-        let fixture = try M3PairingFixtureLoader.load()
+        let fixture = try PairingContractFixtureLoader.load()
         let contract = try M1ContractFixtureLoader.load()
         let expectedNames = [
             "00_qr", "01_app_request", "02_helper_accept", "03_finalize", "04_finalize_ack",
@@ -52,11 +52,11 @@ struct DiagnosticsPairingM3GoldenTests {
     }
 }
 
-private final class M3PairingFixtureBundleToken {}
+private final class PairingContractFixtureBundleToken {}
 
-private enum M3PairingFixtureLoader {
+private enum PairingContractFixtureLoader {
     static func load(filePath: StaticString = #filePath) throws -> [String: String] {
-        let bundle = Bundle(for: M3PairingFixtureBundleToken.self)
+        let bundle = Bundle(for: PairingContractFixtureBundleToken.self)
         let bundled = bundle.url(forResource: "diagnostics-pairing-m3", withExtension: "json")
         let sourceFallback = URL(fileURLWithPath: "\(filePath)")
             .deletingLastPathComponent()

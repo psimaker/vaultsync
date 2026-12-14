@@ -2,11 +2,11 @@ import CryptoKit
 import Foundation
 import Testing
 
-@Suite("Diagnostics namespace cross-language foundation (M4)")
-struct DiagnosticsNamespaceM4GoldenTests {
+@Suite("Diagnostics namespace: cross-language golden records and consent copy")
+struct DiagnosticsNamespaceGoldenTests {
     @Test("Decision 023 ownership records are byte-exact, signed, and digest-linked")
     func ownershipRecords() throws {
-        let fixture = try M4NamespaceFixtureLoader.load()
+        let fixture = try NamespaceContractFixtureLoader.load()
         let contract = try M1ContractFixtureLoader.load()
         let names = [
             "01_enablement", "02_root_manifest", "03_helper_epoch",
@@ -113,11 +113,11 @@ struct DiagnosticsNamespaceM4GoldenTests {
     }
 }
 
-private final class M4NamespaceFixtureBundleToken {}
+private final class NamespaceContractFixtureBundleToken {}
 
-private enum M4NamespaceFixtureLoader {
+private enum NamespaceContractFixtureLoader {
     static func load(filePath: StaticString = #filePath) throws -> [String: String] {
-        let bundle = Bundle(for: M4NamespaceFixtureBundleToken.self)
+        let bundle = Bundle(for: NamespaceContractFixtureBundleToken.self)
         let bundled = bundle.url(forResource: "diagnostics-namespace-m4", withExtension: "json")
         let sourceFallback = URL(fileURLWithPath: "\(filePath)")
             .deletingLastPathComponent()

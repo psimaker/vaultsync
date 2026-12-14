@@ -1,4 +1,6 @@
-# 094 — The Hub forgets a device only when its operator names it, and touches no file
+# 094 — The Hub removes a device only when its operator names it
+
+**Status.** Accepted. Amends 037.
 
 **Context.** A computer that runs `vaultsync uninstall --remove-data` and is set up again pairs with a new device identity, often under the same name. The Hub keeps the old identity for good: an offline device, shared on every vault it had (#224). `vaultsync-hub status` printed names only, so the two could not be told apart, and no command removes a device; the Hub's Syncthing Web UI is the only way. Decision 037 (3) says the coordinator deletes nothing.
 

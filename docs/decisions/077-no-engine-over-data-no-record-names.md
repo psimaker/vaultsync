@@ -1,4 +1,6 @@
-# 077 — No engine is installed or started over data no record names
+# 077 — Never install or start Syncthing over data no record names
+
+**Status.** Accepted.
 
 **Context.** `agent.json` records which Syncthing VaultSync installed, and decision 054 refuses an older pin over a newer recorded one. Without that record, setup and the service took VaultSync's folder for a fresh one. They installed their own pin over whatever program was there and kept the engine's config and database (`prepare`: "agent.json was lost"). The record could be lost to an `uninstall --remove-data` that stopped after removing it first, or in some other way. The pin has moved between released builds: 0.1.0 and 0.2.0 install 2.1.6, 0.3.0 installs 2.1.7. So an older build could put its older engine over a newer one's state, the hazard 054 forbids where the record is there (#276).
 

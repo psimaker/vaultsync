@@ -1,4 +1,6 @@
-# 068 — A new Hub follows Syncthing 2.x; an existing Hub stays on the line its `.env` names
+# 068 — Only a new Hub starts on Syncthing 2.x
+
+**Status.** Accepted. Amended by 090.
 
 **Context.** The Hub's stack named `syncthing/syncthing:1` (#301). That tag has stood at 1.30.0 since 2025-07-01, the last release of the 1.x line, while the app's engine and the desktop agent run 2.x. Syncthing 2.x converts a 1.x database on its first start (`index-v0.14.0.db` becomes `index-v0.14.0.db-migrated` plus `index-v2`), and 1.30.0 then refuses to start on that home ("config file version (52) is newer than supported version (37)"), observed with both images on one directory on 2026-11-15. `setup.sh` writes `docker-compose.yml` anew on every run, so a changed image line reaches every existing Hub at its next setup run.
 

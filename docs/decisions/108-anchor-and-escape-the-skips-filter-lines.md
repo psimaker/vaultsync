@@ -1,4 +1,4 @@
-# 108 — Anchor and escape the skip's filter lines, and remove only ignored copies
+# 108 — Anchor and escape a skip's filter lines and remove only ignored copies
 
 **Status.** Accepted.
 

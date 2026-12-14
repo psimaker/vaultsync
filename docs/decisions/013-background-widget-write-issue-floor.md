@@ -1,4 +1,6 @@
-# 013 — Background widget writes fold in a persisted issue floor
+# 013 — The widget never shows a better status than the open issues allow
+
+**Status.** Accepted.
 
 **Context:** `BackgroundSyncService.completeSync` wrote "idle"/"error" straight to the widget snapshot; the issue-derived tier (decision 012, #73) existed only in the foreground manager, so a successful background run overwrote an honest attention snapshot with a green idle (#76). The static background context cannot recompute `unresolvedIssues`: the bridge is already stopped on the background-owned path, and grace-window state (disconnected peers) lives only in the manager.
 

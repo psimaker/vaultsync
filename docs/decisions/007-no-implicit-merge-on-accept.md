@@ -1,4 +1,6 @@
-# 007 — A share never merges into a non-empty directory without explicit consent
+# 007 — A share never merges into a non-empty folder without explicit consent
+
+**Status.** Accepted. Amended by 060 and 104.
 
 **Context:** The accept path guarded only against overlap with *configured* folders (#45). An unconfigured directory that already held content — a label-named folder under the root, the vault-as-root case, or a suffix candidate — was synced into silently: two content sets merged and the mix pushed to every peer (#54). The manual picker (#52) already refused non-empty targets.
 

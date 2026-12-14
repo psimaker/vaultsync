@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-struct M5UploadFixture: Decodable {
+struct UploadContractFixture: Decodable {
     let fixtureVersion: Int
     let sourceDecision: String
     let appSeedHex: String
@@ -35,11 +35,11 @@ struct M5UploadFixture: Decodable {
     let attestationMessageHex: String
 }
 
-private final class M5UploadFixtureBundleToken {}
+private final class UploadContractFixtureBundleToken {}
 
-enum M5UploadFixtureLoader {
-    static func load(filePath: StaticString = #filePath) throws -> M5UploadFixture {
-        let bundle = Bundle(for: M5UploadFixtureBundleToken.self)
+enum UploadContractFixtureLoader {
+    static func load(filePath: StaticString = #filePath) throws -> UploadContractFixture {
+        let bundle = Bundle(for: UploadContractFixtureBundleToken.self)
         let bundled = bundle.url(forResource: "diagnostics-upload-m5", withExtension: "json")
         let sourceFallback = URL(fileURLWithPath: "\(filePath)")
             .deletingLastPathComponent()
@@ -47,25 +47,25 @@ enum M5UploadFixtureLoader {
             .appendingPathComponent("diagnostics-upload-m5.json")
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(M5UploadFixture.self, from: Data(contentsOf: bundled ?? sourceFallback))
+        return try decoder.decode(UploadContractFixture.self, from: Data(contentsOf: bundled ?? sourceFallback))
     }
 }
 
-enum M5UploadMessageType: UInt64 {
+enum UploadContractMessageType: UInt64 {
     case operationRequest = 3
     case attestationQuery = 4
     case uploadAttestation = 5
 }
 
-struct M5UploadMessage {
+struct UploadContractMessage {
     static let capability = "eu.vaultsync.diagnostics.correlated-roundtrip/1"
-    static let domains: [M5UploadMessageType: String] = [
+    static let domains: [UploadContractMessageType: String] = [
         .operationRequest: "eu.vaultsync.roundtrip/v1/operation-request\0",
         .attestationQuery: "eu.vaultsync.roundtrip/v1/attestation-query\0",
         .uploadAttestation: "eu.vaultsync.roundtrip/v1/upload-attestation\0",
     ]
 
-    let type: M5UploadMessageType
+    let type: UploadContractMessageType
     let canonical: Data
     let body: Data
     let digest: Data
@@ -75,12 +75,12 @@ struct M5UploadMessage {
         _ data: Data,
         appPublicKey: Curve25519.Signing.PublicKey,
         helperPublicKey: Curve25519.Signing.PublicKey
-    ) throws -> M5UploadMessage {
+    ) throws -> UploadContractMessage {
         let value = try M1DeterministicCBOR.decode(data)
         guard case .map(let fieldList) = value,
               let typeValue = fieldList.first(where: { $0.label == 4 })?.value,
               case .unsigned(let rawType) = typeValue,
-              let type = M5UploadMessageType(rawValue: rawType),
+              let type = UploadContractMessageType(rawValue: rawType),
               let expectedLabels = expectedLabels[type],
               fieldList.map(\.label) == expectedLabels else {
             throw M1ContractTestError.invalid("unknown, missing, or reordered upload field")
@@ -99,7 +99,7 @@ struct M5UploadMessage {
         guard signer.isValidSignature(signature, for: signedInput) else {
             throw M1ContractTestError.invalid("invalid upload signature")
         }
-        return M5UploadMessage(
+        return UploadContractMessage(
             type: type,
             canonical: data,
             body: body,
@@ -108,7 +108,7 @@ struct M5UploadMessage {
         )
     }
 
-    static func validateRequestAndQuery(_ request: M5UploadMessage, _ query: M5UploadMessage) throws {
+    static func validateRequestAndQuery(_ request: UploadContractMessage, _ query: UploadContractMessage) throws {
         guard request.type == .operationRequest, query.type == .attestationQuery,
               commonFieldsEqual(request, query),
               try query.bytes(17, count: 32) == request.digest,
@@ -119,9 +119,9 @@ struct M5UploadMessage {
     }
 
     static func validateUploadChain(
-        request: M5UploadMessage,
-        query: M5UploadMessage,
-        attestation: M5UploadMessage
+        request: UploadContractMessage,
+        query: UploadContractMessage,
+        attestation: UploadContractMessage
     ) throws {
         try validateRequestAndQuery(request, query)
         guard attestation.type == .uploadAttestation, commonFieldsEqual(request, attestation),
@@ -160,7 +160,7 @@ struct M5UploadMessage {
         return value
     }
 
-    private static let expectedLabels: [M5UploadMessageType: [UInt64]] = [
+    private static let expectedLabels: [UploadContractMessageType: [UInt64]] = [
         .operationRequest: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 255],
         .attestationQuery: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 30, 255],
         .uploadAttestation: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 30, 31, 255],
@@ -168,7 +168,7 @@ struct M5UploadMessage {
 
     private static func validateFields(
         _ fields: [UInt64: M1CBORValue],
-        type: M5UploadMessageType,
+        type: UploadContractMessageType,
         appPublicKey: Curve25519.Signing.PublicKey,
         helperPublicKey: Curve25519.Signing.PublicKey
     ) throws {
@@ -215,17 +215,17 @@ struct M5UploadMessage {
         }
     }
 
-    private static func commonFieldsEqual(_ left: M5UploadMessage, _ right: M5UploadMessage) -> Bool {
+    private static func commonFieldsEqual(_ left: UploadContractMessage, _ right: UploadContractMessage) -> Bool {
         [1, 2, 3, 5, 6, 7, 8, 9, 10, 11].allSatisfy { left.fields[$0] == right.fields[$0] }
     }
 }
 
-struct M5UploadGoldenMessages {
+struct UploadContractGoldenMessages {
     let request: Data
     let query: Data
     let attestation: Data
 
-    static func make(_ fixture: M5UploadFixture) throws -> M5UploadGoldenMessages {
+    static func make(_ fixture: UploadContractFixture) throws -> UploadContractGoldenMessages {
         let appPrivateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: fixture.appSeedHex))
         let helperPrivateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: fixture.helperSeedHex))
         let appKeyID = M1ContractCrypto.keyID(publicKey: appPrivateKey.publicKey.rawRepresentation)
@@ -235,9 +235,9 @@ struct M5UploadGoldenMessages {
         let operation = try Data(m1Hex: fixture.operationIdHex)
         let payload = try Data(m1Hex: fixture.requestPayloadHex)
 
-        func common(_ type: M5UploadMessageType, issuedAt: UInt64) -> [M1CBORField] {
+        func common(_ type: UploadContractMessageType, issuedAt: UInt64) -> [M1CBORField] {
             [
-                M1CBORField(label: 1, value: .text(M5UploadMessage.capability)),
+                M1CBORField(label: 1, value: .text(UploadContractMessage.capability)),
                 M1CBORField(label: 2, value: .unsigned(1)),
                 M1CBORField(label: 3, value: .unsigned(1)),
                 M1CBORField(label: 4, value: .unsigned(type.rawValue)),
@@ -263,7 +263,7 @@ struct M5UploadGoldenMessages {
             .map(requestFields), as: .operationRequest, with: appPrivateKey,
             expectedSignature: Data(m1Hex: fixture.requestSignatureHex)
         )
-        let decodedRequest = try M5UploadMessage.decode(
+        let decodedRequest = try UploadContractMessage.decode(
             request, appPublicKey: appPrivateKey.publicKey, helperPublicKey: helperPrivateKey.publicKey
         )
 
@@ -276,7 +276,7 @@ struct M5UploadGoldenMessages {
             .map(queryFields), as: .attestationQuery, with: appPrivateKey,
             expectedSignature: Data(m1Hex: fixture.querySignatureHex)
         )
-        let decodedQuery = try M5UploadMessage.decode(
+        let decodedQuery = try UploadContractMessage.decode(
             query, appPublicKey: appPrivateKey.publicKey, helperPublicKey: helperPrivateKey.publicKey
         )
 
@@ -293,13 +293,13 @@ struct M5UploadGoldenMessages {
             .map(attestationFields), as: .uploadAttestation, with: helperPrivateKey,
             expectedSignature: Data(m1Hex: fixture.attestationSignatureHex)
         )
-        return M5UploadGoldenMessages(request: request, query: query, attestation: attestation)
+        return UploadContractGoldenMessages(request: request, query: query, attestation: attestation)
     }
 
     static func makeHelperClockBehindAttestation(
-        fixture: M5UploadFixture,
-        request: M5UploadMessage,
-        query: M5UploadMessage
+        fixture: UploadContractFixture,
+        request: UploadContractMessage,
+        query: UploadContractMessage
     ) throws -> Data {
         let helperPrivateKey = try Curve25519.Signing.PrivateKey(
             rawRepresentation: Data(m1Hex: fixture.helperSeedHex)
@@ -313,7 +313,7 @@ struct M5UploadGoldenMessages {
             return M1CBORField(label: label, value: value)
         }
         fields.append(contentsOf: [
-            M1CBORField(label: 4, value: .unsigned(M5UploadMessageType.uploadAttestation.rawValue)),
+            M1CBORField(label: 4, value: .unsigned(UploadContractMessageType.uploadAttestation.rawValue)),
             M1CBORField(label: 12, value: .unsigned(helperTime)),
             M1CBORField(label: 13, value: .unsigned(helperTime + 600)),
             M1CBORField(label: 16, value: .bytes(try request.bytes(16, count: 32))),
@@ -329,12 +329,12 @@ struct M5UploadGoldenMessages {
 
     private static func assembleGolden(
         _ value: M1CBORValue,
-        as type: M5UploadMessageType,
+        as type: UploadContractMessageType,
         with key: Curve25519.Signing.PrivateKey,
         expectedSignature: Data
     ) throws -> Data {
         let body = try M1DeterministicCBOR.encode(value)
-        guard let domain = M5UploadMessage.domains[type], case .map(var fields) = value else {
+        guard let domain = UploadContractMessage.domains[type], case .map(var fields) = value else {
             throw M1ContractTestError.invalid("missing M5 signature domain")
         }
         var signedInput = Data(domain.utf8)
@@ -356,11 +356,11 @@ struct M5UploadGoldenMessages {
 
     private static func signFresh(
         _ value: M1CBORValue,
-        as type: M5UploadMessageType,
+        as type: UploadContractMessageType,
         with key: Curve25519.Signing.PrivateKey
     ) throws -> Data {
         let body = try M1DeterministicCBOR.encode(value)
-        guard let domain = M5UploadMessage.domains[type], case .map(var fields) = value else {
+        guard let domain = UploadContractMessage.domains[type], case .map(var fields) = value else {
             throw M1ContractTestError.invalid("missing fresh M5 signature domain")
         }
         var signedInput = Data(domain.utf8)
@@ -370,7 +370,7 @@ struct M5UploadGoldenMessages {
     }
 }
 
-enum M5MockTransportCategory: Equatable {
+enum UploadContractMockTransportCategory: Equatable {
     case signedBytes(Data)
     case pending
     case acceptedHTTP
@@ -378,13 +378,13 @@ enum M5MockTransportCategory: Equatable {
     case timestamp(UInt64)
 }
 
-struct M5MockLocalChannelResponse {
+struct UploadContractMockLocalChannelResponse {
     let pinned: Bool
     let exactQuery: Data
-    let category: M5MockTransportCategory
+    let category: UploadContractMockTransportCategory
 }
 
-enum M5UploadPhase: Equatable {
+enum UploadContractPhase: Equatable {
     case checking
     case completed
     case cancelled
@@ -392,30 +392,30 @@ enum M5UploadPhase: Equatable {
     case timedOut
 }
 
-struct M5UploadEvidence: Equatable {
+struct UploadContractEvidence: Equatable {
     var uploadObserved = false
     var downloadObserved = false
     var roundtripConfirmed = false
     var cleanupAttempts = 0
 }
 
-struct M5ActiveUpload {
-    let request: M5UploadMessage
-    let query: M5UploadMessage
+struct UploadContractActiveUpload {
+    let request: UploadContractMessage
+    let query: UploadContractMessage
     let appPublicKey: Curve25519.Signing.PublicKey
     let helperPublicKey: Curve25519.Signing.PublicKey
 }
 
-struct M5UploadAcceptanceModel {
-    private(set) var phase: M5UploadPhase = .checking
-    private(set) var evidence = M5UploadEvidence()
-    private(set) var active: M5ActiveUpload?
+struct UploadContractAcceptanceModel {
+    private(set) var phase: UploadContractPhase = .checking
+    private(set) var evidence = UploadContractEvidence()
+    private(set) var active: UploadContractActiveUpload?
 
-    init(active: M5ActiveUpload) {
+    init(active: UploadContractActiveUpload) {
         self.active = active
     }
 
-    mutating func accept(_ response: M5MockLocalChannelResponse, now: UInt64) {
+    mutating func accept(_ response: UploadContractMockLocalChannelResponse, now: UInt64) {
         guard phase == .checking, let active, response.pinned,
               response.exactQuery == active.query.canonical,
               case .signedBytes(let bytes) = response.category else {
@@ -424,11 +424,11 @@ struct M5UploadAcceptanceModel {
         do {
             try active.request.validateClock(now: now)
             try active.query.validateClock(now: now)
-            let attestation = try M5UploadMessage.decode(
+            let attestation = try UploadContractMessage.decode(
                 bytes, appPublicKey: active.appPublicKey, helperPublicKey: active.helperPublicKey
             )
             try attestation.validateClock(now: now)
-            try M5UploadMessage.validateUploadChain(
+            try UploadContractMessage.validateUploadChain(
                 request: active.request, query: active.query, attestation: attestation
             )
             evidence.uploadObserved = true
@@ -459,13 +459,13 @@ struct M5UploadAcceptanceModel {
         terminate(.interrupted)
     }
 
-    private mutating func terminate(_ terminal: M5UploadPhase) {
+    private mutating func terminate(_ terminal: UploadContractPhase) {
         guard phase == .checking else { return }
         phase = terminal
     }
 }
 
-enum M5UploadTestPayload {
+enum UploadContractTestPayload {
     static let byteCount = 256
 
     static func random(using generator: inout some RandomNumberGenerator) -> Data {
@@ -473,15 +473,15 @@ enum M5UploadTestPayload {
     }
 }
 
-enum M5BoundedPollModel {
+enum UploadContractBoundedPollModel {
     static let delays: [UInt64] = [2, 4, 8, 16, 30, 60, 120, 120]
 
-    static func categories(_ input: [M5MockTransportCategory]) -> [M5MockTransportCategory] {
+    static func categories(_ input: [UploadContractMockTransportCategory]) -> [UploadContractMockTransportCategory] {
         Array(input.prefix(delays.count))
     }
 }
 
-struct M5AppOperationLimiter {
+struct UploadContractAppOperationLimiter {
     static let maximumActive = 2
 
     private(set) var activeTuples: Set<String> = []

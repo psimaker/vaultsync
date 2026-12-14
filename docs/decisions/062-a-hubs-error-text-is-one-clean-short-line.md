@@ -1,4 +1,6 @@
-# 062 — A Hub's error text is one clean, short line, made in the pairing client
+# 062 — The pairing client cuts a Hub's error text to one clean line
+
+**Status.** Accepted.
 
 **Context.** When a pairing request fails, the pairing client hands out the text of the answer: `APIError.Body` for an answer with an error status, and `HubPayload.Error` for what a Hub reports inside its encrypted answer. `vaultsync-hub pair` and `vaultsync pair` print both, the menu shows the second program's words in a dialog, and the iPhone's bridge passes them to the app's log. The first text comes from whatever answered at the address that was dialled, before the key exchange; the second from a Hub that knows the code, and it passes on what that Hub's Syncthing said. Neither was cleaned or bounded (#319): a terminal sequence, U+202E, line breaks, up to the 64 KiB an answer may be.
 
