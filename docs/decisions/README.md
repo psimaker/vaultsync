@@ -123,4 +123,4 @@ How one feature or one failure case is handled.
 | [103](103-label-a-conflicts-versions-by-role.md) | Label a conflict's versions by role, not by device | Accepted. Amends 087. | Conflicts |
 | [105](105-the-app-names-no-helper-image.md) | The app names no helper image | Accepted. | Relay and helper |
 | [106](106-restore-a-deleted-note-from-its-conflict-copy.md) | Restore a deleted note from its conflict copy | Accepted. | Conflicts |
-| [108](108-anchor-and-escape-the-skips-filter-lines.md) | Anchor and escape skip filter lines and remove only ignored copies | Accepted. | Conflicts |
+| [108](108-anchor-and-escape-the-skips-filter-lines.md) | Anchor and escape a skip's filter lines and remove only ignored copies | Accepted. | Conflicts |

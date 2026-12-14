@@ -11,7 +11,7 @@
 - `VaultSync Diagnostics` stays a name that is not localized. Before the capability is enabled, the consent text in all four languages must explain, without ambiguity, where the folder is visible: Obsidian, Files, peers, backups, versions, and tombstones.
 - Docker with an explicit host bind mount is the first supported deployment. Named-volume Docker, NAS, macOS, Windows, and other deployments stay unsupported until their isolation and rollback are shown.
 - Copies kept by backups, `.stversions`, remote history, and tombstones beyond the live TTL are accepted, and must be disclosed before enablement and in `PRIVACY.md`.
-- The compatibility, failure, privacy, property, fuzz, model, local end-to-end, rollout, and downgrade matrices of 024 are release gates.
+- The compatibility, failure, privacy, property, fuzz, model, local end-to-end, rollout, and downgrade matrices of 024 are release gates; skipping one takes a new record.
 
 **Consequences.** The lists in 022, 023, and 024 read as decided, and each opens with a pointer to this record.
 
