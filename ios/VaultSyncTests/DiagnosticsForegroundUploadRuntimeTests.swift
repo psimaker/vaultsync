@@ -26,7 +26,7 @@ struct DiagnosticsForegroundUploadRuntimeTests {
         }
         _ = try store.installationCredential()
 
-        let uploadFixture = try M5UploadFixtureLoader.load()
+        let uploadFixture = try UploadContractFixtureLoader.load()
         let appSeed = try Data(m1Hex: uploadFixture.appSeedHex)
         let helperKey = try Curve25519.Signing.PrivateKey(
             rawRepresentation: Data(m1Hex: uploadFixture.helperSeedHex)
@@ -629,7 +629,7 @@ struct DiagnosticsForegroundUploadRuntimeTests {
 
     @Test("Preflight rejects ambiguous peers and unavailable connectivity before any artifact")
     func strictPreflight() throws {
-        let fixture = try M5UploadFixtureLoader.load()
+        let fixture = try UploadContractFixtureLoader.load()
         let appKey = try Curve25519.Signing.PrivateKey(
             rawRepresentation: Data(m1Hex: fixture.appSeedHex)
         )

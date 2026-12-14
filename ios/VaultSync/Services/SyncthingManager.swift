@@ -1797,8 +1797,8 @@ final class SyncthingManager {
     /// `consentedPath` is the one path the user agreed to combine with the
     /// share (#54, #552); the check in the bridge refuses a target that holds
     /// files without it, and any other path with it.
-    /// `root` is the selected Obsidian folder: the check in the bridge accepts
-    /// only into a direct subfolder of it (#270).
+    /// `root` is the folder the user gave VaultSync access to: the check in the
+    /// bridge accepts only into a direct subfolder of it (#270).
     func acceptPendingFolder(folderID: String, label: String, path: String, root: String, consentedPath: String?) -> String? {
         let result = bridgeAcceptPendingFolder(folderID, label, path, root, consentedPath)
         if result == SyncBridgeService.folderAcceptNotConfirmedError {

@@ -1,16 +1,16 @@
 import CryptoKit
 import XCTest
 
-final class DiagnosticsResponseM6Tests: XCTestCase {
+final class DiagnosticsResponseContractTests: XCTestCase {
     func testDecision024ResponseCleanupCrossLanguageGoldenBytesAndChains() throws {
-        let m5 = try M5UploadFixtureLoader.load()
-        let m6 = try M6ResponseFixtureLoader.load()
+        let m5 = try UploadContractFixtureLoader.load()
+        let m6 = try ResponseContractFixtureLoader.load()
         XCTAssertEqual(m6.fixtureVersion, 1)
         XCTAssertEqual(m6.sourceDecision, "024")
         XCTAssertEqual(m6.baseFixture, "diagnostics-upload-m5.json")
 
-        let uploadGolden = try M5UploadGoldenMessages.make(m5)
-        let responseGolden = try M6ResponseGoldenMessages.make(m5: m5, m6: m6)
+        let uploadGolden = try UploadContractGoldenMessages.make(m5)
+        let responseGolden = try ResponseContractGoldenMessages.make(m5: m5, m6: m6)
         XCTAssertEqual(responseGolden.authorization.m1Hex, m6.authorizationMessageHex)
         XCTAssertEqual(responseGolden.response.m1Hex, m6.responseMessageHex)
         XCTAssertEqual(responseGolden.cleanupRequest.m1Hex, m6.cleanupRequestMessageHex)
@@ -20,22 +20,22 @@ final class DiagnosticsResponseM6Tests: XCTestCase {
         let helperPrivateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: m5.helperSeedHex))
         let appPublicKey = appPrivateKey.publicKey
         let helperPublicKey = helperPrivateKey.publicKey
-        let request = try M5UploadMessage.decode(
+        let request = try UploadContractMessage.decode(
             uploadGolden.request, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
         )
-        let attestation = try M5UploadMessage.decode(
+        let attestation = try UploadContractMessage.decode(
             uploadGolden.attestation, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
         )
-        let authorization = try M6ResponseMessage.decode(
+        let authorization = try ResponseContractMessage.decode(
             responseGolden.authorization, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
         )
-        let response = try M6ResponseMessage.decode(
+        let response = try ResponseContractMessage.decode(
             responseGolden.response, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
         )
-        let cleanupRequest = try M6ResponseMessage.decode(
+        let cleanupRequest = try ResponseContractMessage.decode(
             responseGolden.cleanupRequest, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
         )
-        let cleanupAck = try M6ResponseMessage.decode(
+        let cleanupAck = try ResponseContractMessage.decode(
             responseGolden.cleanupAck, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
         )
 
@@ -52,16 +52,16 @@ final class DiagnosticsResponseM6Tests: XCTestCase {
         XCTAssertEqual(cleanupAck.digest.m1Hex, m6.cleanupAckDigestHex)
         XCTAssertEqual(try cleanupAck.bytes(255, count: 64).m1Hex, m6.cleanupAckSignatureHex)
 
-        try M6ResponseMessage.validateAuthorizationChain(
+        try ResponseContractMessage.validateAuthorizationChain(
             request: request, attestation: attestation, authorization: authorization
         )
-        try M6ResponseMessage.validateResponseChain(
+        try ResponseContractMessage.validateResponseChain(
             request: request,
             attestation: attestation,
             authorization: authorization,
             response: response
         )
-        try M6ResponseMessage.validateCleanupChain(request: cleanupRequest, acknowledgment: cleanupAck)
+        try ResponseContractMessage.validateCleanupChain(request: cleanupRequest, acknowledgment: cleanupAck)
         try authorization.validateClock(now: m6.authorizationIssuedAt)
         try response.validateClock(now: m6.responseIssuedAt)
         try cleanupRequest.validateClock(now: m6.cleanupIssuedAt)
@@ -76,10 +76,10 @@ final class DiagnosticsResponseM6Tests: XCTestCase {
     }
 
     func testResponseCleanupParserRejectsTruncationTrailingBytesWrongKeysAndUploadTypes() throws {
-        let m5 = try M5UploadFixtureLoader.load()
-        let m6 = try M6ResponseFixtureLoader.load()
-        let uploadGolden = try M5UploadGoldenMessages.make(m5)
-        let responseGolden = try M6ResponseGoldenMessages.make(m5: m5, m6: m6)
+        let m5 = try UploadContractFixtureLoader.load()
+        let m6 = try ResponseContractFixtureLoader.load()
+        let uploadGolden = try UploadContractGoldenMessages.make(m5)
+        let responseGolden = try ResponseContractGoldenMessages.make(m5: m5, m6: m6)
         let appPrivateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: m5.appSeedHex))
         let helperPrivateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: m5.helperSeedHex))
         let appPublicKey = appPrivateKey.publicKey
@@ -93,7 +93,7 @@ final class DiagnosticsResponseM6Tests: XCTestCase {
         ] {
             for length in 0 ..< encoded.count {
                 XCTAssertThrowsError(
-                    try M6ResponseMessage.decode(
+                    try ResponseContractMessage.decode(
                         encoded.prefix(length), appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
                     )
                 )
@@ -101,7 +101,7 @@ final class DiagnosticsResponseM6Tests: XCTestCase {
             var trailing = encoded
             trailing.append(0)
             XCTAssertThrowsError(
-                try M6ResponseMessage.decode(
+                try ResponseContractMessage.decode(
                     trailing, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
                 )
             )
@@ -109,17 +109,17 @@ final class DiagnosticsResponseM6Tests: XCTestCase {
 
         let wrongHelper = Curve25519.Signing.PrivateKey().publicKey
         XCTAssertThrowsError(
-            try M6ResponseMessage.decode(
+            try ResponseContractMessage.decode(
                 responseGolden.response, appPublicKey: appPublicKey, helperPublicKey: wrongHelper
             )
         )
         XCTAssertThrowsError(
-            try M6ResponseMessage.decode(
+            try ResponseContractMessage.decode(
                 uploadGolden.attestation, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
             )
         )
         XCTAssertThrowsError(
-            try M5UploadMessage.decode(
+            try UploadContractMessage.decode(
                 responseGolden.authorization, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
             )
         )
@@ -127,22 +127,22 @@ final class DiagnosticsResponseM6Tests: XCTestCase {
         var corrupted = responseGolden.response
         corrupted[corrupted.index(before: corrupted.endIndex)] ^= 0x01
         XCTAssertThrowsError(
-            try M6ResponseMessage.decode(
+            try ResponseContractMessage.decode(
                 corrupted, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
             )
         )
     }
 
     func testResponseCleanupFoundationFixtureCreatesNoAppEvidenceOrRoundtripClaim() throws {
-        let m5 = try M5UploadFixtureLoader.load()
-        let m6 = try M6ResponseFixtureLoader.load()
-        let responseGolden = try M6ResponseGoldenMessages.make(m5: m5, m6: m6)
+        let m5 = try UploadContractFixtureLoader.load()
+        let m6 = try ResponseContractFixtureLoader.load()
+        let responseGolden = try ResponseContractGoldenMessages.make(m5: m5, m6: m6)
         XCTAssertFalse(responseGolden.authorization.isEmpty)
         XCTAssertFalse(responseGolden.response.isEmpty)
         XCTAssertFalse(responseGolden.cleanupRequest.isEmpty)
         XCTAssertFalse(responseGolden.cleanupAck.isEmpty)
 
-        var evidence = M5UploadEvidence()
+        var evidence = UploadContractEvidence()
         evidence.uploadObserved = true
         evidence.cleanupAttempts += 1
         XCTAssertTrue(evidence.uploadObserved)

@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-struct M6ResponseFixture: Decodable {
+struct ResponseContractFixture: Decodable {
     let fixtureVersion: Int
     let sourceDecision: String
     let baseFixture: String
@@ -32,11 +32,11 @@ struct M6ResponseFixture: Decodable {
     let cleanupAckMessageHex: String
 }
 
-private final class M6ResponseFixtureBundleToken {}
+private final class ResponseContractFixtureBundleToken {}
 
-enum M6ResponseFixtureLoader {
-    static func load(filePath: StaticString = #filePath) throws -> M6ResponseFixture {
-        let bundle = Bundle(for: M6ResponseFixtureBundleToken.self)
+enum ResponseContractFixtureLoader {
+    static func load(filePath: StaticString = #filePath) throws -> ResponseContractFixture {
+        let bundle = Bundle(for: ResponseContractFixtureBundleToken.self)
         let bundled = bundle.url(forResource: "diagnostics-response-m6", withExtension: "json")
         let sourceFallback = URL(fileURLWithPath: "\(filePath)")
             .deletingLastPathComponent()
@@ -44,29 +44,29 @@ enum M6ResponseFixtureLoader {
             .appendingPathComponent("diagnostics-response-m6.json")
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(M6ResponseFixture.self, from: Data(contentsOf: bundled ?? sourceFallback))
+        return try decoder.decode(ResponseContractFixture.self, from: Data(contentsOf: bundled ?? sourceFallback))
     }
 }
 
-enum M6ResponseMessageType: UInt64 {
+enum ResponseContractMessageType: UInt64 {
     case responseAuthorization = 6
     case responseArtifact = 7
     case cleanupRequest = 8
     case cleanupAck = 9
 }
 
-struct M6ResponseMessage {
+struct ResponseContractMessage {
     static let capability = "eu.vaultsync.diagnostics.correlated-roundtrip/1"
     private static let maximumLifetimeSeconds: UInt64 = 600
     private static let maximumClockSkewSeconds: UInt64 = 120
-    static let domains: [M6ResponseMessageType: String] = [
+    static let domains: [ResponseContractMessageType: String] = [
         .responseAuthorization: "eu.vaultsync.roundtrip/v1/response-authorization\0",
         .responseArtifact: "eu.vaultsync.roundtrip/v1/response-artifact\0",
         .cleanupRequest: "eu.vaultsync.roundtrip/v1/cleanup-request\0",
         .cleanupAck: "eu.vaultsync.roundtrip/v1/cleanup-ack\0",
     ]
 
-    let type: M6ResponseMessageType
+    let type: ResponseContractMessageType
     let canonical: Data
     let body: Data
     let digest: Data
@@ -76,12 +76,12 @@ struct M6ResponseMessage {
         _ data: Data,
         appPublicKey: Curve25519.Signing.PublicKey,
         helperPublicKey: Curve25519.Signing.PublicKey
-    ) throws -> M6ResponseMessage {
+    ) throws -> ResponseContractMessage {
         let value = try M1DeterministicCBOR.decode(data)
         guard case .map(let fieldList) = value,
               let typeValue = fieldList.first(where: { $0.label == 4 })?.value,
               case .unsigned(let rawType) = typeValue,
-              let type = M6ResponseMessageType(rawValue: rawType),
+              let type = ResponseContractMessageType(rawValue: rawType),
               let expectedLabels = expectedLabels[type],
               fieldList.map(\.label) == expectedLabels else {
             throw M1ContractTestError.invalid("unknown, missing, or reordered response field")
@@ -101,7 +101,7 @@ struct M6ResponseMessage {
         guard signer.isValidSignature(signature, for: signedInput) else {
             throw M1ContractTestError.invalid("invalid response signature")
         }
-        return M6ResponseMessage(
+        return ResponseContractMessage(
             type: type,
             canonical: data,
             body: body,
@@ -111,9 +111,9 @@ struct M6ResponseMessage {
     }
 
     static func validateAuthorizationChain(
-        request: M5UploadMessage,
-        attestation: M5UploadMessage,
-        authorization: M6ResponseMessage
+        request: UploadContractMessage,
+        attestation: UploadContractMessage,
+        authorization: ResponseContractMessage
     ) throws {
         guard request.type == .operationRequest,
               attestation.type == .uploadAttestation,
@@ -133,10 +133,10 @@ struct M6ResponseMessage {
     }
 
     static func validateResponseChain(
-        request: M5UploadMessage,
-        attestation: M5UploadMessage,
-        authorization: M6ResponseMessage,
-        response: M6ResponseMessage
+        request: UploadContractMessage,
+        attestation: UploadContractMessage,
+        authorization: ResponseContractMessage,
+        response: ResponseContractMessage
     ) throws {
         try validateAuthorizationChain(request: request, attestation: attestation, authorization: authorization)
         guard response.type == .responseArtifact,
@@ -151,7 +151,7 @@ struct M6ResponseMessage {
         }
     }
 
-    static func validateCleanupChain(request: M6ResponseMessage, acknowledgment: M6ResponseMessage) throws {
+    static func validateCleanupChain(request: ResponseContractMessage, acknowledgment: ResponseContractMessage) throws {
         guard request.type == .cleanupRequest,
               acknowledgment.type == .cleanupAck,
               commonFieldsEqual(request.fields, acknowledgment.fields),
@@ -211,7 +211,7 @@ struct M6ResponseMessage {
         }
     }
 
-    private static let expectedLabels: [M6ResponseMessageType: [UInt64]] = [
+    private static let expectedLabels: [ResponseContractMessageType: [UInt64]] = [
         .responseAuthorization: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 20, 21, 255],
         .responseArtifact: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 20, 22, 23, 24, 25, 255],
         .cleanupRequest: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 28, 255],
@@ -220,7 +220,7 @@ struct M6ResponseMessage {
 
     private static func validateFields(
         _ fields: [UInt64: M1CBORValue],
-        type: M6ResponseMessageType,
+        type: ResponseContractMessageType,
         appPublicKey: Curve25519.Signing.PublicKey,
         helperPublicKey: Curve25519.Signing.PublicKey
     ) throws {
@@ -302,29 +302,29 @@ struct M6ResponseMessage {
     }
 }
 
-struct M6ResponseGoldenMessages {
+struct ResponseContractGoldenMessages {
     let authorization: Data
     let response: Data
     let cleanupRequest: Data
     let cleanupAck: Data
 
-    static func make(m5: M5UploadFixture, m6: M6ResponseFixture) throws -> M6ResponseGoldenMessages {
-        let upload = try M5UploadGoldenMessages.make(m5)
+    static func make(m5: UploadContractFixture, m6: ResponseContractFixture) throws -> ResponseContractGoldenMessages {
+        let upload = try UploadContractGoldenMessages.make(m5)
         let appPrivateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: m5.appSeedHex))
         let helperPrivateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(m1Hex: m5.helperSeedHex))
         let appPublicKey = appPrivateKey.publicKey
         let helperPublicKey = helperPrivateKey.publicKey
-        let request = try M5UploadMessage.decode(upload.request, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey)
-        let attestation = try M5UploadMessage.decode(upload.attestation, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey)
+        let request = try UploadContractMessage.decode(upload.request, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey)
+        let attestation = try UploadContractMessage.decode(upload.attestation, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey)
         let appKeyID = M1ContractCrypto.keyID(publicKey: appPublicKey.rawRepresentation)
         let helperKeyID = M1ContractCrypto.keyID(publicKey: helperPublicKey.rawRepresentation)
         let homeserver = try Data(m1Hex: m5.homeserverBindingHex)
         let folder = try Data(m1Hex: m5.folderBindingHex)
         let operation = try Data(m1Hex: m5.operationIdHex)
 
-        func common(_ type: M6ResponseMessageType, issuedAt: UInt64) -> [M1CBORField] {
+        func common(_ type: ResponseContractMessageType, issuedAt: UInt64) -> [M1CBORField] {
             [
-                M1CBORField(label: 1, value: .text(M6ResponseMessage.capability)),
+                M1CBORField(label: 1, value: .text(ResponseContractMessage.capability)),
                 M1CBORField(label: 2, value: .unsigned(1)),
                 M1CBORField(label: 3, value: .unsigned(1)),
                 M1CBORField(label: 4, value: .unsigned(type.rawValue)),
@@ -350,7 +350,7 @@ struct M6ResponseGoldenMessages {
             .map(authorizationFields), as: .responseAuthorization, with: appPrivateKey,
             expectedSignature: Data(m1Hex: m6.authorizationSignatureHex)
         )
-        let decodedAuthorization = try M6ResponseMessage.decode(
+        let decodedAuthorization = try ResponseContractMessage.decode(
             authorization, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
         )
 
@@ -376,7 +376,7 @@ struct M6ResponseGoldenMessages {
             .map(cleanupRequestFields), as: .cleanupRequest, with: appPrivateKey,
             expectedSignature: Data(m1Hex: m6.cleanupRequestSignatureHex)
         )
-        let decodedCleanupRequest = try M6ResponseMessage.decode(
+        let decodedCleanupRequest = try ResponseContractMessage.decode(
             cleanupRequest, appPublicKey: appPublicKey, helperPublicKey: helperPublicKey
         )
 
@@ -390,7 +390,7 @@ struct M6ResponseGoldenMessages {
             .map(cleanupAckFields), as: .cleanupAck, with: helperPrivateKey,
             expectedSignature: Data(m1Hex: m6.cleanupAckSignatureHex)
         )
-        return M6ResponseGoldenMessages(
+        return ResponseContractGoldenMessages(
             authorization: authorization,
             response: response,
             cleanupRequest: cleanupRequest,
@@ -400,12 +400,12 @@ struct M6ResponseGoldenMessages {
 
     private static func assembleGolden(
         _ value: M1CBORValue,
-        as type: M6ResponseMessageType,
+        as type: ResponseContractMessageType,
         with key: Curve25519.Signing.PrivateKey,
         expectedSignature: Data
     ) throws -> Data {
         let body = try M1DeterministicCBOR.encode(value)
-        guard let domain = M6ResponseMessage.domains[type], case .map(var fields) = value else {
+        guard let domain = ResponseContractMessage.domains[type], case .map(var fields) = value else {
             throw M1ContractTestError.invalid("missing M6 signature domain")
         }
         var signedInput = Data(domain.utf8)
