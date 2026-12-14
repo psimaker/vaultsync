@@ -340,8 +340,8 @@ with a coordinator next to it.
   failed vault creation made itself, once Syncthing's folder list, read again,
   holds no such folder (decisions 037, 099). A device goes only by its
   operator's `vaultsync-hub device remove`, which names it by ID, takes it out
-  of the Hub's Syncthing and the Hub's state file, and touches no file
-  (`hub/devices.go`, decision 094).
+  of the Hub's Syncthing and the Hub's state file, and touches no file in a
+  vault (`hub/devices.go`, decision 094).
 - **Pairing** (`hub/pairing.go`, `hub/pake`): discovery → SPAKE2 → mutual
   confirmation → AES-GCM boxes; codes expire after 24 h and lock after five
   failures (decision 036).
