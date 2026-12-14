@@ -559,14 +559,15 @@ which keeps the deleted note in the vault's `.stversions` folder for 30 days.
 Hub's Syncthing follows the line its `.env` names (see below), and the Hub
 itself stays on the version in `.env` (`VAULTSYNC_HUB_IMAGE`) — re-running the
 setup keeps `.env` too. To
-move a Hub to 0.3.1 (the release that keeps line breaks, direction marks and
-control characters out of the names of devices that pair with it; 0.3.0 proves
-a vault empty before a device may join it with files, 0.2.0 brought the QR
-code):
+move a Hub to 0.4.0 (the release that adds `vaultsync-hub device remove` and
+waits while Syncthing migrates its database; 0.3.1 keeps line breaks, direction
+marks and control characters out of the names of devices that pair with it,
+0.3.0 proves a vault empty before a device may join it with files, 0.2.0
+brought the QR code):
 
 ```sh
 cd /srv/vaultsync
-sed -i 's|^VAULTSYNC_HUB_IMAGE=.*|VAULTSYNC_HUB_IMAGE=ghcr.io/psimaker/vaultsync-hub:0.3.1|' .env
+sed -i 's|^VAULTSYNC_HUB_IMAGE=.*|VAULTSYNC_HUB_IMAGE=ghcr.io/psimaker/vaultsync-hub:0.4.0|' .env
 docker compose pull && docker compose up -d
 ```
 

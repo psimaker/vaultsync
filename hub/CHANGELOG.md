@@ -4,6 +4,8 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 
 ## [Unreleased]
 
+## [0.4.0] — YYYY-MM-DD
+
 ### Added
 
 - `vaultsync-hub device remove` removes a device the Hub no longer needs from its Syncthing and every vault, after you type its short ID ([#224](https://github.com/psimaker/vaultsync/issues/224)).
