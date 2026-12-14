@@ -3,7 +3,7 @@
 #   syncthing   the Hub's own Syncthing instance (your notes live in ./vaults)
 #   hub         pairing coordinator: LAN discovery + pairing codes (host network,
 #               so UDP broadcasts from your devices reach it)
-#   notify      wake-up helper for VaultSync on iPhone (Cloud Relay subscribers)
+#   notify      wake-up helper for VaultSync on iPhone (VaultSync Plus subscribers)
 #
 # Everything is a bind mount under this directory — plain files you can back up,
 # inspect and move. No named volumes, no hidden state.
