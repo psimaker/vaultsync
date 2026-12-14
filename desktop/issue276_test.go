@@ -1021,6 +1021,54 @@ func TestIssue276_AStoppedRemovalNamesNoOneElsesVaultsync(t *testing.T) {
 	}
 }
 
+// On a Mac VaultSync's copy lies under ~/Library/Application Support. Where
+// a stopped removal names it by its path, the command runs when pasted, also
+// as main prints it, the home folder shortened to ~ (#276).
+func TestIssue276_TheCommandThatFinishesTheRemovalRunsInAShell(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes what a permission keeps")
+	}
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(tmp, "home")
+	lay, err := layoutFor("darwin", home, envOf(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lay.Agent, "agent")
+	writeFile(t, lay.Syncthing, "engine")
+	writeFile(t, filepath.Join(lay.Home, "config.xml"), "<configuration/>")
+	writeFile(t, filepath.Join(lay.Home, "index-v2", "db"), "the engine's database")
+	withInstallLocks(t, lay)
+	st := agentState{GUIPort: 1}
+	st.Syncthing.Version = syncthingVersion
+	if err := saveState(lay.State, st); err != nil {
+		t.Fatal(err)
+	}
+	// Someone else's vaultsync at the command link's place: setup leaves it
+	// alone, so the copy is named by its path.
+	writeFile(t, commandLink(home), "#!/bin/sh\n")
+	t.Setenv("PATH", "/usr/bin:/bin")
+	a := &app{goos: "darwin", home: home, getenv: envOf(nil), lay: lay, out: io.Discard,
+		svc:    service{goos: "darwin", home: home, uid: 501, getenv: envOf(nil), lay: lay, run: &fakeRunner{}, pause: func(time.Duration) {}},
+		appEnv: macAppEnv(home, filepath.Join(tmp, "no-system-applications"), lay.Agent)}
+	stuck := filepath.Join(lay.Home, "index-v2")
+	if err := os.Chmod(stuck, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stuck, 0o700) })
+	err = a.uninstall(context.Background(), []string{"--remove-data", "--yes"})
+	want := `so ~/Library/Application\ Support/VaultSync/bin/vaultsync uninstall --remove-data run again finishes the removal once that is fixed.`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("a stopped removal: %v", err)
+	}
+	if printed := printedInATerminal(t, err, home); !strings.Contains(printed, want) || strings.Contains(printed, "'~/") || strings.Contains(printed, "'<") {
+		t.Fatalf("a stopped removal, as printed:\n%s", printed)
+	}
+}
+
 // A second removal that finds nothing left before bin, and whose removal of
 // bin takes VaultSync's copy and then fails on something else, took
 // something all the same: the command link that now leads nowhere goes, and

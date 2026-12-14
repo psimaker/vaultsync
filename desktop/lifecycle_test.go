@@ -133,7 +133,7 @@ func TestIssue175_CommandLinkIsOursOrNothing(t *testing.T) {
 	}
 	b := &app{goos: "linux", home: other, lay: lay2}
 	t.Setenv("PATH", filepath.Dir(foreign)+":/usr/bin:/bin")
-	if got := b.installCommand(&term{out: os.Stdout}, lay2.Agent); got != lay2.Agent {
+	if got := b.installCommand(&term{out: os.Stdout}, lay2.Agent); got != "~/.local/state/vaultsync/bin/vaultsync" {
 		t.Fatalf("recommended %q instead of VaultSync's own %q", got, lay2.Agent)
 	}
 	if data, _ := os.ReadFile(foreign); !strings.Contains(string(data), "a different program") {
