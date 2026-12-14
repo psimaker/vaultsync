@@ -550,8 +550,10 @@ names. The ways back to its vaults, which the command also prints:
   code and `--vault` for each vault.
 
 Through the Web UI or `vaultsync-hub pair`, what changed on either side
-meanwhile then syncs: a note deleted on the device is deleted on the Hub too,
-which keeps the deleted note in the vault's `.stversions` folder for 30 days.
+meanwhile then syncs, deletions too: a note deleted on the device is deleted
+on the Hub, which keeps it in the vault's `.stversions` folder for 30 days,
+and a note deleted on the Hub is deleted on the device. A note changed on
+both sides stays as two versions, one of them a conflict copy.
 
 ## Update the Hub
 
@@ -783,6 +785,12 @@ and several vaults convert one after another. While Syncthing converts:
   without the log, and says how to see where the conversion stands. Ctrl-C
   ends the wait, not the conversion. Run the setup link again later for a
   pairing code.
+- A Hub older than 0.4.0 says less while Syncthing converts:
+  `vaultsync-hub status` fails with `syncthing not reachable after 10s:
+  decode /rest/system/ping: invalid character '*' …`, and the Hub's service
+  waits two minutes for Syncthing, stops, and is started again by Docker, as
+  often as it takes. It answers seconds after the conversion ends all the
+  same. [Update the Hub](#update-the-hub) moves it to 0.4.0.
 
 **If the conversion stops halfway** (the Hub was stopped, the power went, the
 disk filled up), the 1.x database stays as it was. Make room if the log says
