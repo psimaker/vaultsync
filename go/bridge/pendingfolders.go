@@ -202,16 +202,14 @@ func AcceptPendingFolder(folderID, label, path, root, consentedPath string) stri
 	}
 
 	// The directory the accept is held to when Syncthing takes it (#517): the
-	// one the checks below judge, or for a path not there yet, the one made.
-	var checked os.FileInfo
-	if info, err := os.Stat(path); err == nil {
-		checked = info
-	}
+	// one every check below reads through this place's one lookup, or for a
+	// path not there yet, the one made.
+	candidate := newPlace(path)
+	checked, _ := candidate.directory()
 
 	// Reject any path that is not a direct subfolder of the selected folder.
 	// The client maps every share to `root/<name>`; this floor holds even if
 	// it computed the selected folder itself or a path further down (#270).
-	candidate := newPlace(path)
 	if msg := directChildRefusal(root, candidate); msg != "" {
 		return msg
 	}
@@ -428,6 +426,12 @@ func acceptTargetReadRefuses(path string, checked os.FileInfo, needsEmpty bool) 
 	case moved := <-done:
 		return moved
 	case <-timer.C:
+		// A read that answered as the timer fired still counts.
+		select {
+		case moved := <-done:
+			return moved
+		default:
+		}
 		// Refused as a failed read. The late read reports to its channel only.
 		acceptTargetReadsOut.Add(1)
 		go func() {

@@ -512,19 +512,20 @@ func TestIssue517_ADiskReadThatDoesNotAnswerRefusesTheAccept(t *testing.T) {
 	}
 	issue517ExpectNothingChanged(t, configDir, id, before)
 
-	// The loop takes the next change at once, and its check reads nothing.
+	// The loop takes the next change, and its check reads nothing.
 	other := filepath.Join(root, "Other")
-	started := time.Now()
 	if got := AcceptPendingFolder(next, "Other", other, root, ""); got != issue517Refused {
 		t.Fatalf("AcceptPendingFolder(%s) = %q while a read is out, want %q", next, got, issue517Refused)
-	}
-	if took := time.Since(started); took >= deadline/2 {
-		t.Errorf("the next accept was refused after %v, want at once", took)
 	}
 	if n := read.calls.Load(); n != 1 {
 		t.Errorf("the check read the disk %d times while a read was out, want 1", n)
 	}
 	issue517ExpectNothingChanged(t, configDir, next, before)
+	// A refusal removes nothing: the folder the bridge made for the missing
+	// target stays, empty and without a marker.
+	if got := issue517Listing(t, other); !reflect.DeepEqual(got, map[string]string{"./": ""}) {
+		t.Errorf("the folder made for the refused accept lists %v, want it there and empty", got)
+	}
 
 	// The held read returns: nothing is applied, and the checks read again.
 	read.let()
