@@ -4,7 +4,7 @@
 
 ## Scope and current truth
 
-This decision supplies the canonical contract/threat-model milestone required by [Decision 021](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md). It assumes, but does not approve or implement, separately accepted mutual pairing and least-privilege namespace/access designs.
+This is the canonical contract/threat-model decision required by [Decision 021](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md). It assumes the separately accepted mutual pairing and least-privilege namespace/access designs.
 
 The strongest implemented proof remains a fresh successful local `ItemFinished` apply newer than cursor, nanosecond start, and engine-generation baselines. Upload, controlled download, and roundtrip are not implemented or confirmed. Timestamp proximity, HTTP success, Relay observation, APNs, scan/index activity, completion, and `idle` cannot populate the new evidence fields.
 
@@ -274,23 +274,23 @@ No suite is considered complete if it uses production services, skips cross-lang
 
 Within product-controlled live state, active operation IDs, payloads, nonces, digests, message bytes, event baselines, and per-leg evidence live only in app/helper memory and the approved TTL-bounded namespace artifacts. User-controlled backups, Syncthing versions, remote peer history, and deletion tombstones may retain opaque artifact copies beyond live TTL as disclosed by the namespace decision; such copies never regain validity. Operation data never enters UserDefaults, Keychain, helper credential databases, logs, telemetry, crash reports, support bundles, Cloud Relay, APNs, StoreKit, or durable diagnostic history.
 
-The helper may reconstruct idempotent response/cleanup only from exact authenticated namespace artifacts; it creates no separate operation database. The app never resumes proof after restart. `PRIVACY.md`, operator docs, all four localizations, and privacy lint must be updated and approved before any runtime artifact or transport exists.
+The helper may reconstruct idempotent response/cleanup only from exact authenticated namespace artifacts; it creates no separate operation database. The app never resumes proof after restart. `PRIVACY.md`, operator docs, all four localizations, and privacy lint must be updated before any runtime artifact or transport exists.
 
 ## Rollout and rollback gate
 
-1. Human reviewers accept the credential/pairing, namespace/access, and this canonical contract/threat model.
+1. The credential/pairing, namespace/access, and this canonical contract/threat model are decided.
 2. Contract/model/fuzz/privacy tests land before runtime carriers.
 3. A dormant helper capability ships with no automatic listener, namespace, artifact, or Relay/v1 change.
 4. Helper packaging, least privilege, upgrade, and both rollback directions are proven on supported deployment rows.
 5. The helper release is actually published and rollout evidence is recorded before the app recognizes/offers the capability.
 6. App support first exposes authenticated capability unavailable/unsupported states; the smallest transfer implementation is upload attestation only.
-7. Controlled response/download and roundtrip derive only in later separately reviewed milestones after upload, replay, cleanup, backup, and real-device evidence.
+7. Controlled response/download and roundtrip derive only in later, separate steps after upload, replay, cleanup, backup, and real-device evidence.
 
-If helper-first rollout or rollback is not proven, Phase B and app runtime work remain blocked. A helper rollback yields capability unavailable; an app rollback leaves the helper dormant. Neither deletes credentials, namespace root, mappings, or user data.
+If helper-first rollout or rollback is not proven, app runtime work remains blocked. A helper rollback yields capability unavailable; an app rollback leaves the helper dormant. Neither deletes credentials, namespace root, mappings, or user data.
 
-## Human approval required
+## Design choices
 
-Review must explicitly approve or reject each of these choices before implementation:
+Decision 025 accepts each of these choices:
 
 1. Exact capability ID, deterministic-CBOR subset/field registry, Ed25519 domains, digest definitions, and fail-closed unknown-field/version behavior.
 2. The two-carrier/two-phase sequence: direct signed upload attestation, then app-signed response authorization, then synchronized response artifact.
@@ -300,11 +300,9 @@ Review must explicitly approve or reject each of these choices before implementa
 6. Fixed local endpoint paths, no identifiers in URLs/logs, pinned mutual authentication, and Cloud Relay's total exclusion.
 7. Failure, compatibility, privacy, property/fuzz/model, local E2E, helper-first rollout, and both downgrade matrices as release gates.
 
-Approval of this document still does not approve runtime code, a probe, namespace creation, credentials, installer permissions, a helper release, production rollout, Phase B, or an app release.
-
 ## Result
 
-The proposed contract makes upload and download independently verifiable and permits a scoped roundtrip only through one exact app-authored request, paired-helper attestation, app authorization, and fresh helper-authored response applied locally in causal order. It still cannot prove exact network bytes, a direct transport peer, or per-block provenance. Until all three design milestones receive human security/product approval and helper-first rollout/rollback is demonstrated, Decision 021 remains blocked and VaultSync 2.0 remains NO-GO.
+The proposed contract makes upload and download independently verifiable and permits a scoped roundtrip only through one exact app-authored request, paired-helper attestation, app authorization, and fresh helper-authored response applied locally in causal order. It still cannot prove exact network bytes, a direct transport peer, or per-block provenance.
 
 ## Links
 

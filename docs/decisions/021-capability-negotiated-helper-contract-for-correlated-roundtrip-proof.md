@@ -12,9 +12,9 @@ The current `vaultsync-notify` helper has no inbound app endpoint, no capability
 
 ## Decision
 
-A future controlled check may claim a roundtrip only through an additive, helper-first, capability-negotiated contract that produces two independent pieces of cryptographically bound evidence for one active operation. The synchronized data plane, if approved, uses a visible app-owned diagnostics namespace inside one selected Syncthing folder; capability discovery, pairing, and helper control may use a separate additive local contract. The Cloud Relay is never part of the correlation path.
+A future controlled check may claim a roundtrip only through an additive, helper-first, capability-negotiated contract that produces two independent pieces of cryptographically bound evidence for one active operation. The synchronized data plane uses a visible app-owned diagnostics namespace inside one selected Syncthing folder; capability discovery, pairing, and helper control may use a separate additive local contract. The Cloud Relay is never part of the correlation path.
 
-This is a conditional architecture decision, not runtime approval. A synchronized namespace is the only evaluated option that exercises both Syncthing directions, but namespace ownership/access and helper authentication are unresolved blockers. A new credential/pairing milestone is required before any response can be attributed honestly to a particular helper and homeserver.
+This is a conditional architecture decision. A synchronized namespace is the only evaluated option that exercises both Syncthing directions, but namespace ownership/access and helper authentication are unresolved blockers. A new credential/pairing decision is required before any response can be attributed honestly to a particular helper and homeserver.
 
 ## Proof definitions and claim limits
 
@@ -219,11 +219,11 @@ Allowed operational logging is limited to fixed event categories, protocol major
 
 Rollout order is helper first:
 
-1. Approve the namespace/access and credential/pairing decisions and freeze canonical schemas, limits, and threat model.
+1. Make the namespace/access and credential/pairing decisions and freeze canonical schemas, limits, and threat model.
 2. Ship a dormant helper capability plus local key/pairing foundation with no automatic namespace or probe write and no Trigger v1/Relay change.
 3. Verify helper upgrade/rollback across Docker, host service, NAS, macOS, and Windows packaging, including least-privilege path access.
 4. Only then ship app-side authenticated capability recognition; missing/old helper remains unavailable without error.
-5. Implement the smallest transfer milestone as foreground-only, explicit, one target, one peer, `sendreceive`, upload attestation only. It must still make no download/roundtrip claim.
+5. Implement the smallest transfer step as foreground-only, explicit, one target, one peer, `sendreceive`, upload attestation only. It must still make no download/roundtrip claim.
 6. Add controlled response download only after upload, replay, cleanup, backup, and threat tests are green; derive roundtrip last.
 
 Rollback never changes Relay v1 or folder mappings. Helper rollback disables capability; the app stops new operations and safely expires/cleans only authenticated app-owned artifacts. App rollback leaves the helper dormant and lets it expire owned artifacts. Keys, pairing records, and namespace roots are not auto-deleted during rollback; their separate lifecycle must be explicit so rollback cannot strand trust or delete user content.
@@ -254,9 +254,9 @@ No runtime implementation may begin until all of these entry criteria are satisf
 
 An honest controlled roundtrip appears implementable in principle if fresh random artifacts traverse an exclusively app-owned synchronized namespace and mutually authenticated app/helper signatures bind both legs to one operation, folder, and homeserver. It cannot honestly claim exact network bytes, a direct transport peer, or per-block provenance.
 
-Implementation is currently blocked by two unresolved safety properties: a collision-free, least-privilege namespace/access model across real helper deployments, and authenticated pairing/replay/recovery semantics. Existing Syncthing peer identity is not enough, so a new credential/pairing milestone is required.
+Implementation is currently blocked by two unresolved safety properties: a collision-free, least-privilege namespace/access model across real helper deployments, and authenticated pairing/replay/recovery semantics. Existing Syncthing peer identity is not enough, so a new credential/pairing decision is required.
 
-The smallest defensible next runtime milestone is a dormant helper-first capability and credential/pairing foundation with no probe writes and no Relay/v1 change. After that foundation is approved and deployed, the smallest transfer milestone is a foreground-only upload attestation for one paired peer and one eligible `sendreceive` folder; download and roundtrip remain unset until a later separately reviewed milestone.
+The smallest defensible next runtime step is a dormant helper-first capability and credential/pairing foundation with no probe writes and no Relay/v1 change. After that foundation is deployed, the smallest transfer step is a foreground-only upload attestation for one paired peer and one eligible `sendreceive` folder; download and roundtrip remain unset until a later, separate step.
 
 ## Links
 

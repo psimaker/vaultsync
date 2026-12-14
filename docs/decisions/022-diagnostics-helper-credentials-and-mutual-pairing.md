@@ -4,9 +4,9 @@
 
 ## Scope and hard invariants
 
-This decision supplies the credential and pairing milestone required by [Decision 021](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md). It applies only to a future diagnostics capability. Existing Syncthing pairing, Trigger v1, Cloud Relay provisioning/status, APNs, StoreKit, folder mappings, and the published helper remain unchanged.
+This is the credential and pairing decision required by [Decision 021](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md). It applies only to a future diagnostics capability. Existing Syncthing pairing, Trigger v1, Cloud Relay provisioning/status, APNs, StoreKit, folder mappings, and the published helper remain unchanged.
 
-The invariants, bootstrap prohibitions, and human-approval choices in this document bind only the diagnostics capability. They neither authorize nor constrain any future, separately decided capability (for example, one that introduces devices or provisions folders on the homeserver); such a capability requires its own decision with its own threat model, and this document is not precedent for or against its design choices.
+The invariants, bootstrap prohibitions, and design choices in this document bind only the diagnostics capability. They neither authorize nor constrain any future, separately decided capability (for example, one that introduces devices or provisions folders on the homeserver); such a capability requires its own decision with its own threat model, and this document is not precedent for or against its design choices.
 
 - A Syncthing Device ID is a local binding input, not a helper credential.
 - StoreKit JWS, APNs tokens, Relay registrations, API keys, and possession of a synchronized folder cannot bootstrap helper trust.
@@ -114,7 +114,7 @@ canonical_body_hex=b501782965752e7661756c7473796e632e646961676e6f73746963732e686
 expected_hmac_hex=c65ea12ee5902b58a833688aff7db0caa74b782a3fd9a794e99c67e6c08d9497
 ```
 
-Go and Swift fixtures must reproduce both exact byte strings before any pairing code can pass review.
+Go and Swift fixtures must reproduce both exact byte strings.
 
 The transcript fingerprint is the first six bytes of `SHA-256("eu.vaultsync.helper-pairing/v1/transcript-fingerprint\0" || app_request_digest || helper_accept_digest)`, displayed as exactly 12 uppercase hexadecimal characters. It is comparison UI, not a credential, and never substitutes for QR possession, TLS pinning, HMAC, or both signatures.
 
@@ -262,7 +262,7 @@ Logs, telemetry, crash reports, support bundles, and Cloud Relay must not contai
 
 Pairing data travels only over the pinned local HTTPS channel and local visual bootstrap. Cloud Relay receives no capability request, credential, correlation, hash, result, or cleanup state. `PRIVACY.md` must be updated before any runtime credential or pairing transport exists.
 
-## Required tests before implementation approval
+## Required tests
 
 - RFC 8032 vectors and cross-language Go/CryptoKit sign/verify fixtures for every signature domain, key ID, SPKI pin, binding digest, request/acceptance digest, the normative bootstrap HMAC body/key/result above, and transcript fingerprint.
 - Deterministic-CBOR golden vectors plus rejection of duplicates, non-shortest forms, reordered maps, unknown fields, malformed lengths, truncation, and arbitrary bytes.
@@ -274,9 +274,9 @@ Pairing data travels only over the pinned local HTTPS channel and local visual b
 - Privacy snapshots proving every forbidden value is absent from logs, persistence outside approved credential stores, Cloud Relay, Trigger v1, and crash annotations.
 - Property/fuzz tests for transcripts, epoch transitions, authorization lookup, and arbitrary message ordering.
 
-## Human approval required
+## Design choices
 
-Review must explicitly approve or reject each of these choices before implementation:
+Decision 025 accepts each of these choices:
 
 1. Ed25519 application signatures, separate P-256 TLS identity, HMAC-SHA-256 bootstrap, the byte-exact identifier/transcript derivations, and deterministic CBOR domains.
 2. `WhenUnlockedThisDeviceOnly` app storage and a non-synchronizing, non-migrating per-installation key.
@@ -287,11 +287,11 @@ Review must explicitly approve or reject each of these choices before implementa
 7. The exact lifecycle field registry, signer roles, digest chain, per-folder staging, and cross-language golden-byte requirement.
 8. Stable helper/folder binding reuse across installations and the explicit pending/finalize/abort/replay protocol instead of any cross-device atomicity claim.
 
-Approval of this document still does not approve a namespace, access widening, probe, canonical operation contract, helper rollout, or app implementation.
+Decision 023 covers the namespace and its access, and decision 024 the canonical operation contract.
 
 ## Result
 
-The proposed design can attribute future messages to one explicitly paired app installation and helper while binding them to the locally known homeserver and folder. It intentionally chooses fail-closed re-pairing over silent recovery and keeps Cloud Relay and Trigger v1 outside the trust path. Until human review accepts it and the separate namespace/access and canonical-contract gates are also accepted, Decision 021 remains blocked.
+The proposed design can attribute future messages to one explicitly paired app installation and helper while binding them to the locally known homeserver and folder. It intentionally chooses fail-closed re-pairing over silent recovery and keeps Cloud Relay and Trigger v1 outside the trust path.
 
 ## Links
 

@@ -75,7 +75,7 @@
 - **The root.** Links work as they do in Obsidian inside a vault, VaultSync's or not, and nothing a file names reaches past the folder it was written for.
 
 **Rejected alternatives.**
-- *Only the folders VaultSync syncs* (this record's first draft): a viewer for one kind of folder, with every other Markdown file left to another app. Decision 073 now also says when a save is done for a file that no engine syncs.
+- *Only the folders VaultSync syncs*: a viewer for one kind of folder, with every other Markdown file left to another app. Decision 073 now also says when a save is done for a file that no engine syncs.
 - *Making itself the default for Markdown:* that choice is the person's, and another app may hold it.
 - *The folders below in the sidebar, or the whole vault as a tree:* a list of one folder stays the size of what the person sees in the file manager, and a file outside a vault has no tree to show.
 - *A filter across the whole vault:* a file outside a vault has none, and the sidebar shows one folder.

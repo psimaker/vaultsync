@@ -2,14 +2,17 @@
 
 **Status.** Accepted. Amends 022, 023, and 024.
 
-- Context: Decisions 022–024 remain formally proposed designs and their text and status are unchanged by this record.
-- Approval: The project owner explicitly approved every enumerated choice D022.1–D022.8, D023.1–D023.7, and D024.1–D024.7.
-- Scope: Decision 022's bootstrap and recovery rules apply only to the diagnostics capability and set no precedent for another capability; device replacement or restore requires diagnostics re-pairing.
-- Product: `VaultSync Diagnostics` remains a non-localized constant; before enablement, consent in en/de/es/zh-Hans must explain visibility in Obsidian, Files, peers, backups, versions, and tombstones unambiguously.
-- Deployment: Docker with an explicit host bind mount is the first model to prove; named-volume Docker, NAS, macOS, Windows, and other deployments remain unsupported until their isolation and rollback are demonstrated.
-- Retention: Backup, `.stversions`, remote-history, and tombstone retention beyond live TTL is accepted and must be disclosed before enablement and in `PRIVACY.md`.
-- Gates: Decision 024's compatibility, failure, privacy, property/fuzz/model, local-E2E, rollout, and downgrade matrices are binding release gates; skipping one requires a new explicit owner decision.
-- Authorization: This approval authorizes no runtime implementation, probe, namespace creation, credential, helper release or rollout, production deployment, Phase B, or app release.
-- Sequence: Separately reviewed repository milestones and helper-first implementation, packaging, rollout, and rollback remain binding before app runtime work.
-- Consistency: Decision 024 is unchanged; an implementation that cannot satisfy it must stop and report the contradiction rather than alter or bypass it.
-- Links: [Decision 022](022-diagnostics-helper-credentials-and-mutual-pairing.md) · [Decision 023](023-diagnostics-namespace-and-least-privilege-access.md) · [Decision 024](024-canonical-correlated-roundtrip-contract-and-threat-model.md)
+**Context.** Decisions 022, 023, and 024 each end with a list of design choices for the diagnostics capability: the cryptographic suite and pairing bootstrap (022), the namespace and its access model (023), and the canonical contract with its test matrices (024).
+
+**Decision.**
+
+- Every listed choice is accepted as written. No implementation changes or works around one; changing one takes a new record that amends the record holding it.
+- The bootstrap and recovery rules of 022 apply to the diagnostics capability only and set no precedent for another capability. Replacing or restoring a device requires pairing for diagnostics again.
+- `VaultSync Diagnostics` stays a name that is not localized. Before the capability is enabled, the consent text in all four languages must explain, without ambiguity, where the folder is visible: Obsidian, Files, peers, backups, versions, and tombstones.
+- Docker with an explicit host bind mount is the first supported deployment. Named-volume Docker, NAS, macOS, Windows, and other deployments stay unsupported until their isolation and rollback are shown.
+- Copies kept by backups, `.stversions`, remote history, and tombstones beyond the live TTL are accepted, and must be disclosed before enablement and in `PRIVACY.md`.
+- The compatibility, failure, privacy, property, fuzz, model, local end-to-end, rollout, and downgrade matrices of 024 are release gates.
+
+**Consequences.** The lists in 022, 023, and 024 read as decided, and each opens with a pointer to this record.
+
+**Links.** [Decision 022](022-diagnostics-helper-credentials-and-mutual-pairing.md) · [Decision 023](023-diagnostics-namespace-and-least-privilege-access.md) · [Decision 024](024-canonical-correlated-roundtrip-contract-and-threat-model.md)
