@@ -10,7 +10,7 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 
 - `vaultsync-hub device remove` removes a device the Hub no longer needs from its Syncthing and every vault, after you type its short ID ([#224](https://github.com/psimaker/vaultsync/issues/224)).
 - `vaultsync-hub device remove` refuses the Hub itself, connected devices, and any device while one is an introducer, and touches no file ([#224](https://github.com/psimaker/vaultsync/issues/224)).
-- A device removed from the Hub stops syncing with it until it pairs again with a new pairing code ([#224](https://github.com/psimaker/vaultsync/issues/224)).
+- A device removed from the Hub stops syncing with it, and `device remove` lists the ways to bring it back to its vaults ([#224](https://github.com/psimaker/vaultsync/issues/224)).
 - The [Hub guide](../docs/hub.md#keep-your-hubs-syncthing-current) explains how to keep the Hub's Syncthing current, and what the setup link asks and what the Hub shows while it moves to Syncthing 2.x ([#616](https://github.com/psimaker/vaultsync/pull/616)).
 
 ### Changed
