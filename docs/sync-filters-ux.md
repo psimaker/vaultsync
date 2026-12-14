@@ -127,8 +127,8 @@ In `ConflictDiffView`, a toolbar menu appears (top-right `⋯`) on a page that o
 Tapping it performs a **Skip Family** action (added in v1.3.2, see issue [#8](https://github.com/psimaker/vaultsync/issues/8)):
 
 1. Checks that the note is still on disk as a regular file. If it is not, nothing is written or removed, and the alert "Nothing Changed" says why ([#604](https://github.com/psimaker/vaultsync/issues/604)).
-2. Writes a *pair* of patterns to `.stignore`: the file's exact relative path and a matching `<path>.sync-conflict-*` glob.
-3. Deletes any sync-conflict copies of that file currently on disk, checking the note again before each one. If the note is gone by then, the two patterns are taken out again and the remaining copies are kept; the alert says how many copies were removed and is titled "Nothing Changed" only when none was. With that alert the page loads again when no copy was removed; when one was, the page closes on OK, since the copy it showed may be gone.
+2. Writes a *pair* of lines to `.stignore`, after the lines already there, which keep their order and win: `/<path>` for the note and `/<path without extension>.sync-conflict-*<extension>` for its conflict copies ([#617](https://github.com/psimaker/vaultsync/issues/617), decision 108). The bridge builds both: they are anchored at the vault's root, each `\`, `*`, `?`, `[`, `]`, `{` and `}` in the path is preceded by a backslash, and whitespace at the end of a name is written as a one-character class such as `[ ]`, since Syncthing trims it. Before writing, the bridge parses the filters with the two lines exactly as it then writes them, using Syncthing's own parser. It writes and removes nothing, and the alert "Nothing Changed" says why, when the filters with the lines do not load, when an earlier line keeps the note or a copy syncing, when the lines would also filter another file in the note's folder, or in a folder whose name differs only in case, or when no line can name the note, as for a name with a line break and for some names that end in whitespace and hold characters outside ASCII.
+3. Deletes the sync-conflict copies of that file currently on disk that those filters ignore, checking the note again before each one. If the note is gone by then, the two patterns are taken out again and the remaining copies are kept; the alert says how many copies were removed and is titled "Nothing Changed" only when none was. With that alert the page loads again when no copy was removed; when one was, the page closes on OK, since the copy it showed may be gone.
 4. Rescans the folder and refreshes the conflict cache so the conflict disappears from the home-screen Sync Issues list immediately.
 
 Confirmation alert:
@@ -139,9 +139,15 @@ If existing conflict copies were removed, a second line is appended:
 
 > "2 existing conflict copies were removed."
 
-Reasoning behind the family approach: the v1.2.0 design used an exact-path pattern for predictability, but that left a hole — a fresh `sync-conflict-…` copy with a new timestamp would arrive from the desktop and the conflict reappeared. Pairing the original path with the conflict-copy glob makes "skip" actually mean skip, without sacrificing predictability: the two `.stignore` lines are still plain, no smart-glob heuristics, no hidden state. In the Sync Filters list the pair is presented as a single row with a `+ conflict copies` caption.
+Reasoning behind the family approach: the v1.2.0 design used an exact-path pattern for predictability, but that left a hole — a fresh `sync-conflict-…` copy with a new timestamp would arrive from the desktop and the conflict reappeared. Pairing the original path with the conflict-copy line makes "skip" mean skip: the two `.stignore` lines match the note and the names Syncthing gives its copies, nothing else, with no hidden state. A copy the lines do not filter is never removed, because its removal would reach the other devices as a deletion. In the Sync Filters list the pair is presented as a single row showing the note's path with a `+ conflict copies` caption; the bridge recognizes the pair byte for byte.
 
 The original file itself is **not** deleted from disk — only the conflict-copy variants. Users who later want to revert can swipe-to-delete the row in Sync Filters; both lines are removed atomically.
+
+### Filters written by VaultSync 3.0.1 or older
+
+VaultSync 3.0.1 and older wrote the note's path as it is and `<path without extension>.sync-conflict-*`, neither anchored nor escaped. VaultSync leaves such a pair as it is, and Sync Filters still shows it as one row. Syncthing reads both lines as patterns that also match inside every subfolder, so the pair for `Plan.md` also filters `Archive/Plan.md`. A name with brackets, braces, `*`, `?`, a backslash, a leading `!`, `(?d)` or `(?i)`, or a leading or trailing space can filter other notes and not the note itself, and a top-level name starting with `#include` or `#escape` can stop the vault from syncing.
+
+To replace such a pair, swipe its row in Sync Filters to delete both lines, then add the two lines this version writes as custom patterns: `/` and the note's path, and `/`, the path without its extension, `.sync-conflict-*` and the extension. Put a backslash before each `\`, `*`, `?`, `[`, `]`, `{` and `}` in the path. For `Projects/Plan [1].md` the lines are `/Projects/Plan \[1\].md` and `/Projects/Plan \[1\].sync-conflict-*.md`.
 
 ## 6.5 Multi-vault setups
 

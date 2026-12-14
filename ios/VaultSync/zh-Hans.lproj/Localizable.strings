@@ -1103,3 +1103,7 @@
 "The note on this iPhone changed while this page was open, so it was not skipped." = "此 iPhone 上的笔记在此页面打开期间发生了变化，因此未跳过。";
 "The remaining conflict copies were kept." = "其余冲突副本已保留。";
 "Not Skipped" = "未跳过";
+"The note's name can't be written as a sync filter, so it was not skipped, and the conflict copies on this iPhone were kept." = "笔记的名称无法写成同步过滤器，因此未跳过，此 iPhone 上的冲突副本已保留。";
+"The sync filters can't be read, so the note was not skipped, and the conflict copies on this iPhone were kept. Check them in Sync Filters." = "无法读取同步过滤器，因此未跳过笔记，此 iPhone 上的冲突副本已保留。请在同步过滤器中检查。";
+"A sync filter keeps the note or its conflict copies syncing, so the note was not skipped, and the conflict copies on this iPhone were kept. Check them in Sync Filters." = "某个同步过滤器使笔记或其冲突副本继续同步，因此未跳过笔记，此 iPhone 上的冲突副本已保留。请在同步过滤器中检查。";
+"A filter for this note would also stop other files from syncing, so it was not skipped, and the conflict copies on this iPhone were kept." = "此笔记的过滤器还会让其他文件停止同步，因此未跳过，此 iPhone 上的冲突副本已保留。";

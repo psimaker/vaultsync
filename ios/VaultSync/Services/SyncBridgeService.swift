@@ -342,18 +342,39 @@ struct SyncBridgeService {
     static let conflictNoteExistsRefusal = "original file exists"
     static let conflictNoteNotRegularRefusal = "original file is not a regular file"
 
-    /// A refusal for the note's state: it changed nothing. Only the bridge's
-    /// whole texts count, never a part of one.
+    /// The skip's refusals of the two filter lines it would write (#617,
+    /// decision 108): it wrote nothing and removed nothing. Compared as whole
+    /// texts; a real-engine suite holds each one against the bridge.
+    static let skipFilterNameRefusal = "the note's name cannot be written as a filter"
+    static let skipFilterParseRefusal = "the filters do not load with the skip's lines"
+    static let skipFilterKeepsRefusal = "an earlier filter keeps the note or a copy syncing"
+    static let skipFilterWiderRefusal = "the skip's lines would filter other files too"
+
+    /// A refusal that changed nothing: for the note's state (#604), or, for
+    /// the skip only, for its filter lines (#617). Only the bridge's whole
+    /// texts count, never a part of one.
     enum ConflictRefusal: Equatable, Sendable {
         case noteMissing
         case noteExists
         case noteNotRegular
+        /// No filter line names the note exactly.
+        case filterCannotNameNote
+        /// The filters with the skip's lines do not load.
+        case filtersDoNotLoad
+        /// An earlier line keeps the note or a copy syncing.
+        case filterKeepsNote
+        /// The lines would filter other files too.
+        case filterTooWide
 
         init?(bridgeAnswer: String) {
             switch bridgeAnswer {
             case conflictNoteMissingRefusal: self = .noteMissing
             case conflictNoteExistsRefusal: self = .noteExists
             case conflictNoteNotRegularRefusal: self = .noteNotRegular
+            case skipFilterNameRefusal: self = .filterCannotNameNote
+            case skipFilterParseRefusal: self = .filtersDoNotLoad
+            case skipFilterKeepsRefusal: self = .filterKeepsNote
+            case skipFilterWiderRefusal: self = .filterTooWide
             default: return nil
             }
         }
@@ -413,15 +434,14 @@ struct SyncBridgeService {
         return result.isEmpty ? nil : result
     }
 
-    /// "Always skip on this iPhone" in the bridge: adds `lines` to `.stignore`
-    /// and removes the note's conflict copies, only while the note is there
-    /// (#604, decision 106). Returns the copies removed and the error, if any.
-    static func skipFileAndRemoveConflictCopies(folderID: String, originalPath: String, lines: [String]) -> (removed: Int, error: String?) {
-        guard let linesData = try? JSONEncoder().encode(lines),
-              let linesJSON = String(data: linesData, encoding: .utf8) else {
-            return (0, "encoding ignore patterns failed")
-        }
-        let raw = BridgeSkipFileAndRemoveConflictCopies(folderID, originalPath, linesJSON)
+    /// "Always skip on this iPhone" in the bridge: adds the two filter lines
+    /// the bridge builds for the note to `.stignore` and removes the note's
+    /// conflict copies, only while the note is there (#604, decision 106) and
+    /// only once the filters with those lines are checked to take the note,
+    /// its copies and nothing else (#617, decision 108). Returns the copies
+    /// removed and the error, if any.
+    static func skipFileAndRemoveConflictCopies(folderID: String, originalPath: String) -> (removed: Int, error: String?) {
+        let raw = BridgeSkipFileAndRemoveConflictCopies(folderID, originalPath)
         struct Payload: Decodable {
             let removed: Int
             let error: String
@@ -436,6 +456,23 @@ struct SyncBridgeService {
     /// The start of the skip's answer when it could not read the filters; it
     /// then wrote nothing.
     static let skipFiltersUnreadablePrefix = "read .stignore:"
+
+    /// The note's path and the second line, when `line` is byte for byte the
+    /// first of the two lines the skip writes (#617); nil for every other
+    /// line. The bridge decides; it reads nothing and takes no lock.
+    static func skipFilterPair(forLine line: String) -> SkipFilterPair? {
+        let raw = BridgeSkipFilterPairForLine(line)
+        guard !raw.isEmpty else { return nil }
+        struct Payload: Decodable {
+            let path: String
+            let copies: String
+        }
+        guard let data = raw.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(Payload.self, from: data) else {
+            return nil
+        }
+        return SkipFilterPair(path: decoded.path, copiesLine: decoded.copies)
+    }
 
     /// Legacy gomobile compatibility entry point. Automatic state-conflict
     /// mutation was retired in #145; the Go bridge now leaves every file

@@ -132,8 +132,9 @@ extension EngineBridgeSuites {
             // list; here the read must succeed, so a nil is a failure of this
             // test's premise, not an empty rule set.
             let patterns = try #require(manager.ignorePatterns(folderID: folderID))
-            #expect(patterns.contains(original))
-            #expect(patterns.contains(SyncthingManager.conflictGlob(forOriginalPath: original)))
+            // The lines the bridge builds for the note (#617).
+            #expect(patterns.contains("/Note.md"))
+            #expect(patterns.contains("/Note.sync-conflict-*.md"))
         }
 
         /// The skip flow edits `.stignore` off the main actor while the preset
@@ -169,7 +170,7 @@ extension EngineBridgeSuites {
                 #expect(addError == nil)
                 #expect(skipOutcome.error == nil)
                 let patterns = try #require(manager.ignorePatterns(folderID: folderID))
-                #expect(patterns.contains(skipped), "round \(round): the skip rule was lost")
+                #expect(patterns.contains("/" + skipped), "round \(round): the skip rule was lost")
                 #expect(patterns.contains(custom), "round \(round): the custom rule was lost")
             }
         }

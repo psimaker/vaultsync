@@ -248,11 +248,14 @@ func SetFolderIgnores(folderID, ignoresJSON string) string {
 	if err := json.Unmarshal([]byte(ignoresJSON), &lines); err != nil {
 		return fmt.Sprintf("invalid JSON: %v", err)
 	}
+	ignoresMu.Lock()
+	defer ignoresMu.Unlock()
 	return setFolderIgnoreLines(folderID, lines)
 }
 
 // setFolderIgnoreLines writes the folder's .stignore lines, only while the
-// folder's directory holds its marker (#371). Returns "" or the refusal.
+// folder's directory holds its marker (#371). Returns "" or the refusal. The
+// caller holds ignoresMu.
 func setFolderIgnoreLines(folderID string, lines []string) string {
 	internals := getInternals()
 	if internals == nil {
@@ -377,6 +380,11 @@ func EnsureDefaultIgnores(folderID, defaultsJSON string) string {
 	if err := json.Unmarshal([]byte(defaultsJSON), &defaults); err != nil {
 		return fmt.Sprintf("invalid JSON: %v", err)
 	}
+
+	// No other filter write of the bridge comes between the read and the
+	// write (#617).
+	ignoresMu.Lock()
+	defer ignoresMu.Unlock()
 
 	internals := getInternals()
 	if internals == nil {

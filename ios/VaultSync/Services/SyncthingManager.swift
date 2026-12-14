@@ -3905,10 +3905,11 @@ final class SyncthingManager {
 
     // MARK: - Skip Family
 
-    /// Returns the `.stignore` glob that matches every Syncthing conflict copy
-    /// of the given original file (relative path inside the folder).
+    /// The second line VaultSync 3.0.1 and older wrote for a skipped note,
+    /// beside the note's path as is: Sync Filters still shows such a pair as
+    /// one entry. The skip itself writes the lines the bridge builds (#617).
     /// Example: "Personal/diary.md" -> "Personal/diary.sync-conflict-*".
-    /// Files with no extension still work: "Makefile" -> "Makefile.sync-conflict-*".
+    /// Files with no extension: "Makefile" -> "Makefile.sync-conflict-*".
     nonisolated static func conflictGlob(forOriginalPath originalPath: String) -> String {
         // Defensive: empty / root-equivalent inputs cannot have meaningful conflict copies.
         // Return the input unchanged so callers (e.g. group()) treat it as a singleton.
@@ -3928,8 +3929,11 @@ final class SyncthingManager {
     }
 
     /// Perform the full "Always skip on this iPhone" action:
-    ///   1. Add both the original-path pattern and its conflict-copies glob to `.stignore`.
-    ///   2. Remove every existing sync-conflict copy of the original file from disk.
+    ///   1. Add the two lines the bridge builds for the note — the note and its
+    ///      conflict copies — to `.stignore`, once the bridge has checked that
+    ///      they take the note, its copies and nothing else (#617).
+    ///   2. Remove every existing sync-conflict copy of the original file that
+    ///      those filters ignore.
     ///   3. Trigger a folder rescan so Syncthing's in-memory index reflects the changes.
     ///   4. Refresh the iOS-side conflict cache so the resolved conflict disappears.
     /// Steps 1 and 2 are one bridge call that needs the note: for a note that
@@ -3942,7 +3946,8 @@ final class SyncthingManager {
     ///     `removedConflicts` to see how many copies were actually deleted
     ///     before the failure.
     ///   - `removedConflicts`: the number of on-disk conflict-copy files that were deleted.
-    ///   - `refusal`: the bridge refused for the note's state (#604).
+    ///   - `refusal`: the bridge refused for the note's state (#604) or for
+    ///     the filter lines (#617); nothing was written or removed.
     @discardableResult
     func skipFileAndCleanupConflicts(folderID: String, originalPath: String) async -> (error: SyncUserError?, removedConflicts: Int, refusal: SyncBridgeService.ConflictRefusal?) {
         // The .stignore read-modify-write, the conflict-copy walk over the
@@ -3968,12 +3973,10 @@ final class SyncthingManager {
         folderID: String,
         originalPath: String
     ) -> (error: SyncUserError?, removedConflicts: Int, refusal: SyncBridgeService.ConflictRefusal?) {
-        let lines = [originalPath, conflictGlob(forOriginalPath: originalPath)]
         let skip = ignoreRulesLock.withLockUnchecked {
             SyncBridgeService.skipFileAndRemoveConflictCopies(
                 folderID: folderID,
-                originalPath: originalPath,
-                lines: lines
+                originalPath: originalPath
             )
         }
         if let skipError = skip.error {
@@ -3988,7 +3991,8 @@ final class SyncthingManager {
     }
 
     /// The skip's report of a bridge error: a refusal for the note's state
-    /// keeps its kind (#604); every error keeps the message it had before.
+    /// (#604) or for the filter lines (#617) keeps its kind; every error
+    /// keeps the message it had before.
     nonisolated static func skipResult(
         bridgeError: String,
         removed: Int

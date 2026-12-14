@@ -246,6 +246,27 @@ struct ConflictLabels: Equatable, Sendable {
         case .noteMissing: L10n.tr("The note no longer exists on this iPhone, so the conflict copy was kept.")
         case .noteExists: L10n.tr("The note exists again on this iPhone, so the conflict copy was kept.")
         case .noteNotRegular: L10n.tr("The note on this iPhone changed while this page was open, so nothing was changed.")
+        // Only the skip refuses for its filter lines (#617).
+        case .filterCannotNameNote:
+            L10n.tr("The note's name can't be written as a sync filter, so it was not skipped, and the conflict copies on this iPhone were kept.")
+        case .filtersDoNotLoad:
+            L10n.tr("The sync filters can't be read, so the note was not skipped, and the conflict copies on this iPhone were kept. Check them in Sync Filters.")
+        case .filterKeepsNote:
+            L10n.tr("A sync filter keeps the note or its conflict copies syncing, so the note was not skipped, and the conflict copies on this iPhone were kept. Check them in Sync Filters.")
+        case .filterTooWide:
+            L10n.tr("A filter for this note would also stop other files from syncing, so it was not skipped, and the conflict copies on this iPhone were kept.")
+        }
+    }
+
+    /// What a refused skip that removed nothing says.
+    private static func skipRefusalMessage(_ refusal: Refusal) -> String {
+        switch refusal {
+        case .noteMissing:
+            L10n.tr("The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept.")
+        case .noteExists, .noteNotRegular:
+            refusalMessage(.noteNotRegular)
+        case .filterCannotNameNote, .filtersDoNotLoad, .filterKeepsNote, .filterTooWide:
+            refusalMessage(refusal)
         }
     }
 
@@ -271,10 +292,7 @@ struct ConflictLabels: Equatable, Sendable {
     static func skipOutcome(error: SyncUserError?, refusal: Refusal?, removed: Int, originalPath: String) -> SkipOutcome {
         if let refusal {
             guard removed > 0 else {
-                let message = refusal == .noteMissing
-                    ? L10n.tr("The note no longer exists on this iPhone, so it was not skipped, and the conflict copies on this iPhone were kept.")
-                    : refusalMessage(.noteNotRegular)
-                return .refused(AlertText(title: L10n.tr("Nothing Changed"), message: message), then: .reload)
+                return .refused(AlertText(title: L10n.tr("Nothing Changed"), message: skipRefusalMessage(refusal)), then: .reload)
             }
             let reason = refusal == .noteMissing
                 ? L10n.tr("The note no longer exists on this iPhone, so it was not skipped.")

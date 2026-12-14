@@ -18,6 +18,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -940,6 +941,10 @@ type conflictCopyOperations struct {
 	readDir func() ([]os.DirEntry, error)
 	lstat   func(name string) (os.FileInfo, error)
 	remove  func(name string) error
+	// ignored, when set, reports whether the filters the skip checked and
+	// wrote ignore the copy named name; a copy they do not ignore is kept
+	// (#617). The skip sets it; a removal without filters leaves it nil.
+	ignored func(name string) bool
 }
 
 func systemConflictCopyOperations(dir *os.Root) conflictCopyOperations {
@@ -956,15 +961,28 @@ func systemConflictCopyOperations(dir *os.Root) conflictCopyOperations {
 	}
 }
 
-// removeConflictCopies removes the conflict copies of the original named
-// baseName that are regular files, each only while the original is there as a
-// regular file, and answers how many it removed and the error, if any.
-func removeConflictCopies(baseName string, ops conflictCopyOperations) (int, string) {
+// isConflictCopyOf reports whether name is, by its name, a conflict copy
+// Syncthing made of the file named baseName in the same directory.
+func isConflictCopyOf(name, baseName string) bool {
 	ext := filepath.Ext(baseName)
 	stem := strings.TrimSuffix(baseName, ext)
 	// Common prefix of every conflict copy of this file.
-	conflictPrefix := stem + ".sync-conflict-"
+	if !strings.HasPrefix(name, stem+".sync-conflict-") {
+		return false
+	}
+	// Must also match the canonical conflict regex so we only delete real
+	// Syncthing-generated copies, not user files that happen to share the prefix.
+	matches := conflictPattern.FindStringSubmatch(name)
+	// The matched stem must equal the original's, and the copy's extension
+	// the original's (handles files where the stem itself contains dots).
+	return matches != nil && matches[1] == stem && matches[4] == ext
+}
 
+// removeConflictCopies removes the conflict copies of the original named
+// baseName that are regular files, each only while the original is there as a
+// regular file and, where ops.ignored is set, only while the filters ignore
+// the copy, and answers how many it removed and the error, if any.
+func removeConflictCopies(baseName string, ops conflictCopyOperations) (int, string) {
 	entries, err := ops.readDir()
 	if err != nil {
 		return 0, fmt.Sprintf("read dir: %v", withoutPath(err))
@@ -974,22 +992,13 @@ func removeConflictCopies(baseName string, ops conflictCopyOperations) (int, str
 	removed := 0
 	for _, e := range entries {
 		name := e.Name()
-		if !strings.HasPrefix(name, conflictPrefix) {
+		if !isConflictCopyOf(name, baseName) {
 			continue
 		}
-		// Must also match the canonical conflict regex so we only delete real
-		// Syncthing-generated copies, not user files that happen to share the prefix.
-		matches := conflictPattern.FindStringSubmatch(name)
-		if matches == nil {
-			continue
-		}
-		// Defensive: matched stem must equal what we expected.
-		if matches[1] != stem {
-			continue
-		}
-		// Extension on the conflict copy must equal the original's extension
-		// (handles files where stem itself contains dots).
-		if matches[4] != ext {
+		// The skip removes a copy only if the filters it parsed and wrote
+		// ignore it: the removal of a copy they do not ignore would reach
+		// every other device as a deletion (#617, decision 108).
+		if ops.ignored != nil && !ops.ignored(name) {
 			continue
 		}
 		// At the check the copy is a regular file; anything else under a
@@ -1038,10 +1047,16 @@ func isOriginalRefusal(answer string) bool {
 		strings.HasPrefix(answer, "inspect original file: ")
 }
 
-// SkipFileAndRemoveConflictCopies adds linesJSON's lines to .stignore and
-// removes the note's conflict copies, answering {"removed", "error"}. It needs
-// the note: see decision 106 for each window. The caller holds the filter lock.
-func SkipFileAndRemoveConflictCopies(folderID, originalPath, linesJSON string) string {
+// SkipFileAndRemoveConflictCopies is "Always skip on this iPhone": it adds the
+// two lines skipFilterLines builds for the note at originalPath to .stignore
+// and removes the note's conflict copies, answering {"removed", "error"}. It
+// needs the note: see decision 106 for each window. Before it writes, it
+// parses the filters with the two lines, the very content it then writes,
+// and refuses unless they load, ignore the note and the copies it would
+// remove, and ignore nothing else in reach that they do not ignore now
+// (#617, decision 108). It holds ignoresMu from its read of the filters to
+// the last removal, so no other filter write of the bridge comes between.
+func SkipFileAndRemoveConflictCopies(folderID, originalPath string) string {
 	type result struct {
 		Removed int    `json:"removed"`
 		Error   string `json:"error"`
@@ -1054,10 +1069,9 @@ func SkipFileAndRemoveConflictCopies(folderID, originalPath, linesJSON string) s
 		return string(data)
 	}
 
-	var lines []string
-	if err := json.Unmarshal([]byte(linesJSON), &lines); err != nil {
-		return emit(result{Error: fmt.Sprintf("invalid JSON: %v", err)})
-	}
+	ignoresMu.Lock()
+	defer ignoresMu.Unlock()
+
 	folder, running, exists := getFolderConfig(folderID)
 	if !running {
 		return emit(result{Error: "syncthing not running"})
@@ -1094,17 +1108,52 @@ func SkipFileAndRemoveConflictCopies(folderID, originalPath, linesJSON string) s
 	if answer := ops.originalRefusal(baseName); answer != "" {
 		return emit(result{Error: answer})
 	}
+	rel, err := filepath.Rel(folder.Path, absOriginal)
+	if err != nil {
+		return emit(result{Error: "invalid path: outside folder root"})
+	}
+	notePath := filepath.ToSlash(rel)
+	noteDir := path.Dir(notePath)
+	if noteDir == "." {
+		noteDir = ""
+	}
+	noteLine, copiesLine, ok := skipFilterLines(notePath)
+	if !ok {
+		return emit(result{Error: skipFilterNameRefusal})
+	}
 	current, err := readFolderIgnoreLines(folder)
 	if err != nil {
 		return emit(result{Error: fmt.Sprintf("read .stignore: %v", withoutPath(err))})
 	}
-	added := linesNotIn(lines, current)
+	// The lines go after the user's own, which keep their order and win.
+	added := linesNotIn([]string{noteLine, copiesLine}, current)
+	next := append(append([]string{}, current...), added...)
+
+	root, err := os.OpenRoot(folder.Path)
+	if err != nil {
+		return emit(result{Error: fmt.Sprintf("open the folder: %v", withoutPath(err))})
+	}
+	defer root.Close()
+	reach, err := skipFilterReach(noteDir, func(rel string) ([]os.DirEntry, error) {
+		return listFolderDirectory(root, rel)
+	})
+	if err != nil {
+		return emit(result{Error: fmt.Sprintf("read the note's directory: %v", withoutPath(err))})
+	}
+	ignored, refusal := checkSkipFilter(folder.Filesystem(), []string{noteLine, copiesLine}, current, next, notePath, reach)
+	if refusal != "" {
+		return emit(result{Error: refusal})
+	}
 	if len(added) > 0 {
-		next := append(append([]string{}, current...), added...)
 		if answer := setFolderIgnoreLines(folderID, next); answer != "" {
 			return emit(result{Error: answer})
 		}
 	}
+
+	// A copy is removed only if the parse of the content just written
+	// ignores it: a removal the filters do not ignore reaches every other
+	// device as a deletion.
+	ops.ignored = func(name string) bool { return ignored(path.Join(noteDir, name)) }
 
 	// The note may have gone between the check and the write: then no copy
 	// is removed, and the note is not left ignored.
@@ -1137,7 +1186,7 @@ func linesNotIn(lines, current []string) []string {
 }
 
 // takeOutIgnoreLines removes the added lines from the folder's .stignore
-// again, and answers "" or why it could not.
+// again, and answers "" or why it could not. The caller holds ignoresMu.
 func takeOutIgnoreLines(folderID string, folder config.FolderConfiguration, added []string) string {
 	if len(added) == 0 {
 		return ""
