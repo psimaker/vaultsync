@@ -279,8 +279,8 @@ jobs:
         working-directory: desktop
         run: go test . -run '^TestIssue175_(E2E|RealArchive)|^TestIssue267_E2E|^TestIssue413_E2E|^TestIssue419_E2E' -count=1 -v -timeout 10m
 
-  m4-docker-confinement:
-    name: M4 Docker Confinement
+  helper-docker-confinement:
+    name: Helper Docker Confinement
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -289,7 +289,7 @@ jobs:
           persist-credentials: false
 
       - name: Prove exact host-bind namespace confinement
-        run: notify/tests/m4-docker/run.sh
+        run: notify/tests/docker-confinement/run.sh
 
   helper-runtime-packaging:
     name: Helper Runtime Packaging
@@ -304,8 +304,8 @@ jobs:
       - name: Prove real rootful-Linux install, upgrade, downgrade, and recovery
         run: sudo notify/tests/runtime-packaging/run-linux-host.sh
 
-  m5-syncthing-upload-e2e:
-    name: M5/M6 Syncthing Transfer E2E
+  helper-diagnostics-syncthing-e2e:
+    name: Helper Diagnostics Syncthing E2E
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -328,12 +328,12 @@ jobs:
         working-directory: go/_syncthing_patched
         env:
           CGO_ENABLED: "0"
-        run: go build -tags noassets -o /tmp/vaultsync-m5-syncthing ./cmd/syncthing
+        run: go build -tags noassets -o /tmp/vaultsync-diagnostics-syncthing ./cmd/syncthing
 
       - name: Materialize checksum-verified notify test modules
         working-directory: notify
         env:
-          GOMODCACHE: /tmp/vaultsync-m5-notify-mod
+          GOMODCACHE: /tmp/vaultsync-diagnostics-notify-mod
         run: go mod download
 
       - name: Prove upload and response transfer through two isolated ephemeral instances
@@ -344,12 +344,12 @@ jobs:
             --security-opt no-new-privileges \
             --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 \
             -v "$GITHUB_WORKSPACE:/src:ro" \
-            -v /tmp/vaultsync-m5-syncthing:/opt/vaultsync-m5-syncthing:ro \
-            -v /tmp/vaultsync-m5-notify-mod:/opt/vaultsync-m5-notify-mod:ro \
+            -v /tmp/vaultsync-diagnostics-syncthing:/opt/vaultsync-diagnostics-syncthing:ro \
+            -v /tmp/vaultsync-diagnostics-notify-mod:/opt/vaultsync-diagnostics-notify-mod:ro \
             -w /src/notify \
             -e GOCACHE=/tmp/go-cache \
-            -e GOMODCACHE=/opt/vaultsync-m5-notify-mod \
-            -e VAULTSYNC_M5_SYNCTHING_BIN=/opt/vaultsync-m5-syncthing \
+            -e GOMODCACHE=/opt/vaultsync-diagnostics-notify-mod \
+            -e VAULTSYNC_M5_SYNCTHING_BIN=/opt/vaultsync-diagnostics-syncthing \
             golang:1.26@sha256:805f66418d40714e1e2d270cf9f67d6e5e058bb059f0a39d3e51e924b27e33a8 \
             go test -tags diagnostics_m5_syncthing_e2e \
               -run '^TestDiagnostics(Upload|Download)ThroughTwoEphemeralSyncthingInstances$' \
@@ -380,7 +380,7 @@ jobs:
           shellcheck --version
           shellcheck -s sh notify/scripts/install.sh notify/scripts/tests/install-dry-run-test.sh
           shellcheck -s sh --exclude=SC1007 notify/scripts/bootstrap.sh
-          shellcheck -s sh notify/tests/m4-docker/run.sh
+          shellcheck -s sh notify/tests/docker-confinement/run.sh
           shellcheck -s sh notify/scripts/diagnostics-docker.sh
           shellcheck -s sh notify/tests/runtime-packaging/run.sh
           shellcheck -s sh notify/tests/runtime-packaging/run-linux-host.sh
