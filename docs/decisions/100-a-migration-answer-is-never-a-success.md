@@ -1,4 +1,4 @@
-# 100 — An answer from Syncthing's database migration is never a success: the Hub's service waits through it, a question ends at once
+# 100 — A database-migration answer from Syncthing never counts as success
 
 **Status.** Accepted.
 

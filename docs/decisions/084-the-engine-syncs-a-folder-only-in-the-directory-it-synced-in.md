@@ -1,4 +1,4 @@
-# 084 — The engine syncs a folder only in the directory it synced in
+# 084 — Syncthing syncs a folder only in the directory it synced in
 
 **Status.** Accepted. Amends 063.
 

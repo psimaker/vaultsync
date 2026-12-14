@@ -1,4 +1,4 @@
-# 037 — Hub storage layout and configuration rules
+# 037 — Keep Hub data in plain bind mounts, and never move or remove a folder
 
 **Status.** Accepted. Amended by 094 and 099.
 

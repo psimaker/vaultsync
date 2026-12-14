@@ -1,4 +1,4 @@
-# 040 — One owner of the engine lifecycle: claims exclude each other, stops are claimed before they run
+# 040 — Syncthing's lifecycle has one owner at a time
 
 **Status.** Accepted. Amends 009.
 

@@ -1,4 +1,4 @@
-# 087 — A folder's changes are named after its index, so a new index never claims to follow what this iPhone wrote before
+# 087 — Name a folder's changes after its index ID, not the device
 
 **Status.** Accepted. Amended by 103.
 

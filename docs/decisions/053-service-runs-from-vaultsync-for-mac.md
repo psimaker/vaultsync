@@ -1,4 +1,4 @@
-# 053 — On a Mac the service runs from VaultSync for Mac in Applications, and the menu-bar app opens at login
+# 053 — On a Mac, the service runs from VaultSync for Mac in Applications
 
 **Status.** Accepted.
 

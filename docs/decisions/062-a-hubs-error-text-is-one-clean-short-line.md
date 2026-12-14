@@ -1,4 +1,4 @@
-# 062 — A Hub's error text is one clean, short line, made in the pairing client
+# 062 — The pairing client cuts a Hub's error text to one clean line
 
 **Status.** Accepted.
 

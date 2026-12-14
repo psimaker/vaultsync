@@ -1,4 +1,4 @@
-# 021 — Capability-negotiated helper contract for correlated roundtrip proof
+# 021 — Claim a roundtrip only through a negotiated helper contract
 
 **Status.** Accepted. Shipped as Controlled Diagnostics in VaultSync 2.0.0; the sections headed "Context and current truth" and "Result" describe the app before that release.
 

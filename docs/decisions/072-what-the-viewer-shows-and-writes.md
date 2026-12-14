@@ -1,4 +1,4 @@
-# 072 — What the viewer shows and writes: any Markdown file with the files beside it, Obsidian's common syntax, and only the file being edited
+# 072 — The viewer opens any Markdown file and writes only the edited one
 
 **Status.** Proposed, not built.
 

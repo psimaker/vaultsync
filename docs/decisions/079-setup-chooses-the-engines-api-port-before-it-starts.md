@@ -1,4 +1,4 @@
-# 079 — setup chooses the engine's API port before the engine starts
+# 079 — `setup` chooses Syncthing's API port before Syncthing starts
 
 **Status.** Accepted.
 

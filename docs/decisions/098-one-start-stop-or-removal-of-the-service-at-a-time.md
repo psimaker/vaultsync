@@ -1,4 +1,4 @@
-# 098 — One start, stop or removal of the background service at a time
+# 098 — Run one start, stop, or removal of the background service at a time
 
 **Status.** Accepted. Amends 051 and 085.
 

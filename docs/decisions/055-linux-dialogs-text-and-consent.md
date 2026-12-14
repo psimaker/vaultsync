@@ -1,4 +1,4 @@
-# 055 — The Linux dialogs: each text written for what its dialog reads, and a consent only a row can give
+# 055 — Linux dialogs escape text per program and take consent only from a row
 
 **Status.** Accepted.
 

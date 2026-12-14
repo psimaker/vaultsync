@@ -1,4 +1,4 @@
-# 047 — The Hub proves a vault empty before it says so; unknown is -1
+# 047 — The Hub reports a vault empty only after proving it
 
 **Status.** Accepted. Amends 046.
 

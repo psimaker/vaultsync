@@ -1,4 +1,4 @@
-# 051 — Locks in VaultSync's folder: never through a link, probed without making a file, one more look before giving up to a holder
+# 051 — Lock files are never opened through a link or created by a probe
 
 **Status.** Accepted. Amended by 086 and 098.
 

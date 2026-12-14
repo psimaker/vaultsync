@@ -1,4 +1,4 @@
-# 046 — The desktop agent runs its own pinned Syncthing; cloud folders are a hard block
+# 046 — The desktop app runs its own pinned Syncthing and refuses cloud vaults
 
 **Status.** Accepted. Amended by 047 and 054.
 

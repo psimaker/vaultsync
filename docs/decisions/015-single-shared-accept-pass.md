@@ -1,4 +1,4 @@
-# 015 — One shared accept pass for every mount point
+# 015 — Every share accept runs through one coordinator
 
 **Status.** Accepted.
 

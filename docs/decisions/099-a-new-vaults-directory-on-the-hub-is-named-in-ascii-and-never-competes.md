@@ -1,4 +1,4 @@
-# 099 — A new vault's directory on the Hub is named in ASCII, and two names never compete for one
+# 099 — Name a new vault's directory on the Hub in ASCII, without collisions
 
 **Status.** Accepted. Amends 037.
 

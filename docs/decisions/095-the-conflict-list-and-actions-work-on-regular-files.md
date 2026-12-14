@@ -1,4 +1,4 @@
-# 095 — The conflict list and the conflict actions work on regular files inside the vault's own folder
+# 095 — Conflict actions touch only regular files inside the vault's folder
 
 **Status.** Accepted.
 

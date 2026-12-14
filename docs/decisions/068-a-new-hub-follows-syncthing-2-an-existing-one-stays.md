@@ -1,4 +1,4 @@
-# 068 — A new Hub follows Syncthing 2.x; an existing Hub stays on the line its `.env` names
+# 068 — Only a new Hub starts on Syncthing 2.x
 
 **Status.** Accepted. Amended by 090.
 

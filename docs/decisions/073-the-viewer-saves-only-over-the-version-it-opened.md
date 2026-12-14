@@ -1,4 +1,4 @@
-# 073 — The viewer saves a note only over the version it opened, and keeps the person's text until the save is done
+# 073 — The viewer saves a note only over the version it opened
 
 **Status.** Proposed, not built.
 

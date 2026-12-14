@@ -1,4 +1,4 @@
-# 043 — The STUN and NAT-PMP cancel races get fork patches; no Syncthing upgrade removes them
+# 043 — Fix the STUN and NAT-PMP cancel races with fork patches
 
 **Status.** Accepted.
 

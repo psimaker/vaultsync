@@ -1,4 +1,4 @@
-# 080 — The setup link never replaces a newer VaultSync for Mac, by the version each app's agent says
+# 080 — The setup link never replaces a newer VaultSync for Mac
 
 **Status.** Accepted.
 

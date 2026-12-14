@@ -1,4 +1,4 @@
-# 090 — An existing Hub moves to Syncthing 2.x only on its owner's yes, after a copy of its Syncthing
+# 090 — Move an existing Hub to Syncthing 2.x only on consent, after a backup
 
 **Status.** Accepted. Amends 068.
 

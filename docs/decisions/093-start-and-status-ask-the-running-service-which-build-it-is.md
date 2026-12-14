@@ -1,4 +1,4 @@
-# 093 — `vaultsync start` and `status` ask the running service which build it is
+# 093 — `start` and `status` ask the running service which build it is
 
 **Status.** Accepted. Amends 054, 085, and 091.
 

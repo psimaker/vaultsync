@@ -1,4 +1,4 @@
-# 065 — The inherited tint is the text token; fills name the brand teal
+# 065 — The inherited tint uses the text color token
 
 **Status.** Accepted.
 

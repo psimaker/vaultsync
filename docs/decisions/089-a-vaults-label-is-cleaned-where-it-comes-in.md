@@ -1,4 +1,4 @@
-# 089 — A vault's label is cleaned where it comes in, counted in characters, and never cut
+# 089 — Clean a vault's label on input and never cut it
 
 **Status.** Accepted. Amends 061.
 

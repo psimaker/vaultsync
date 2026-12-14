@@ -1,4 +1,4 @@
-# 010 — The unit-test host never manages the engine lifecycle
+# 010 — The unit-test host never manages the Syncthing lifecycle
 
 **Status.** Accepted.
 

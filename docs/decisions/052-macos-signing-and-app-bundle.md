@@ -1,4 +1,4 @@
-# 052 — VaultSync for Mac is signed and notarized on a Linux runner; the tray ships as VaultSync for Mac.app
+# 052 — Sign and notarize VaultSync for Mac on a Linux runner
 
 **Status.** Accepted.
 

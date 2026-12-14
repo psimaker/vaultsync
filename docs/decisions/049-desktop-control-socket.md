@@ -1,4 +1,4 @@
-# 049 — The desktop agent's control socket: HTTP over a unix socket, device pause, the flag flow for pairing
+# 049 — The background service is controlled over HTTP on a Unix socket
 
 **Status.** Accepted.
 

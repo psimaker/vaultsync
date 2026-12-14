@@ -1,4 +1,4 @@
-# 011 — Consent dialogs use .alert, never .confirmationDialog
+# 011 — Consent dialogs use `.alert`, never `.confirmationDialog`
 
 **Status.** Accepted.
 

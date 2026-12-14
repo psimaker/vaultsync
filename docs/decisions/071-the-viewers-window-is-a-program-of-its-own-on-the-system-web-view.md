@@ -1,4 +1,4 @@
-# 071 — The viewer's window is a program of its own on the system's web view, through Wails 3; it reads files itself and saves through the service
+# 071 — The viewer is its own program on the system web view, via Wails 3
 
 **Status.** Proposed, not built.
 

@@ -1,4 +1,4 @@
-# 009 — Engine death under an attached manager: restart once, then stop honestly
+# 009 — Restart Syncthing once after it dies, then stop and report the error
 
 **Status.** Accepted. Amended by 040.
 

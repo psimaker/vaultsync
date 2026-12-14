@@ -1,4 +1,4 @@
-# 042 — One connection per peer, enforced: the multi-connection promotion race has no second connection to land on
+# 042 — Allow exactly one connection per peer
 
 **Status.** Accepted.
 

@@ -1,4 +1,4 @@
-# 035 — Conflict retention follows upstream; the Hub keeps history
+# 035 — Keep durable conflict and version history on the Hub, not on devices
 
 **Status.** Accepted.
 

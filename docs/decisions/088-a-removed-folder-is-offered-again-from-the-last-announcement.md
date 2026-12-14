@@ -1,4 +1,4 @@
-# 088 — A removed folder is offered again from the device's last announcement, without a reconnect
+# 088 — Offer a removed folder again without reconnecting to the device
 
 **Status.** Accepted.
 

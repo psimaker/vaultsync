@@ -1,4 +1,4 @@
-# 050 — The tray asks through the desktop's own dialogs; the agent says which flag it needs
+# 050 — The menu-bar app asks through the system's own dialogs
 
 **Status.** Accepted.
 

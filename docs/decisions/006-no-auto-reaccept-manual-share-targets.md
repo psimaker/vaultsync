@@ -1,4 +1,4 @@
-# 006 — Removed vaults are never auto-re-accepted; manual share targets persist
+# 006 — Never auto-accept a removed vault, and keep its manual share target
 
 **Status.** Accepted. Amended by 060 and 107.
 

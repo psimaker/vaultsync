@@ -1,4 +1,4 @@
-# 081 — setup on a computer that already syncs pairs only when asked, and Ctrl-C ends every question
+# 081 — `setup` on a computer that already syncs pairs only when asked
 
 **Status.** Accepted.
 

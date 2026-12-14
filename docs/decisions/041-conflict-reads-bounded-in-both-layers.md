@@ -1,4 +1,4 @@
-# 041 — Conflict-file reads are bounded at 1 MiB in both layers; larger notes are compared in Obsidian
+# 041 — Conflict reads are capped at 1 MiB in the app and the bridge
 
 **Status.** Accepted.
 

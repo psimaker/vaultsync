@@ -1,4 +1,4 @@
-# 038 — Engine liveness follows the supervisor; lifecycle waits have deadlines, synchronous startup work does not
+# 038 — Track Syncthing's liveness through its supervisor, with bounded waits
 
 **Status.** Accepted.
 

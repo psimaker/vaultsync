@@ -1,4 +1,4 @@
-# 044 — Fresh design: one token set, status-first pages, one status per vault
+# 044 — Build screens from one token set, with one status per vault
 
 **Status.** Accepted.
 

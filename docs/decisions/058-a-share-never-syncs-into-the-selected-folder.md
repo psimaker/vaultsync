@@ -1,4 +1,4 @@
-# 058 — A share never syncs into the selected folder itself
+# 058 — A share syncs only into a subfolder of the folder VaultSync can access
 
 **Status.** Accepted. Amended by 102.
 

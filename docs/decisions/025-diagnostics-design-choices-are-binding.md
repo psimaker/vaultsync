@@ -1,4 +1,4 @@
-# 025 — Owner approval of diagnostics design gates
+# 025 — The design choices of 022 to 024 bind every implementation
 
 **Status.** Accepted. Amends 022, 023, and 024.
 

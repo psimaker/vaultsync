@@ -1,4 +1,4 @@
-# 091 — An older build pairs and removes nothing, pauses only through a running agent, and names the VaultSync set up here
+# 091 — An older build of the desktop app pairs, removes, and writes nothing
 
 **Status.** Accepted. Amends 054. Amended by 093.
 

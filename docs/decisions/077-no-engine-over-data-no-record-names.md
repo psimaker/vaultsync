@@ -1,4 +1,4 @@
-# 077 — No engine is installed or started over data no record names
+# 077 — Never install or start Syncthing over data no record names
 
 **Status.** Accepted.
 

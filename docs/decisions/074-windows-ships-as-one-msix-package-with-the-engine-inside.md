@@ -1,4 +1,4 @@
-# 074 — VaultSync for Windows ships as one MSIX package through the Microsoft Store, with the engine inside it
+# 074 — VaultSync for Windows ships as one MSIX package with Syncthing inside
 
 **Status.** Proposed, not built. Amends 048.
 

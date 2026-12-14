@@ -1,4 +1,4 @@
-# 045 — The iPhone pairs with a Hub through the Go client; the QR link format
+# 045 — The iPhone pairs with a Hub through the shared Go client
 
 **Status.** Accepted.
 

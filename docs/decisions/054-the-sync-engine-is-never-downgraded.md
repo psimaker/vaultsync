@@ -1,4 +1,4 @@
-# 054 — The desktop agent never installs an older Syncthing than the one set up
+# 054 — Never install an older Syncthing than the one already set up
 
 **Status.** Accepted. Amends 046. Amended by 091 and 093.
 

@@ -1,4 +1,4 @@
-# 083 — The desktop agent says when a newer release is out, and installs nothing
+# 083 — The desktop app reports a newer release and installs nothing
 
 **Status.** Accepted.
 

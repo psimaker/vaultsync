@@ -1,4 +1,4 @@
-# 036 — Hub pairing: LAN discovery, short code, SPAKE2
+# 036 — Pair with a Hub by LAN discovery and a short code over SPAKE2
 
 **Status.** Accepted.
 

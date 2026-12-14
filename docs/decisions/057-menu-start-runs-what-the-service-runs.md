@@ -1,4 +1,4 @@
-# 057 — The menu's Start runs what the service runs, in a process group of its own
+# 057 — The menu's Start runs the service's program in its own process group
 
 **Status.** Accepted.
 

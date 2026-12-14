@@ -1,4 +1,4 @@
-# 078 — A run keeps the engine it has when its pin cannot be installed
+# 078 — Keep the installed Syncthing when the pinned one cannot be installed
 
 **Status.** Accepted.
 

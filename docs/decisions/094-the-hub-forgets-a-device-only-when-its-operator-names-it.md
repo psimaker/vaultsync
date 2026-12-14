@@ -1,4 +1,4 @@
-# 094 — The Hub forgets a device only when its operator names it, and touches no file
+# 094 — The Hub removes a device only when its operator names it
 
 **Status.** Accepted. Amends 037.
 

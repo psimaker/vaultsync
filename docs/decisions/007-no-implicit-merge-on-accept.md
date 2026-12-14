@@ -1,4 +1,4 @@
-# 007 — A share never merges into a non-empty directory without explicit consent
+# 007 — A share never merges into a non-empty folder without explicit consent
 
 **Status.** Accepted. Amended by 060 and 104.
 

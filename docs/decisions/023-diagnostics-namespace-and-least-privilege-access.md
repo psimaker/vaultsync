@@ -1,4 +1,4 @@
-# 023 — Diagnostics namespace and least-privilege access
+# 023 — Diagnostics files stay in one visible, app-owned namespace
 
 **Status.** Accepted. Amended by 025. Shipped as Controlled Diagnostics in VaultSync 2.0.0; the text was written before that release.
 
@@ -296,4 +296,4 @@ The proposed design can confine a future helper to a visible, authenticated app-
 
 - [Decision 019 — Relay evidence stays layered](019-relay-proof-hierarchy.md)
 - [Decision 020 — Sync-path proof requires correlated evidence](020-sync-path-proof-requires-correlated-evidence.md)
-- [Decision 021 — Capability-negotiated helper contract](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md)
+- [Decision 021 — Claim a roundtrip only through a negotiated helper contract](021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md)

@@ -1,4 +1,4 @@
-# 048 — The tray is a separate process on fyne.io/systray; the agent stays headless and pure Go
+# 048 — The menu-bar app runs as a separate process on fyne.io/systray
 
 **Status.** Accepted. Amended by 074.
 

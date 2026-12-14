@@ -1,4 +1,4 @@
-# 059 — The first folder VaultSync connects to is an app's own folder with a vault in it
+# 059 — The first folder must be an app's own folder that holds a vault
 
 **Status.** Accepted.
 

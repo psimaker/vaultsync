@@ -1,4 +1,4 @@
-# 102 — The overlap floor judges where a path leads, not only how it is spelled
+# 102 — Compare folder paths by resolved location, not only by text
 
 **Status.** Accepted. Amends 001 and 058.
 

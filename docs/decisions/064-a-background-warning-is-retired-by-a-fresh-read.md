@@ -1,4 +1,4 @@
-# 064 — A background "no vaults" warning is retired by a fresh read of the running engine, in memory only
+# 064 — Clear the background "no vaults" warning after a fresh folder read
 
 **Status.** Accepted.
 

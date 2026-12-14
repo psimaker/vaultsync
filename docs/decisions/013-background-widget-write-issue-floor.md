@@ -1,4 +1,4 @@
-# 013 — Background widget writes fold in a persisted issue floor
+# 013 — The widget never shows a better status than the open issues allow
 
 **Status.** Accepted.
 

@@ -1,4 +1,4 @@
-# 063 — A folder's directory is known by its marker's file number; the marker alone cannot tell a copy
+# 063 — Identify a folder's directory by its marker's inode
 
 **Status.** Accepted. Amends 003. Amended by 084.
 

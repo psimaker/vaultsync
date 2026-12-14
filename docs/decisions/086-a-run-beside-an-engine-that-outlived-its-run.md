@@ -1,4 +1,4 @@
-# 086 — a run beside an engine that outlived its run
+# 086 — A run starts no Syncthing while an orphaned one holds the lock
 
 **Status.** Accepted. Amends 051.
 

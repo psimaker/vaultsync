@@ -1,4 +1,4 @@
-# 056 — The socket's answer names the Hubs that answered; its words and `needs` stay
+# 056 — A pairing refusal names the Hubs that answered
 
 **Status.** Accepted.
 

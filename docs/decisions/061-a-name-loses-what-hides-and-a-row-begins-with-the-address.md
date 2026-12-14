@@ -1,4 +1,4 @@
-# 061 — A name loses what can hide or reorder a line; beside an address, the address comes first
+# 061 — Names drop characters that can hide or reorder text
 
 **Status.** Accepted. Amended by 089.
 

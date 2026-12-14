@@ -1,4 +1,4 @@
-# 085 — `vaultsync start` leaves a living run alone, and says "running" only on an answer
+# 085 — `vaultsync start` never reloads a service that is running
 
 **Status.** Accepted. Amended by 093 and 098.
 
