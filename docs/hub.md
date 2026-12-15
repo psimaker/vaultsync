@@ -468,8 +468,14 @@ not: that check still looks in the session's folder.
   On a device, `--path` must be empty unless the Hub's vault is brand new.
 - **The Hub never deletes or moves your files.** It never changes a folder's
   path, never removes a folder, never repoints anything. Conflict copies are
-  kept without limit. Overwritten and deleted versions are kept for 30 days in
-  `.stversions` inside each vault, then cleaned by Syncthing's versioner.
+  kept without limit. When another device overwrites or deletes a file, the
+  Hub keeps the earlier version in `.stversions` inside the vault for up to
+  30 days. Syncthing's staggered versioning thins these versions: where
+  versions lie close together it keeps only the oldest, within 30 seconds of
+  each other during the first hour, within an hour during the first day, and
+  within a day after that. A file deleted soon after a change can therefore
+  leave the version from before that change, not its last one. A change made
+  directly on the Hub's disk is not versioned.
 - **Two vaults never overlap on disk.** Same rule as in the app.
 - **Pairing is local and authenticated.** The code is turned into a session key
   with a password-authenticated key exchange (SPAKE2). Someone listening on the
