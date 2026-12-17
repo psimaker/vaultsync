@@ -613,19 +613,12 @@ func TestIssue636_AnInterruptedUpdateKeepsTheNote(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	fired := make([]int, len(faults))
-	for i, f := range faults {
-		fired[i] = f.count()
-	}
+	pulls := issue636Counter(t, "syncthing_model_folder_pulls_total")
 	issue636Scan(t)
 	waitFor(t, "the pull the scan scheduled", 60*time.Second, func() bool {
 		var st FolderStatus
-		for i, f := range faults {
-			if f.count() == fired[i] {
-				return json.Unmarshal([]byte(GetFolderStatusJSON(issue315FolderID)), &st) == nil && st.State == "idle" && st.NeedFiles == 0
-			}
-		}
-		return true
+		return json.Unmarshal([]byte(GetFolderStatusJSON(issue315FolderID)), &st) == nil && st.State == "idle" &&
+			(st.NeedFiles == 0 || issue636Counter(t, "syncthing_model_folder_pulls_total") > pulls)
 	})
 	issue636Idle(t)
 	issue636CheckCounts(t, rig)
