@@ -22,7 +22,6 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 - A pairing or a new code is no longer lost when the server and `vaultsync-hub code` write the pairing state at the same moment ([#490](https://github.com/psimaker/vaultsync/issues/490)).
 - On storage without file locks, such as some network mounts, everything that writes the Hub's pairing state fails and says so ([#490](https://github.com/psimaker/vaultsync/issues/490)).
 - Running `vaultsync-hub code` as root no longer locks the server out of the pairing state with "hub state unavailable" ([#490](https://github.com/psimaker/vaultsync/issues/490)).
-- A pairing code is locked after five wrong attempts, until you issue a new one with `vaultsync-hub code` ([#490](https://github.com/psimaker/vaultsync/issues/490)).
 - A pairing that meets the start of a Syncthing database migration no longer registers a device or creates a vault that Syncthing never got ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 - The Hub waits while Syncthing migrates its database after an update, instead of restarting over and over ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 - `vaultsync-hub status` and `vault` say that Syncthing is migrating its database and to try again once it answers ([#448](https://github.com/psimaker/vaultsync/issues/448)).
@@ -33,6 +32,7 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 
 ### Security
 
+- A device on your local network gets at most five attempts at an open pairing code; in earlier versions it could get more before the code locked ([#490](https://github.com/psimaker/vaultsync/issues/490)).
 - The Hub is built with Go 1.26.12, which includes the standard-library security fixes listed in the [main changelog](../CHANGELOG.md).
 
 ## [0.3.1] — 2026-11-16
