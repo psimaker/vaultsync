@@ -4,17 +4,16 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 ## [Unreleased]
 
-## [3.1.0] — YYYY-MM-DD
+## [3.1.0] — 2026-12-21
 
 ### Added
 
-- The [Hub guide](docs/hub.md#move-your-hub-to-syncthing-2x) describes how to move an existing Hub from Syncthing 1.x to 2.x, with a backup first and a way back to 1.x ([#363](https://github.com/psimaker/vaultsync/issues/363)).
+- The [Hub guide](docs/hub.md#move-your-hub-to-syncthing-2x) describes how to move an existing Hub from Syncthing 1.x to 2.x, with a backup first and a way back to 1.x ([#450](https://github.com/psimaker/vaultsync/pull/450)).
 
 ### Changed
 
 - The question before syncing into a folder that contains files now says combining can leave a note as two versions, one a conflict copy, and bring back deleted notes ([#331](https://github.com/psimaker/vaultsync/issues/331)).
-- A note you delete, rename or move on this iPhone while another device's newer version waits comes back under its old name with that version, beside any renamed one ([#636](https://github.com/psimaker/vaultsync/issues/636)).
-- The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
+- A note you delete, rename, or move on this iPhone while another device's newer version waits comes back under its old name with that version, beside any renamed one ([#636](https://github.com/psimaker/vaultsync/issues/636)).
 - An edit made on this device while VaultSync stays open, as in Split View on iPad, syncs within about 75 seconds, or at once with pull to refresh ([#635](https://github.com/psimaker/vaultsync/issues/635)).
 - The notification helper's installer and `vaultsync-notify --doctor` point to the Plus tab, or to the Relay tab in VaultSync 3.0.0 and earlier ([#405](https://github.com/psimaker/vaultsync/pull/405)).
 - New Hubs run VaultSync Hub 0.4.0, which adds `vaultsync-hub device remove` and waits while Syncthing migrates its database; the setup link offers existing Hubs the move ([#224](https://github.com/psimaker/vaultsync/issues/224), [#448](https://github.com/psimaker/vaultsync/issues/448)).
@@ -28,44 +27,44 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - A share accepted while Syncthing is busy no longer syncs into a folder that was replaced, or an empty folder that got files, after VaultSync checked it ([#613](https://github.com/psimaker/vaultsync/pull/613)).
 - A share accepted while Syncthing is still applying a vault's new location can no longer end up syncing the same folder as that vault ([#612](https://github.com/psimaker/vaultsync/pull/612)).
 - Syncing no longer stops for every vault with "Folder Path Missing" or "too many open files" when all vaults together hold more than about 10,000 files and folders ([#635](https://github.com/psimaker/vaultsync/issues/635)).
-- A conflict copy whose note was deleted on another device shows its text with Restore Note and Delete Conflict Copy, and VaultSync no longer deletes it without asking ([#604](https://github.com/psimaker/vaultsync/issues/604)).
+- A conflict copy whose note was deleted on another device shows its text with "Restore Note" and "Delete Conflict Copy", and VaultSync no longer deletes it without asking ([#604](https://github.com/psimaker/vaultsync/issues/604)).
+- The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
 - "One Vault Is Nested Inside Another" now says to copy every missing or different note from the leftover copy into the inner vault, keeping both versions, before deleting it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
 - "Two Vaults Are Sharing One Folder" now says to set aside every note written or changed since the clean copy was made, also on this iPhone, before restoring it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
 - A copy put in a vault's place is no longer synced as the vault, which could delete or overwrite newer notes on your other devices ([#329](https://github.com/psimaker/vaultsync/issues/329)).
-- A copy that is already in a vault's place when VaultSync first checks after the update is still taken for the vault, once ([#329](https://github.com/psimaker/vaultsync/issues/329)).
+- A copy already in a vault's place when VaultSync first checks after updating to 3.1.0 is still mistaken for the vault, once ([#329](https://github.com/psimaker/vaultsync/issues/329)).
 - A vault whose folder was replaced by another folder stops syncing, shows "A Different Folder Is in the Vault's Place", and resumes once its own folder is back ([#329](https://github.com/psimaker/vaultsync/issues/329)).
 - A vault VaultSync cannot check shows "Folder Could Not Be Checked" and does not sync until the check succeeds ([#329](https://github.com/psimaker/vaultsync/issues/329)).
 - Removing a vault whose place holds another folder makes its share ask before it syncs into a folder that already holds files ([#329](https://github.com/psimaker/vaultsync/issues/329)).
-- A vault moved out of iCloud Drive and back into its place can stop with "A Different Folder Is in the Vault's Place"; remove it and accept it again ([#329](https://github.com/psimaker/vaultsync/issues/329)).
+- A vault moved out of iCloud Drive and back into its place can stop with "A Different Folder Is in the Vault's Place"; remove it and accept it again ([#329](https://github.com/psimaker/vaultsync/issues/329), [#337](https://github.com/psimaker/vaultsync/issues/337)).
 - Accepting a vault again into a folder with an earlier copy no longer replaces newer notes, but it can still bring back notes deleted since ([#331](https://github.com/psimaker/vaultsync/issues/331)).
-- A yes to the question before a share is combined with a folder counts only for the folder the question named; if the target changed since, nothing is combined ([#552](https://github.com/psimaker/vaultsync/issues/552)).
+- A yes to the question before combining a share with a folder counts only for the folder it named; if the share would now go elsewhere, nothing is combined ([#552](https://github.com/psimaker/vaultsync/issues/552)).
 - The conflict screens label the two versions "Current Note" and "Conflict Copy" and name whose change won, instead of device labels that could be reversed ([#544](https://github.com/psimaker/vaultsync/issues/544)).
-- Shares you set aside with "Ignore for Now" stay set aside when VaultSync cannot read the list of shares, and are never accepted by themselves ([#464](https://github.com/psimaker/vaultsync/issues/464)).
+- Shares you set aside with "Ignore for Now" stay set aside when VaultSync cannot read the list of shares, so none is accepted by itself once it can ([#464](https://github.com/psimaker/vaultsync/issues/464)).
 - A vault you remove stays removed when VaultSync is closed right after, because each settings change is on disk once VaultSync shows it ([#465](https://github.com/psimaker/vaultsync/issues/465)).
-- If VaultSync cannot write a settings change to disk, as on a full disk, it does not tell you yet, and a removed vault can come back ([#465](https://github.com/psimaker/vaultsync/issues/465), [#537](https://github.com/psimaker/vaultsync/issues/537)).
+- If VaultSync cannot write a settings change to disk, as on a full disk, it does not tell you, and a removed vault can come back ([#465](https://github.com/psimaker/vaultsync/issues/465)).
 - A settings change made during a background run is on disk before Syncthing stops, so the next start no longer misses it ([#302](https://github.com/psimaker/vaultsync/issues/302)).
-- A vault you removed is never synced back by itself, also when Syncthing takes more than 30 seconds to remove it ([#343](https://github.com/psimaker/vaultsync/issues/343)).
+- The share of a vault you removed is never accepted again by itself, also when Syncthing takes more than 30 seconds to remove the vault ([#343](https://github.com/psimaker/vaultsync/issues/343)).
 - Removing a vault that Syncthing is slow to remove no longer reports "Network Error"; if Syncthing never confirms it, VaultSync asks you to remove the vault again ([#343](https://github.com/psimaker/vaultsync/issues/343)).
 - After iOS moves VaultSync's storage, as after a restore, a vault is never pointed at, inside, or around another vault's folder; its card shows how to go on ([#330](https://github.com/psimaker/vaultsync/issues/330)).
-- Two vaults that an early version put into one folder, or one inside the other, both stay where they are, each with a card, until one is removed ([#330](https://github.com/psimaker/vaultsync/issues/330)).
+- After iOS moves VaultSync's storage, two vaults that share one folder, or one inside the other, keep their old paths, each with a card, until one is removed ([#330](https://github.com/psimaker/vaultsync/issues/330)).
 - A folder reached through a link, or by its name spelled in another Unicode form, counts as the same folder when VaultSync checks vaults for overlap ([#441](https://github.com/psimaker/vaultsync/issues/441)).
-- Accepting a share while Syncthing is busy is no longer reported as failed; it waits under Pending Shares as "Accept Not Confirmed Yet" ([#341](https://github.com/psimaker/vaultsync/issues/341)).
-- A vault you removed is offered again under Pending Shares right away, without restarting VaultSync, while the device that shares it is connected ([#341](https://github.com/psimaker/vaultsync/issues/341)).
-- Reconnect to Obsidian no longer cuts off vaults that still sync; another folder is offered only while no other vault is set up in the current one ([#310](https://github.com/psimaker/vaultsync/issues/310)).
+- Accepting a share while Syncthing is busy is no longer reported as failed; it waits under "Pending Shares" as "Accept Not Confirmed Yet" ([#341](https://github.com/psimaker/vaultsync/issues/341)).
+- A vault you removed is offered again under "Pending Shares" right away, without restarting VaultSync, while the device that shares it is connected ([#341](https://github.com/psimaker/vaultsync/issues/341)).
+- "Reconnect to Obsidian" no longer cuts off vaults that still sync; another folder is offered only while no other vault is set up in the current one ([#518](https://github.com/psimaker/vaultsync/pull/518)).
 - VaultSync keeps each vault's last sync time, and does not notify you twice of the same conflicts, when Syncthing stops during a read ([#477](https://github.com/psimaker/vaultsync/issues/477)).
-- When a Hub does not start, the setup link shows the Hub's own log instead of Syncthing's, which can hold device IDs, vault names, and the server's address ([#364](https://github.com/psimaker/vaultsync/issues/364)).
+- When a Hub never answers outside a database conversion, the setup link shows the Hub's log instead of Syncthing's, which can hold device IDs, vault names, and the server's address ([#364](https://github.com/psimaker/vaultsync/issues/364)).
 - The setup link waits while a Hub's Syncthing converts its database to 2.x and shows its progress, instead of giving up after about nine minutes ([#364](https://github.com/psimaker/vaultsync/issues/364)).
 - The setup link changes a Hub's `.env` and `docker-compose.yml` only after the images are downloaded, so a failed download no longer leaves the Hub unable to start ([#368](https://github.com/psimaker/vaultsync/issues/368)).
-- A shared vault's new folder is named without invisible or direction-changing characters and is at most 143 bytes long, and existing folders keep their names ([#320](https://github.com/psimaker/vaultsync/issues/320)).
-- A share whose name is too long for a folder on the iPhone no longer fails with "Configuration Error" ([#320](https://github.com/psimaker/vaultsync/issues/320)).
-- A vault whose folder was moved no longer shows a "Configuration Error" after Reconnect to Obsidian; it shows only its own card ([#374](https://github.com/psimaker/vaultsync/issues/374)).
-- With only paused vaults, returning to the app no longer shows "Could Not Start Sync" ([#473](https://github.com/psimaker/vaultsync/issues/473)).
+- A shared vault's new folder is named without invisible or direction-changing characters and is at most 143 bytes long, and existing folders keep their names ([#533](https://github.com/psimaker/vaultsync/pull/533)).
+- A share whose name is too long for a folder on the iPhone no longer fails with "Configuration Error" ([#533](https://github.com/psimaker/vaultsync/pull/533)).
+- A vault whose folder was moved no longer shows a "Configuration Error" after "Reconnect to Obsidian"; it shows only its own card ([#374](https://github.com/psimaker/vaultsync/issues/374)).
+- With only paused vaults, returning to the app no longer shows "Could Not Start Sync" ([#511](https://github.com/psimaker/vaultsync/pull/511)).
 - Cards for a vault whose folder is gone or unreadable no longer show the app's storage path ([#378](https://github.com/psimaker/vaultsync/issues/378)).
 - The widget shows its status in German, Spanish, and Chinese, and its button labels fit without being cut off ([#360](https://github.com/psimaker/vaultsync/issues/360)).
-- Add Hub's buttons keep their full color while waiting for your Hub, so the spinner and its text are readable ([#354](https://github.com/psimaker/vaultsync/issues/354)).
-- When something at a Hub's address answers Add Hub with something other than HTTP, VaultSync logs one line of at most 300 bytes ([#323](https://github.com/psimaker/vaultsync/issues/323)).
-- A rare timing error when sync stops while VaultSync asks the router to open a port is fixed ([#195](https://github.com/psimaker/vaultsync/issues/195)).
-- Syncthing in VaultSync clears a buffer before it reuses it and answers a request with only the bytes it read.
+- The buttons in "Add Hub" keep their full color while waiting for your Hub, so the spinner and its text are readable ([#354](https://github.com/psimaker/vaultsync/issues/354)).
+- When something at a Hub's address answers "Add Hub" with something other than HTTP, VaultSync logs one line of at most 300 bytes ([#323](https://github.com/psimaker/vaultsync/issues/323)).
+- Syncthing in VaultSync clears a buffer before it reuses it and answers a request with only the bytes it read ([#600](https://github.com/psimaker/vaultsync/pull/600)).
 - Vaults and devices are listed by name and no longer swap places while you look at them ([#345](https://github.com/psimaker/vaultsync/issues/345)).
 - Four buttons with hard-to-read text in dark mode use the app's button colors and meet 4.5:1 contrast ([#353](https://github.com/psimaker/vaultsync/issues/353)).
 - "Set Up Your Server" no longer offers a `docker run` command with the `latest` image tag; it shows the installer's `--dry-run` preview and links the setup guide ([#588](https://github.com/psimaker/vaultsync/issues/588)).
