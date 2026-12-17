@@ -175,14 +175,14 @@ extension EngineBridgeSuites {
             let manager = SyncthingManager()
             let (folderID, folderURL) = try await Self.startWithAFolder(manager, "rescan")
             let requests = OSAllocatedUnfairLock(initialState: [RescanRequest]())
-            SyncthingManager._testRescanAfterRestore.withLock {
+            SyncthingManager._testRescanAfterConflictAction.withLock {
                 $0 = { id in
                     requests.withLock { $0.append(RescanRequest(folderID: id, onMainThread: Thread.isMainThread)) }
                     return "rescan refused"
                 }
             }
             defer {
-                SyncthingManager._testRescanAfterRestore.withLock { $0 = nil }
+                SyncthingManager._testRescanAfterConflictAction.withLock { $0 = nil }
                 manager.stop()
                 TestSupport.resetSyncthingState()
                 try? FileManager.default.removeItem(at: folderURL)

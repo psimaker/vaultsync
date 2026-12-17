@@ -893,14 +893,19 @@ enum BackgroundSyncService {
 
         let alreadyRunning = guards.bridgeSnapshot()
         trace("Bridge state before sync: running=\(alreadyRunning).")
-        if BackgroundSyncGuards.shouldFastPathRescan(reason: reason, bridgeAlreadyRunning: alreadyRunning) {
-            logger.info("Silent push: triggering folder rescans to wake Syncthing peer dialer")
-            if let rescanCount = requestFolderRescans() {
-                trace("Silent push fast path: rescanning \(rescanCount) folder(s).")
-            } else {
-                trace("Silent push fast path: folder decode failed before rescan.")
+        if BackgroundSyncGuards.shouldRescanAtStart(bridgeAlreadyRunning: alreadyRunning) {
+            logger.info("Syncthing is running: rescanning every folder")
+            switch await BackgroundSyncGuards.rescan(until: syncStartedAt.addingTimeInterval(maxDuration), {
+                requestFolderRescans()
+            }) {
+            case .finished(let rescanCount):
+                trace("Rescanned \(rescanCount) folder(s) of the running engine.")
+            case .folderListUnreadable:
+                trace("Rescan skipped: folder decode failed.")
+            case .stillScanning:
+                trace("Rescans still running at the run's deadline.")
             }
-            traceRelevantBridgeEvents(since: &telemetryEventCursor, label: "after-fast-path-rescan")
+            traceRelevantBridgeEvents(since: &telemetryEventCursor, label: "after-start-rescan")
         }
 
         // Check lifecycle lock: skip start/stop if foreground owns the instance.

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The lifecycle guards of `BackgroundSyncService.performBackgroundSync`,
 /// extracted behind injectable seams so their exact read-timing is
@@ -31,12 +32,40 @@ struct BackgroundSyncGuards {
         environment.bridgeRunning()
     }
 
-    /// Silent pushes arrive after iOS suspended the process: the bridge's
-    /// cached state still reports running while the kernel already tore down
-    /// the peer sockets. A rescan wakes Go's dialer without the 5–15 s cost
-    /// of a stop/start cycle — only worth it when the engine actually runs.
-    static func shouldFastPathRescan(reason: String, bridgeAlreadyRunning: Bool) -> Bool {
-        reason == "silent-push" && bridgeAlreadyRunning
+    /// Syncthing runs no filesystem watcher on iOS (#635): a run that finds it
+    /// running rescans every folder, so edits made since its last scan go out
+    /// now, whatever woke the app. For a silent push the rescan also wakes Go's
+    /// dialer after iOS tore down the peer sockets. A start scans by itself.
+    static func shouldRescanAtStart(bridgeAlreadyRunning: Bool) -> Bool {
+        bridgeAlreadyRunning
+    }
+
+    enum RescanOutcome: Equatable, Sendable {
+        /// Every folder's rescan returned; the number of folders asked.
+        case finished(folders: Int)
+        /// The folder list could not be read, so nothing was rescanned.
+        case folderListUnreadable
+        /// The deadline or a cancellation came first; the scans go on.
+        case stillScanning
+    }
+
+    /// Runs `rescanAll` off the caller's task and waits for it until
+    /// `deadline` at most: a bridge rescan returns only when its scan ends,
+    /// which for a large vault can outlast a background run's time (#635).
+    static func rescan(
+        until deadline: Date,
+        _ rescanAll: @escaping @Sendable () -> Int?
+    ) async -> RescanOutcome {
+        let outcome = OSAllocatedUnfairLock<RescanOutcome?>(initialState: nil)
+        Task.detached(priority: .userInitiated) {
+            let finished = rescanAll().map(RescanOutcome.finished(folders:)) ?? .folderListUnreadable
+            outcome.withLock { $0 = finished }
+        }
+        while Date() < deadline, !Task.isCancelled {
+            if let finished = outcome.withLock({ $0 }) { return finished }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return outcome.withLock { $0 } ?? .stillScanning
     }
 
     struct LifecycleOwnership {
