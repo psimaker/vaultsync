@@ -156,6 +156,23 @@ Two safety nets compensate:
   first part, `TestForkPatch011_ARequestPastAFilesEndReturnsOnlyItsBytes`
   without the second, and `TestForkPatch011_SyncthingCarriesThePatch`
   reads the patched Syncthing tree and fails while either is missing.
+- `syncthing/012-folders-without-a-filesystem-watcher-on-request.patch` —
+  `model.FilesystemWatchersDisabled`, which the bridge sets on iOS, starts
+  every folder without a filesystem watcher, whatever its `fsWatcherEnabled`
+  says; the configuration is not changed (#635, decision 110). On iOS
+  Syncthing watches with kqueue (`github.com/syncthing/notify`), which opens
+  and keeps one descriptor per watched file and directory: vaults of more
+  than about 10,000 files and directories in total used up the app's
+  descriptors, and every vault then failed with "too many open files". Each
+  folder's rescan finds the changes instead (every 60 s for folders VaultSync
+  creates). With the switch unset Syncthing behaves as upstream, so the
+  Syncthing that CI builds from this tree for the Hub's end-to-end test still
+  watches. VaultSync-specific, not for upstreaming. Carry it across a bump:
+  the bridge does not build without it,
+  `TestIssue635_AChangeWaitsForTheRescanAndTheConfigurationStays` fails when
+  the switch no longer reaches a folder's start (at Syncthing's start, after a
+  pause, after a restart), and `TestIssue635_EveryUseOfTheWatcherSettingWasRead`
+  fails until every new or changed use of the setting in Syncthing is read.
 - `go-stun/001-nil-safe-host-methods.patch` — nil-safe host methods.
 
 ## Before each release

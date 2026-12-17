@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -23,6 +24,7 @@ import (
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/events"
 	"github.com/syncthing/syncthing/lib/locations"
+	"github.com/syncthing/syncthing/lib/model"
 	"github.com/syncthing/syncthing/lib/protocol"
 	"github.com/syncthing/syncthing/lib/svcutil"
 	"github.com/syncthing/syncthing/lib/syncthing"
@@ -389,6 +391,11 @@ func watchEngine(app *syncthing.App) {
 	}
 }
 
+// filesystemWatchersDisabled keeps Syncthing from watching folders on iOS: its
+// kqueue backend holds a descriptor per file and directory, which a large vault
+// exhausts. The folders' rescans find changes instead (decision 110).
+var filesystemWatchersDisabled = runtime.GOOS == "ios"
+
 // StartSyncthing initializes and starts the embedded Syncthing instance.
 // configDir is the base directory for config, certs, and database.
 // Returns empty string on success, error message on failure.
@@ -556,6 +563,10 @@ func StartSyncthing(configDir string) string {
 	// directory its record names (#329, decision 084). Installed before the
 	// engine starts its folders: a folder's first scan begins inside Start.
 	directoryCheck, indexes := installDirectoryCheckLocked(sdb, configDir, anchor, anchorErr)
+
+	// Read as each folder starts; every folder's configuration keeps its own
+	// watcher setting (fork patch 012).
+	model.FilesystemWatchersDisabled.Store(filesystemWatchersDisabled)
 
 	// Create and start Syncthing.
 	opts := syncthing.Options{

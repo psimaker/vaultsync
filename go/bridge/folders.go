@@ -15,10 +15,9 @@ import (
 	"github.com/syncthing/syncthing/lib/protocol"
 )
 
-// defaultRescanIntervalS is the safety-net rescan interval applied to folders
-// created by VaultSync. Matches Syncthing's own default — short enough to
-// recover quickly when the FSWatcher misses an event (e.g. cross-sandbox
-// writes from Obsidian via a security-scoped bookmark on iOS).
+// defaultRescanIntervalS is the rescan interval of folders VaultSync creates,
+// Syncthing's own default for a folder without a watcher. On iOS, where it runs
+// no watcher (filesystemWatchersDisabled), the rescan finds the changes.
 const defaultRescanIntervalS = 60
 
 // FolderInfo is the JSON-serializable representation of a configured folder.

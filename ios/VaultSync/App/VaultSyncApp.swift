@@ -123,9 +123,9 @@ struct VaultSyncApp: App {
                    ) {
                     // Bridge is still alive but the app spent enough time in
                     // the background that the user likely edited the vault
-                    // from another app (e.g. Obsidian). The iOS FSWatcher
-                    // doesn't reliably see cross-sandbox writes, so trigger
-                    // a fresh scan to pick them up immediately.
+                    // from another app (e.g. Obsidian). Syncthing runs no
+                    // filesystem watcher on iOS, so trigger a fresh scan to
+                    // pick the edits up now instead of at the next rescan.
                     syncthingManager.triggerForegroundSync()
                 }
                 // Vault detection was otherwise frozen for the whole session
