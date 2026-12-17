@@ -843,7 +843,7 @@ enum BackgroundSyncService {
             logger.info("Background sync already in flight — waiting for the leader (reason=\(reason))")
             trace("Concurrent background sync coalesced (reason=\(reason)); nudging rescan, mirroring the leader.")
             if SyncBridgeService.isRunning() {
-                _ = requestFolderRescans()
+                askFolderRescans()
             }
         })
         switch entry {
@@ -893,14 +893,19 @@ enum BackgroundSyncService {
 
         let alreadyRunning = guards.bridgeSnapshot()
         trace("Bridge state before sync: running=\(alreadyRunning).")
-        if BackgroundSyncGuards.shouldFastPathRescan(reason: reason, bridgeAlreadyRunning: alreadyRunning) {
-            logger.info("Silent push: triggering folder rescans to wake Syncthing peer dialer")
-            if let rescanCount = requestFolderRescans() {
-                trace("Silent push fast path: rescanning \(rescanCount) folder(s).")
-            } else {
-                trace("Silent push fast path: folder decode failed before rescan.")
+        if BackgroundSyncGuards.shouldRescanAtStart(bridgeAlreadyRunning: alreadyRunning) {
+            logger.info("Syncthing is running: rescanning every folder")
+            switch await BackgroundSyncGuards.rescan(until: syncStartedAt.addingTimeInterval(maxDuration), {
+                await requestFolderRescans()
+            }) {
+            case .finished(let rescanCount):
+                trace("Rescanned \(rescanCount) folder(s) of the running engine.")
+            case .folderListUnreadable:
+                trace("Rescan skipped: folder decode failed.")
+            case .stillScanning:
+                trace("Rescans still running at the run's deadline.")
             }
-            traceRelevantBridgeEvents(since: &telemetryEventCursor, label: "after-fast-path-rescan")
+            traceRelevantBridgeEvents(since: &telemetryEventCursor, label: "after-start-rescan")
         }
 
         // Check lifecycle lock: skip start/stop if foreground owns the instance.
@@ -1125,10 +1130,15 @@ enum BackgroundSyncService {
                     FolderPathReconciler.reconcileLive(obsidianRoot: managedAccess.url?.path)
                 }
 
-                if let rescanCount = requestFolderRescans() {
+                switch await BackgroundSyncGuards.rescan(until: syncStartedAt.addingTimeInterval(maxDuration), {
+                    await requestFolderRescans()
+                }) {
+                case .finished(let rescanCount):
                     trace("Post-restart local rescan requested for \(rescanCount) folder(s).")
-                } else {
+                case .folderListUnreadable:
                     trace("Post-restart local rescan skipped because folder decode failed.")
+                case .stillScanning:
+                    trace("Post-restart rescans still running at the run's deadline.")
                 }
                 traceRelevantBridgeEvents(since: &telemetryEventCursor, label: "after-post-restart-rescan")
             }
@@ -2132,16 +2142,25 @@ enum BackgroundSyncService {
         return docs.appendingPathComponent("syncthing", isDirectory: true).path
     }
 
-    private static func requestFolderRescans() -> Int? {
+    /// Rescans every folder, each on its own, and waits for all (#635).
+    private static func requestFolderRescans() async -> Int? {
+        guard let folderIDs = configuredFolderIDs() else { return nil }
+        _ = await FolderRescans.shared.rescan(folderIDs)
+        return folderIDs.count
+    }
+
+    /// Asks for a rescan of every folder and returns at once (#635).
+    private static func askFolderRescans() {
+        configuredFolderIDs()?.forEach(FolderRescans.shared.request)
+    }
+
+    private static func configuredFolderIDs() -> [String]? {
         let json = SyncBridgeService.getFoldersJSON()
         guard let data = json.data(using: .utf8),
               let folders = try? JSONDecoder().decode([FolderStub].self, from: data) else {
             return nil
         }
-        for folder in folders {
-            _ = SyncBridgeService.rescanFolder(folderID: folder.id)
-        }
-        return folders.count
+        return folders.map(\.id)
     }
 
     private static func waitForSilentPushWakeEvidence(maxWait: TimeInterval) async -> Bool {

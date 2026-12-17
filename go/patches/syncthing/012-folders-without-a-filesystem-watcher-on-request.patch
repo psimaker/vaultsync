@@ -1,0 +1,20 @@
+--- a/lib/model/model.go
++++ b/lib/model/model.go
+@@ -345,9 +345,17 @@
+ 
+ 	m.addAndStartFolderLockedWithIgnores(cfg, ignores)
+ }
++
++// FilesystemWatchersDisabled starts every folder without a filesystem watcher,
++// whatever its configuration says; its rescans find the changes. VaultSync sets
++// it on iOS, where kqueue holds one descriptor per watched file and directory.
++var FilesystemWatchersDisabled atomic.Bool
+ 
+ // Only needed for testing, use addAndStartFolderLocked instead.
+ func (m *model) addAndStartFolderLockedWithIgnores(cfg config.FolderConfiguration, ignores *ignore.Matcher) {
++	if FilesystemWatchersDisabled.Load() {
++		cfg.FSWatcherEnabled = false
++	}
+ 	m.folderCfgs[cfg.ID] = cfg
+ 	m.folderIgnores[cfg.ID] = ignores
+ 

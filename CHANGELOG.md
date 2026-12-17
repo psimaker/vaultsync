@@ -14,6 +14,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
 - The question before syncing into a folder that contains files now says combining can leave a note as two versions, one a conflict copy, and bring back deleted notes ([#331](https://github.com/psimaker/vaultsync/issues/331)).
 - New Hubs run VaultSync Hub 0.4.0, which adds `vaultsync-hub device remove` and waits while Syncthing migrates its database; the setup link offers existing Hubs the move ([#224](https://github.com/psimaker/vaultsync/issues/224), [#448](https://github.com/psimaker/vaultsync/issues/448)).
+- An edit made on this device while VaultSync stays open, as in Split View on iPad, syncs within about 75 seconds, or at once with pull to refresh ([#635](https://github.com/psimaker/vaultsync/issues/635)).
 
 ### Fixed
 
@@ -21,6 +22,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - "Always skip on this iPhone" now filters only the note and its conflict copies; filters it wrote in VaultSync 3.0.1 or older [stay unchanged](docs/sync-filters-ux.md#filters-written-by-vaultsync-301-or-older) ([#617](https://github.com/psimaker/vaultsync/issues/617)).
 - A share accepted while Syncthing is busy no longer syncs into a folder that was replaced, or an empty folder that got files, after VaultSync checked it ([#613](https://github.com/psimaker/vaultsync/pull/613)).
 - A share accepted while Syncthing is still applying a vault's new location can no longer end up syncing the same folder as that vault ([#612](https://github.com/psimaker/vaultsync/pull/612)).
+- Syncing no longer stops for every vault with "Folder Path Missing" or "too many open files" when all vaults together hold more than about 10,000 files and folders ([#635](https://github.com/psimaker/vaultsync/issues/635)).
 - A conflict copy whose note was deleted on another device shows its text with Restore Note and Delete Conflict Copy, and VaultSync no longer deletes it without asking ([#604](https://github.com/psimaker/vaultsync/issues/604)).
 - "One Vault Is Nested Inside Another" now says to copy every missing or different note from the leftover copy into the inner vault, keeping both versions, before deleting it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
 - "Two Vaults Are Sharing One Folder" now says to set aside every note written or changed since the clean copy was made, also on this iPhone, before restoring it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
