@@ -239,10 +239,8 @@ fresh post-authorization cursor/wall-clock/generation/`ItemFinished` download
 gate is part of the released flow and is covered by injected event streams plus
 byte-exact artifacts from isolated local Syncthing instances. Cleanup remains
 evidence-orthogonal.
-The app-side scope, compatibility, persistence, consent, and rollback boundaries
-are documented in
-[app capability, pairing, and namespace readiness](app-capability-pairing-namespace-readiness.md)
-and [foreground upload readiness](m5-upload-attestation-readiness.md).
+[Decisions 021–024](decisions/021-capability-negotiated-helper-contract-for-correlated-roundtrip-proof.md)
+set its scope, compatibility, persistence, consent, and rollback rules.
 
 ### Connection paths & iOS network privacy
 
