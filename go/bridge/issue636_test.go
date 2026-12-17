@@ -558,10 +558,11 @@ func TestIssue636_AnInterruptedUpdateKeepsTheNote(t *testing.T) {
 		waits   = "waits.md"        // (e) deleted here while the peer's update waits
 		deleted = "deleted-here.md" // (f) an ordinary deletion here
 		restart = "restart.md"      // (d) the engine stops between the two steps
+		unread  = "unread.md"       // (g) as (a), and the scan's look at it fails
 	)
 	rig := newIssue636Rig(t, map[string]string{
 		plain: issue636Base, issue636Copy: issue636Base, both: issue636Base,
-		waits: issue636Base, deleted: issue636Base, restart: issue636Base,
+		waits: issue636Base, deleted: issue636Base, restart: issue636Base, unread: issue636Base,
 	}, 0)
 	bridgeID := DeviceID()
 
@@ -574,7 +575,7 @@ func TestIssue636_AnInterruptedUpdateKeepsTheNote(t *testing.T) {
 	}
 	issue636Scan(t)
 	time.Sleep(2 * time.Second)
-	for _, name := range []string{plain, issue636Copy, both, waits} {
+	for _, name := range []string{plain, issue636Copy, both, waits, unread} {
 		rig.writePeer(t, name, issue636Peer)
 	}
 	rig.peer.scanAndSettle(t, issue315FolderID)
@@ -586,7 +587,9 @@ func TestIssue636_AnInterruptedUpdateKeepsTheNote(t *testing.T) {
 		issue636Arm(t, "Rename", issue636Copy, "performFinish", 1000),
 		issue636Arm(t, "Rename", both, "performFinish", 1000),
 		issue636Arm(t, "Lstat", waits, "performFinish", 1000),
+		issue636Arm(t, "Rename", unread, "performFinish", 1000),
 	}
+	look := issue636Arm(t, "Lstat", unread, "newerVersionWaits", 1000)
 	issue636Watch(both)
 	rig.peer.mustDo(t, http.MethodPost, "/rest/system/resume?device="+bridgeID, nil, nil)
 	issue636WaitFired(t, 1, faults...)
@@ -601,7 +604,7 @@ func TestIssue636_AnInterruptedUpdateKeepsTheNote(t *testing.T) {
 	issue636Idle(t)
 	entry, _ := issue636Local(t, both)
 	t.Logf("before any scan of the test, both.md is recorded deleted: %v; found missing by %q", entry.IsDeleted(), issue636Seen(both))
-	for _, name := range []string{plain, issue636Copy, both} {
+	for _, name := range []string{plain, issue636Copy, both, unread} {
 		if _, err := os.Lstat(filepath.Join(rig.own, name)); !os.IsNotExist(err) {
 			t.Fatalf("%s is still here after the first step (%v)", name, err)
 		}
@@ -622,9 +625,12 @@ func TestIssue636_AnInterruptedUpdateKeepsTheNote(t *testing.T) {
 	})
 	issue636Idle(t)
 	issue636CheckCounts(t, rig)
+	if look.count() == 0 {
+		t.Errorf("no scan looked at %s through newerVersionWaits; Syncthing no longer makes that call there", unread)
+	}
 
 	// The next pull finishes every update.
-	for _, f := range faults {
+	for _, f := range append(faults, look) {
 		f.disarm()
 	}
 	if err := os.WriteFile(filepath.Join(rig.own, "trigger.md"), []byte("# Trigger\n"), 0o600); err != nil {
@@ -632,10 +638,10 @@ func TestIssue636_AnInterruptedUpdateKeepsTheNote(t *testing.T) {
 	}
 	issue636Scan(t)
 	issue636Settle(t, rig)
-	for _, name := range []string{plain, issue636Copy, both, waits} {
+	for _, name := range []string{plain, issue636Copy, both, waits, unread} {
 		issue636Expect(t, rig, name, issue636Peer)
 	}
-	for _, name := range []string{plain, waits} {
+	for _, name := range []string{plain, waits, unread} {
 		issue636NoCopy(t, rig, name)
 	}
 	if copyName := issue604CopyOf(t, rig.own, both); copyName == "" {

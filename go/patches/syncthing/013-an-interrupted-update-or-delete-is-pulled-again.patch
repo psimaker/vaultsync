@@ -18,7 +18,7 @@
  			continue
  		}
  		nf.SetDeleted(f.shortID)
-@@ -1014,6 +1014,27 @@
+@@ -1014,6 +1014,30 @@
  	return nf, found
  }
  
@@ -37,10 +37,13 @@
 +		gf.BlocksEqual(fi) || fi.Version.GreaterEqual(gf.Version) {
 +		return false
 +	}
-+	// VaultSync: only a name that is not there at all; a name there in other
-+	// upper or lower case is a rename, left to upstream's rules.
-+	_, err = f.mtimefs.Lstat(fi.Name)
-+	return fs.IsNotExist(err) && !fs.IsErrCaseConflict(err)
++	// VaultSync: a failed look holds the deletion back like a failed read, unless
++	// the name is there in other upper or lower case or a parent is no directory.
++	if _, err = f.mtimefs.Lstat(fi.Name); err == nil || fs.IsErrCaseConflict(err) {
++		return false
++	}
++	_, notDir := osutil.TraversesSymlink(f.mtimefs, filepath.Dir(fi.Name)).(*osutil.NotADirectoryError)
++	return !notDir
 +}
 +
  func (f *folder) scanTimerFired(ctx context.Context) error {
