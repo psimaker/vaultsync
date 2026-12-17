@@ -772,3 +772,63 @@ func TestIssue636_AFailedDeletionIsRetried(t *testing.T) {
 		issue636Gone(t, rig, name)
 	}
 }
+
+// A note renamed here only in upper and lower case while a newer version of it
+// waits is not missing: it settles as upstream settles it, with the newer text
+// in a conflict copy. Only a case-insensitive volume, as on iOS, has the case.
+func TestIssue636_ACaseOnlyRenameSettlesAsUpstream(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real peer process; skipped in -short")
+	}
+	probe := t.TempDir()
+	if err := os.WriteFile(filepath.Join(probe, "Probe"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(probe, "probe")); err != nil {
+		t.Skip("the volume is case-sensitive, so a case-only rename makes no case conflict here; the test runs on macOS")
+	}
+	began := time.Now()
+	defer func() { t.Logf("duration %s", time.Since(began).Round(time.Millisecond)) }()
+	const before, after = "Case.md", "case.md"
+	rig := newIssue636Rig(t, map[string]string{before: issue636Base}, 2)
+	issue636WritePeer(t, rig, before, issue636Peer)
+	fault := issue636Arm(t, "Lstat", before, "performFinish", 1000)
+	rig.peer.scanAndSettle(t, issue315FolderID)
+	issue636WaitFired(t, 1, fault)
+	issue636Idle(t)
+
+	// The pull failed before it touched the note; the user renames it.
+	if err := os.Rename(filepath.Join(rig.own, before), filepath.Join(rig.own, after)); err != nil {
+		t.Fatal(err)
+	}
+	issue636Scan(t)
+	issue636Idle(t)
+	fault.disarm()
+	if err := os.WriteFile(filepath.Join(rig.own, "trigger.md"), []byte("# Trigger\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	issue636Scan(t)
+	issue636Settle(t, rig)
+
+	for _, side := range []struct{ label, dir string }{{"this device", rig.own}, {"the peer", rig.peerVault}} {
+		entries, err := os.ReadDir(side.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		if !slices.Contains(names, after) || slices.Contains(names, before) {
+			t.Errorf("%s holds %q, want %s and not %s", side.label, names, after, before)
+		}
+		if got, err := os.ReadFile(filepath.Join(side.dir, after)); err != nil || string(got) != issue636Base {
+			t.Errorf("%s on %s = %q (%v), want the text it had", after, side.label, got, err)
+		}
+		if c := issue604CopyOf(t, side.dir, before); c == "" {
+			t.Errorf("%s holds no conflict copy of %s with the newer text", side.label, before)
+		} else if got, err := os.ReadFile(filepath.Join(side.dir, c)); err != nil || string(got) != issue636Peer {
+			t.Errorf("%s on %s = %q (%v), want the newer text", c, side.label, got, err)
+		}
+	}
+}
