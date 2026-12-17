@@ -158,8 +158,9 @@ Two safety nets compensate:
   reads the patched Syncthing tree and fails while either is missing.
 - `syncthing/013-an-interrupted-update-or-delete-is-pulled-again.patch` —
   a scan records no deletion for a regular file of a send-receive folder
-  that is not there at all (a name there in other upper or lower case is a
-  rename) while a newer global version with other blocks waits to be pulled
+  that it cannot find or cannot look at (unless the name is there in other
+  upper or lower case, or a parent is no directory) while a newer global
+  version with other blocks waits to be pulled
   (`newerVersionWaits` in `lib/model/folder.go`, asked by the deletion pass
   and by `findRename`), and the puller counts a delete as done only when
   `osutil.IsDeleted` says the item is gone (`checkToBeDeleted`,
@@ -176,10 +177,12 @@ Two safety nets compensate:
   `TestIssue636_AnInterruptedUpdateKeepsTheNote` and
   `TestIssue636_AMissingNoteComesBackWithThePeer` fail without the
   `folder.go` hunks, the first one's conflict case without the `findRename`
-  hunk, and `TestIssue636_AFailedDeletionIsRetried` without the
-  `folder_sendrecv.go` hunks; `TestIssue636_ACaseOnlyRenameSettlesAsUpstream`,
+  hunk and its case (g) when a failed look lets the deletion through, and
+  `TestIssue636_AFailedDeletionIsRetried` without the `folder_sendrecv.go`
+  hunks; `TestIssue636_ACaseOnlyRenameSettlesAsUpstream`,
   which runs on case-insensitive volumes only (macOS), fails when
-  `newerVersionWaits` also holds back a case conflict. Each fails with its
+  `newerVersionWaits` also holds back a case conflict; CI's Linux **Go Tests**
+  skips it, so a Syncthing bump runs it on a Mac. Each fails with its
   own message when Syncthing no longer makes the call it fails on purpose.
   Worth reporting upstream.
 - `go-stun/001-nil-safe-host-methods.patch` — nil-safe host methods.
