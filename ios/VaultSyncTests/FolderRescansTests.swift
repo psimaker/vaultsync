@@ -87,4 +87,42 @@ struct FolderRescansTests {
         // Nothing runs now, so the next request starts a rescan of its own.
         #expect(await rescans.rescan("vault") == "answer 3")
     }
+
+    @Test("A rescan that never returns, then a stop: the next request runs, and the late answer changes nothing (#635)")
+    func aStopDropsARescanThatNeverReturns() async {
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let first = DispatchSemaphore(value: 0)
+        let second = DispatchSemaphore(value: 0)
+        // The first rescan returns only when the test lets it, as one of a folder
+        // stopped before its first scan never does; the second waits for that.
+        let rescans = FolderRescans(environment: .init(rescan: { _ in
+            let call = calls.withLock { $0 += 1; return $0 }
+            if call <= 2 { _ = (call == 1 ? first : second).wait(timeout: .now() + 30) }
+            return "answer \(call)"
+        }))
+        let answers = OSAllocatedUnfairLock(initialState: [String: String]())
+        let ask: @Sendable (String) -> Void = { name in
+            Task {
+                let answer = await rescans.rescan("vault")
+                answers.withLock { $0[name] = answer ?? "none" }
+            }
+        }
+        defer {
+            first.signal()
+            second.signal()
+        }
+
+        ask("stranded")
+        #expect(await waitUntil { calls.withLock { $0 } == 1 })
+        rescans.engineStopped()
+        #expect(await waitUntil(seconds: 5) { answers.withLock { $0["stranded"] } == FolderRescans.stoppedAnswer })
+
+        ask("after the stop")
+        #expect(await waitUntil(seconds: 5) { calls.withLock { $0 } == 2 }, "the request after the stop waited for the stranded rescan")
+        first.signal()
+        try? await Task.sleep(for: .milliseconds(200))
+        second.signal()
+        #expect(await waitUntil(seconds: 5) { answers.withLock { $0["after the stop"] } != nil })
+        #expect(answers.withLock { $0["after the stop"] } == "answer 2", "the late answer reached the request after the stop")
+    }
 }

@@ -49,6 +49,8 @@ struct SyncBridgeService {
     /// - Parameter configDir: Base directory for config, certs, and database.
     /// - Returns: nil on success, error message on failure.
     static func startSyncthing(configDir: String) -> String? {
+        // A rescan asked of an earlier engine may never return (#635).
+        FolderRescans.shared.engineStopped()
         let result = BridgeStartSyncthing(configDir)
         return result.isEmpty ? nil : result
     }
@@ -60,6 +62,8 @@ struct SyncBridgeService {
     @discardableResult
     static func stopSyncthing() -> String? {
         let result = BridgeStopSyncthing()
+        // A rescan of the stopped engine may never return: answer it now (#635).
+        FolderRescans.shared.engineStopped()
         return result.isEmpty ? nil : result
     }
 

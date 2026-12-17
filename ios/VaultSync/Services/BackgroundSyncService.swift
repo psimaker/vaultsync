@@ -1130,10 +1130,15 @@ enum BackgroundSyncService {
                     FolderPathReconciler.reconcileLive(obsidianRoot: managedAccess.url?.path)
                 }
 
-                if let rescanCount = await requestFolderRescans() {
+                switch await BackgroundSyncGuards.rescan(until: syncStartedAt.addingTimeInterval(maxDuration), {
+                    await requestFolderRescans()
+                }) {
+                case .finished(let rescanCount):
                     trace("Post-restart local rescan requested for \(rescanCount) folder(s).")
-                } else {
+                case .folderListUnreadable:
                     trace("Post-restart local rescan skipped because folder decode failed.")
+                case .stillScanning:
+                    trace("Post-restart rescans still running at the run's deadline.")
                 }
                 traceRelevantBridgeEvents(since: &telemetryEventCursor, label: "after-post-restart-rescan")
             }

@@ -14,6 +14,9 @@ final class FolderRescans: Sendable {
 
     static let shared = FolderRescans(environment: .live)
 
+    /// The bridge's own answer while no Syncthing runs.
+    static let stoppedAnswer = "syncthing not running"
+
     private struct Folder: Sendable {
         /// Waiting for the answer of the rescan that runs.
         var running: [CheckedContinuation<String?, Never>]
@@ -21,8 +24,14 @@ final class FolderRescans: Sendable {
         var next: [CheckedContinuation<String?, Never>]?
     }
 
+    private struct State: Sendable {
+        /// Raised at each stop or start of Syncthing; an older run answers no one.
+        var generation = 0
+        var folders: [String: Folder] = [:]
+    }
+
     private let environment: Environment
-    private let folders = OSAllocatedUnfairLock(initialState: [String: Folder]())
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     init(environment: Environment) {
         self.environment = environment
@@ -54,32 +63,45 @@ final class FolderRescans: Sendable {
         return folderIDs.map { ($0, answers[$0] ?? nil) }
     }
 
+    /// Syncthing stopped or starts again: a rescan under way may never return,
+    /// as for a folder stopped before its first scan, so every entry is dropped
+    /// and its waiters answered now; a late answer changes nothing (#635).
+    func engineStopped() {
+        let waiters = state.withLock { state -> [CheckedContinuation<String?, Never>] in
+            let waiters = state.folders.values.flatMap { $0.running + ($0.next ?? []) }
+            state.generation += 1
+            state.folders = [:]
+            return waiters
+        }
+        waiters.forEach { $0.resume(returning: Self.stoppedAnswer) }
+    }
+
     private func enqueue(_ folderID: String, waiter: CheckedContinuation<String?, Never>?) {
-        let starts = folders.withLock { folders -> Bool in
-            guard var folder = folders[folderID] else {
-                folders[folderID] = Folder(running: waiter.map { [$0] } ?? [], next: nil)
-                return true
+        let starts = state.withLock { state -> Int? in
+            guard var folder = state.folders[folderID] else {
+                state.folders[folderID] = Folder(running: waiter.map { [$0] } ?? [], next: nil)
+                return state.generation
             }
             folder.next = (folder.next ?? []) + (waiter.map { [$0] } ?? [])
-            folders[folderID] = folder
-            return false
+            state.folders[folderID] = folder
+            return nil
         }
         // A thread of its own: the call blocks, and Swift's pool has a thread per core.
-        if starts {
-            DispatchQueue.global(qos: .userInitiated).async { self.run(folderID) }
+        if let generation = starts {
+            DispatchQueue.global(qos: .userInitiated).async { self.run(folderID, generation: generation) }
         }
     }
 
-    private func run(_ folderID: String) {
+    private func run(_ folderID: String, generation: Int) {
         while true {
             let answer = environment.rescan(folderID)
-            let (answered, again) = folders.withLock { folders -> ([CheckedContinuation<String?, Never>], Bool) in
-                guard let folder = folders[folderID] else { return ([], false) }
+            let (answered, again) = state.withLock { state -> ([CheckedContinuation<String?, Never>], Bool) in
+                guard state.generation == generation, let folder = state.folders[folderID] else { return ([], false) }
                 if let next = folder.next {
-                    folders[folderID] = Folder(running: next, next: nil)
+                    state.folders[folderID] = Folder(running: next, next: nil)
                     return (folder.running, true)
                 }
-                folders[folderID] = nil
+                state.folders[folderID] = nil
                 return (folder.running, false)
             }
             answered.forEach { $0.resume(returning: answer) }
