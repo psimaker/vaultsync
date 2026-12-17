@@ -4,18 +4,20 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 ## [Unreleased]
 
+## [3.1.0] — YYYY-MM-DD
+
 ### Added
 
 - The [Hub guide](docs/hub.md#move-your-hub-to-syncthing-2x) describes how to move an existing Hub from Syncthing 1.x to 2.x, with a backup first and a way back to 1.x ([#363](https://github.com/psimaker/vaultsync/issues/363)).
 
 ### Changed
 
-- The notification helper's installer and `vaultsync-notify --doctor` point to the Plus tab, or to the Relay tab in VaultSync 3.0.0 and earlier.
-- The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
 - The question before syncing into a folder that contains files now says combining can leave a note as two versions, one a conflict copy, and bring back deleted notes ([#331](https://github.com/psimaker/vaultsync/issues/331)).
-- New Hubs run VaultSync Hub 0.4.0, which adds `vaultsync-hub device remove` and waits while Syncthing migrates its database; the setup link offers existing Hubs the move ([#224](https://github.com/psimaker/vaultsync/issues/224), [#448](https://github.com/psimaker/vaultsync/issues/448)).
-- An edit made on this device while VaultSync stays open, as in Split View on iPad, syncs within about 75 seconds, or at once with pull to refresh ([#635](https://github.com/psimaker/vaultsync/issues/635)).
 - A note you delete, rename or move on this iPhone while another device's newer version waits comes back under its old name with that version, beside any renamed one ([#636](https://github.com/psimaker/vaultsync/issues/636)).
+- The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
+- An edit made on this device while VaultSync stays open, as in Split View on iPad, syncs within about 75 seconds, or at once with pull to refresh ([#635](https://github.com/psimaker/vaultsync/issues/635)).
+- The notification helper's installer and `vaultsync-notify --doctor` point to the Plus tab, or to the Relay tab in VaultSync 3.0.0 and earlier ([#405](https://github.com/psimaker/vaultsync/pull/405)).
+- New Hubs run VaultSync Hub 0.4.0, which adds `vaultsync-hub device remove` and waits while Syncthing migrates its database; the setup link offers existing Hubs the move ([#224](https://github.com/psimaker/vaultsync/issues/224), [#448](https://github.com/psimaker/vaultsync/issues/448)).
 
 ### Fixed
 
@@ -41,6 +43,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - Shares you set aside with "Ignore for Now" stay set aside when VaultSync cannot read the list of shares, and are never accepted by themselves ([#464](https://github.com/psimaker/vaultsync/issues/464)).
 - A vault you remove stays removed when VaultSync is closed right after, because each settings change is on disk once VaultSync shows it ([#465](https://github.com/psimaker/vaultsync/issues/465)).
 - If VaultSync cannot write a settings change to disk, as on a full disk, it does not tell you yet, and a removed vault can come back ([#465](https://github.com/psimaker/vaultsync/issues/465), [#537](https://github.com/psimaker/vaultsync/issues/537)).
+- A settings change made during a background run is on disk before Syncthing stops, so the next start no longer misses it ([#302](https://github.com/psimaker/vaultsync/issues/302)).
 - A vault you removed is never synced back by itself, also when Syncthing takes more than 30 seconds to remove it ([#343](https://github.com/psimaker/vaultsync/issues/343)).
 - Removing a vault that Syncthing is slow to remove no longer reports "Network Error"; if Syncthing never confirms it, VaultSync asks you to remove the vault again ([#343](https://github.com/psimaker/vaultsync/issues/343)).
 - After iOS moves VaultSync's storage, as after a restore, a vault is never pointed at, inside, or around another vault's folder; its card shows how to go on ([#330](https://github.com/psimaker/vaultsync/issues/330)).
@@ -55,7 +58,6 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - The setup link changes a Hub's `.env` and `docker-compose.yml` only after the images are downloaded, so a failed download no longer leaves the Hub unable to start ([#368](https://github.com/psimaker/vaultsync/issues/368)).
 - A shared vault's new folder is named without invisible or direction-changing characters and is at most 143 bytes long, and existing folders keep their names ([#320](https://github.com/psimaker/vaultsync/issues/320)).
 - A share whose name is too long for a folder on the iPhone no longer fails with "Configuration Error" ([#320](https://github.com/psimaker/vaultsync/issues/320)).
-- A change made during a background run is on disk before Syncthing stops, so the next start no longer misses it ([#302](https://github.com/psimaker/vaultsync/issues/302)).
 - A vault whose folder was moved no longer shows a "Configuration Error" after Reconnect to Obsidian; it shows only its own card ([#374](https://github.com/psimaker/vaultsync/issues/374)).
 - With only paused vaults, returning to the app no longer shows "Could Not Start Sync" ([#473](https://github.com/psimaker/vaultsync/issues/473)).
 - Cards for a vault whose folder is gone or unreadable no longer show the app's storage path ([#378](https://github.com/psimaker/vaultsync/issues/378)).
@@ -71,8 +73,8 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 ### Security
 
-- VaultSync is built with Go 1.26.12, which fixes vulnerabilities in net/http, mime, and mime/multipart.
-- Syncthing in VaultSync uses `golang.org/x/net` 0.64.0, which fixes vulnerabilities in its `http2` and `idna` packages.
+- VaultSync is built with Go 1.26.12, which fixes vulnerabilities in net/http, mime, and mime/multipart ([#586](https://github.com/psimaker/vaultsync/pull/586)).
+- Syncthing in VaultSync uses `golang.org/x/net` 0.64.0, which fixes vulnerabilities in its `http2` and `idna` packages ([#586](https://github.com/psimaker/vaultsync/pull/586)).
 - The notification helper 2.0.3 is built with Go 1.26.12, which fixes the 12 high-severity vulnerabilities reported for 2.0.2, and its installer and `notify/docker-compose.yml` use it by default ([#266](https://github.com/psimaker/vaultsync/issues/266)).
 - New Hubs run the notification helper 2.0.3, and running the setup link again moves an existing Hub to it ([#266](https://github.com/psimaker/vaultsync/issues/266)).
 
