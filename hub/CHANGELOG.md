@@ -4,7 +4,7 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 
 ## [Unreleased]
 
-## [0.4.0] — YYYY-MM-DD
+## [0.4.0] — 2026-12-17
 
 ### Added
 
