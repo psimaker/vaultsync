@@ -29,7 +29,7 @@ an app for iPhone and iPad, a Hub for your server, and apps for Mac and Linux.
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-conflict-dark.png">
-  <img src="docs/images/screenshot-conflict-light.png" width="30%" alt="A note changed on two devices: compare both versions side by side">
+  <img src="docs/images/screenshot-conflict-light.png" width="30%" alt="Resolve Conflict: the current note above its conflict copy, with Keep Both and a button to keep each version">
 </picture>
 
 </div>
