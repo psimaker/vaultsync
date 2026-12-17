@@ -28,7 +28,7 @@ Only the **latest release** of each component receives security fixes. If you ar
 |---|---|
 | VaultSync iOS app | Latest App Store release (currently 3.0.1) |
 | VaultSync Hub (`vaultsync-hub`) | Latest `hub-v*` release (currently 0.4.0) |
-| VaultSync for Mac and Linux (`vaultsync` desktop agent) | Latest `desktop-v*` release (currently 0.3.0) |
+| VaultSync for Mac and Linux (`vaultsync` desktop agent) | Latest `desktop-v*` release (currently 0.4.0) |
 | Notification helper (`vaultsync-notify`) | Latest `notify-v*` release (currently 2.0.3) |
 | The relay (hosted service) | The currently deployed version (1.4.2) — operated by the maintainer, no user action needed |
 

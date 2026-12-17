@@ -55,6 +55,7 @@ The rules every change keeps: data safety, protocols and formats, security contr
 | [102](102-compare-folder-paths-by-resolved-location.md) | Compare folder paths by resolved location, not only by text | Accepted. Amends 001 and 058. | Folders and shares |
 | [104](104-a-merge-confirmation-holds-only-for-the-path-it-named.md) | A merge confirmation holds only for the path the question named | Accepted. Amends 007. Amended by 107. | Folders and shares |
 | [107](107-check-a-queued-accept-again-when-syncthing-applies-it.md) | Check a queued accept again when Syncthing applies it | Accepted. Amends 006 and 104. | Folders and shares |
+| [109](109-version-history-over-mutual-tls.md) | Read the Hub's versions over mutual TLS and restore them on the iPhone | Proposed, not built. | Hub |
 
 ## Implementation notes
 

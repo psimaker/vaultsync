@@ -1082,7 +1082,7 @@ func (a *app) installCommand(t *term, exe string) string {
 
 // commandFor is how a shell runs exe: "vaultsync" alone only when it
 // reaches this very program, the command link where that leads to it,
-// otherwise exe by its path.
+// otherwise exe by its path, as shellPath writes it for printed output.
 func (a *app) commandFor(exe string) string {
 	if found, err := exec.LookPath("vaultsync"); err == nil {
 		agent, aerr := filepath.EvalSymlinks(exe)
@@ -1094,7 +1094,7 @@ func (a *app) commandFor(exe string) string {
 	if target, err := os.Readlink(link); err == nil && target == exe {
 		return tildePath(a.home, link)
 	}
-	return shellQuote(exe)
+	return shellPath(a.home, exe)
 }
 
 // ownCommandTarget: a command link pointing there is one setup made — to
@@ -1172,13 +1172,16 @@ func shellQuote(p string) string {
 	return p
 }
 
-// shellPath is p as one word to type into a shell, shortened to ~ under the
-// home folder as printed paths are (redactPaths would shorten a full one):
-// a ~ inside single quotes would not expand, so the rest is escaped
-// character by character instead. Outside the home folder it is
-// shellQuote's word.
+// shellPath is p as one word for a shell. Under the home folder, tried as
+// given and resolved since printed text shortens both to ~, it is ~/ with the
+// rest escaped: a ~ inside quotes does not expand. Elsewhere, shellQuote's.
 func shellPath(home, p string) string {
 	short := tildePath(home, p)
+	if !strings.HasPrefix(short, "~/") && home != "" {
+		if resolved, err := filepath.EvalSymlinks(home); err == nil && resolved != home {
+			short = tildePath(resolved, p)
+		}
+	}
 	if !strings.HasPrefix(short, "~/") {
 		return shellQuote(p)
 	}

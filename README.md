@@ -40,7 +40,7 @@ an app for iPhone and iPad, a Hub for your server, and apps for Mac and Linux.
 - **No limits.** Any number of vaults, any file size, and as much storage as your disk holds. Syncing is free.
 - **Made for Obsidian on iPhone and iPad.** Notes sync into Obsidian's own folder, so Obsidian opens them like any local vault.
 - **Pair with a code.** One command sets up the Hub and prints a short pairing code. There are no device IDs to copy and no web interface to configure.
-- **Conflicts you can see.** When a note changed on two devices, VaultSync keeps both versions and shows them side by side. You choose which to keep. The Hub keeps overwritten and deleted versions for 30 days.
+- **Conflicts you can see.** When a note changed on two devices, VaultSync keeps both versions and shows them side by side. You choose which to keep. The Hub keeps overwritten and deleted versions for up to 30 days.
 - **Background Sync.** With the optional VaultSync Plus subscription, your server wakes your iPhone when notes change, and VaultSync syncs in the background.
 - **Open and compatible.** The source is published under MPL-2.0. VaultSync is built on [Syncthing](https://syncthing.net/), so any Syncthing device can sync the same vaults, including computers running Windows and phones running Android.
 
