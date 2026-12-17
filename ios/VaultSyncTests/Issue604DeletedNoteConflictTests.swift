@@ -172,17 +172,13 @@ extension EngineBridgeSuites {
         @MainActor
         @Test("Restore asks for a rescan of the folder off the main actor, and a failed rescan keeps its success")
         func restoreAsksForARescan() async throws {
-            let manager = SyncthingManager()
-            let (folderID, folderURL) = try await Self.startWithAFolder(manager, "rescan")
             let requests = OSAllocatedUnfairLock(initialState: [RescanRequest]())
-            SyncthingManager._testRescanAfterRestore.withLock {
-                $0 = { id in
-                    requests.withLock { $0.append(RescanRequest(folderID: id, onMainThread: Thread.isMainThread)) }
-                    return "rescan refused"
-                }
-            }
+            let manager = SyncthingManager(folderRescans: FolderRescans(environment: .init(rescan: { id in
+                requests.withLock { $0.append(RescanRequest(folderID: id, onMainThread: Thread.isMainThread)) }
+                return "rescan refused"
+            })))
+            let (folderID, folderURL) = try await Self.startWithAFolder(manager, "rescan")
             defer {
-                SyncthingManager._testRescanAfterRestore.withLock { $0 = nil }
                 manager.stop()
                 TestSupport.resetSyncthingState()
                 try? FileManager.default.removeItem(at: folderURL)

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import VaultSync
 
@@ -9,14 +10,59 @@ import Testing
 @Suite("Background sync lifecycle guards (#61)")
 struct BackgroundSyncGuardsTests {
 
-    // MARK: - Silent-push fast path
+    // MARK: - Rescan at the start of a run (#635)
 
-    @Test("Fast-path rescan only for a silent push against a running engine")
-    func fastPathRescanMatrix() {
-        #expect(BackgroundSyncGuards.shouldFastPathRescan(reason: "silent-push", bridgeAlreadyRunning: true))
-        #expect(!BackgroundSyncGuards.shouldFastPathRescan(reason: "silent-push", bridgeAlreadyRunning: false))
-        #expect(!BackgroundSyncGuards.shouldFastPathRescan(reason: "app-refresh", bridgeAlreadyRunning: true))
-        #expect(!BackgroundSyncGuards.shouldFastPathRescan(reason: "processing", bridgeAlreadyRunning: true))
+    /// Blocks its thread, as a bridge rescan does until its scan ends.
+    private static func block(_ semaphore: DispatchSemaphore) {
+        semaphore.wait()
+    }
+
+    @Test("Every run that finds Syncthing running rescans; a run that starts it leaves the scan to the start (#635)")
+    func rescanAtStartMatrix() {
+        #expect(BackgroundSyncGuards.shouldRescanAtStart(bridgeAlreadyRunning: true))
+        #expect(!BackgroundSyncGuards.shouldRescanAtStart(bridgeAlreadyRunning: false))
+    }
+
+    @Test("The run reports rescans that return before its deadline (#635)")
+    func rescanReturnsInTime() async {
+        let deadline = Date().addingTimeInterval(30)
+        let finished = await BackgroundSyncGuards.rescan(until: deadline) { 3 }
+        #expect(finished == .finished(folders: 3))
+        let unreadable = await BackgroundSyncGuards.rescan(until: deadline) { nil }
+        #expect(unreadable == .folderListUnreadable)
+    }
+
+    @Test("Rescans that outlast the run's deadline do not hold the run (#635)")
+    func rescanOutlastsTheDeadline() async {
+        let release = DispatchSemaphore(value: 0)
+        let started = Date()
+        let outcome = await BackgroundSyncGuards.rescan(until: started.addingTimeInterval(0.3)) {
+            Self.block(release)
+            return 2
+        }
+        let waited = Date().timeIntervalSince(started)
+        release.signal()
+        #expect(outcome == .stillScanning)
+        #expect(waited < 2)
+    }
+
+    @Test("A run that iOS expires stops waiting for its rescans (#635)")
+    func rescanWaitEndsWithTheRun() async {
+        let release = DispatchSemaphore(value: 0)
+        let run = Task {
+            await BackgroundSyncGuards.rescan(until: Date().addingTimeInterval(30)) {
+                Self.block(release)
+                return 2
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        let cancelled = Date()
+        run.cancel()
+        let outcome = await run.value
+        let waited = Date().timeIntervalSince(cancelled)
+        release.signal()
+        #expect(outcome == .stillScanning)
+        #expect(waited < 5)
     }
 
     // MARK: - Lifecycle ownership
