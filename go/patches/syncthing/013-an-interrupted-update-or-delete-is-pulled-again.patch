@@ -1,0 +1,97 @@
+--- a/lib/model/folder.go
++++ b/lib/model/folder.go
+@@ -864,7 +864,7 @@
+ 				// it's still here. Simply stat:ing it won't do as there are
+ 				// tons of corner cases (e.g. parent dir->symlink, missing
+ 				// permissions)
+-				if !osutil.IsDeleted(f.mtimefs, fi.Name) {
++				if !osutil.IsDeleted(f.mtimefs, fi.Name) || f.newerVersionWaits(fi) {
+ 					if ignoredParent != "" {
+ 						// Don't ignore parents of this not ignored item
+ 						toIgnore = toIgnore[:0]
+@@ -1002,7 +1002,7 @@
+ 
+ 		var ok bool
+ 		nf, ok, err = f.db.GetDeviceFile(f.folderID, protocol.LocalDeviceID, fi.Name)
+-		if err != nil || !ok || nf.Sequence != fi.Sequence {
++		if err != nil || !ok || nf.Sequence != fi.Sequence || f.newerVersionWaits(nf) {
+ 			continue
+ 		}
+ 		nf.SetDeleted(f.shortID)
+@@ -1014,6 +1014,30 @@
+ 	return nf, found
+ }
+ 
++// VaultSync: a missing file whose newer version from another device waits to
++// be pulled is not a deletion. The puller removes the old file before it
++// renames the new one in; a scan in between must not delete the file.
++func (f *folder) newerVersionWaits(fi protocol.FileInfo) bool {
++	if f.Type != config.FolderTypeSendReceive || fi.Type != protocol.FileInfoTypeFile || fi.ShouldConflict() {
++		return false
++	}
++	gf, ok, err := f.db.GetGlobalFile(f.folderID, fi.Name)
++	if err != nil {
++		return true // not read is not deleted; the next scan asks again
++	}
++	if !ok || gf.Type != protocol.FileInfoTypeFile || gf.IsDeleted() || gf.IsInvalid() ||
++		gf.BlocksEqual(fi) || fi.Version.GreaterEqual(gf.Version) {
++		return false
++	}
++	// VaultSync: a failed look holds the deletion back like a failed read, unless
++	// the name is there in other upper or lower case or a parent is not a directory.
++	if _, err = f.mtimefs.Lstat(fi.Name); err == nil || fs.IsErrCaseConflict(err) {
++		return false
++	}
++	_, notDir := osutil.TraversesSymlink(f.mtimefs, filepath.Dir(fi.Name)).(*osutil.NotADirectoryError)
++	return !notDir
++}
++
+ func (f *folder) scanTimerFired(ctx context.Context) error {
+ 	err := f.scanSubdirs(ctx, nil)
+ 
+--- a/lib/model/folder_sendrecv.go
++++ b/lib/model/folder_sendrecv.go
+@@ -936,11 +936,9 @@
+ 		return
+ 	}
+ 
+-	if _, serr := f.mtimefs.Lstat(file.Name); serr != nil && !fs.IsPermission(serr) {
+-		// We get an error just looking at the file, and it's not a permission
+-		// problem. Lets assume the error is in fact some variant of "file
+-		// does not exist" (possibly expressed as some parent being a file and
+-		// not a directory etc) and that the delete is handled.
++	if osutil.IsDeleted(f.mtimefs, file.Name) {
++		// VaultSync: the delete is handled only when the file is gone; any
++		// other error leaves it to the next pull.
+ 		err = nil
+ 		dbUpdateChan <- dbUpdateJob{file, dbUpdateDeleteFile}
+ 	}
+@@ -1948,11 +1946,9 @@
+ 		// It was removed or it doesn't exist to start with
+ 		return nil
+ 	}
+-	if _, serr := f.mtimefs.Lstat(dir); serr != nil && !fs.IsPermission(serr) {
+-		// We get an error just looking at the directory, and it's not a
+-		// permission problem. Lets assume the error is in fact some variant
+-		// of "file does not exist" (possibly expressed as some parent being a
+-		// file and not a directory etc) and that the delete is handled.
++	if osutil.IsDeleted(f.mtimefs, dir) {
++		// VaultSync: the delete is handled only when the directory is gone;
++		// any other error leaves it to the next pull.
+ 		return nil
+ 	}
+ 
+@@ -2103,6 +2099,13 @@
+ // I.e. non-nil error status means "Do not delete!" or "is already deleted".
+ func (f *sendReceiveFolder) checkToBeDeleted(file, cur protocol.FileInfo, hasCur bool, scanChan chan<- string) error {
+ 	if err := osutil.TraversesSymlink(f.mtimefs, filepath.Dir(file.Name)); err != nil {
++		// VaultSync: only a symlink or a file in the path means the item is
++		// gone; any other error leaves the deletion to the next pull.
++		switch err.(type) {
++		case *osutil.TraversesSymlinkError, *osutil.NotADirectoryError:
++		default:
++			return err
++		}
+ 		f.sl.Debug("Not deleting item behind symlink on disk, but updating database", slogutil.FilePath(file.Name))
+ 		return fs.ErrNotExist
+ 	}

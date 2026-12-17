@@ -173,6 +173,35 @@ Two safety nets compensate:
   the switch no longer reaches a folder's start (at Syncthing's start, after a
   pause, after a restart), and `TestIssue635_EveryUseOfTheWatcherSettingWasRead`
   fails until every new or changed use of the setting in Syncthing is read.
+- `syncthing/013-an-interrupted-update-or-delete-is-pulled-again.patch` —
+  a scan records no deletion for a regular file of a send-receive folder
+  that it cannot find or cannot look at (unless the name is there in other
+  upper or lower case, or a parent is not a directory) while a newer global
+  version with other blocks waits to be pulled
+  (`newerVersionWaits` in `lib/model/folder.go`, asked by the deletion pass
+  and by `findRename`), and the puller counts a delete as done only when
+  `osutil.IsDeleted` says the item is gone (`checkToBeDeleted`,
+  `deleteFileWithCurrent`, `deleteDirOnDisk`). Upstream removes the old file
+  before it renames the new one in, so a failed rename or a stop in between
+  let the next scan record a deletion that won on every device; and any error
+  of a failed removal or of the check of the parent directories counted as
+  done, so the item came back on every device (#636, decision 111). Unfixed
+  upstream on `main` of 2026-12-14 (syncthing/syncthing#10989). Carry it
+  across a bump: upstream has reworked the deletion pass and `findRename`, so
+  the `folder.go` hunks are applied again by hand, and the puller's other
+  readings of an error as "gone" are read again
+  (`grep -n -E 'IsPermission\(serr\)|TraversesSymlink\(' lib/model/*.go`).
+  `TestIssue636_AnInterruptedUpdateKeepsTheNote` and
+  `TestIssue636_AMissingNoteComesBackWithThePeer` fail without the
+  `folder.go` hunks, the first one's conflict case without the `findRename`
+  hunk and its case (g) when a failed look lets the deletion through, and
+  `TestIssue636_AFailedDeletionIsRetried` without the `folder_sendrecv.go`
+  hunks; `TestIssue636_ACaseOnlyRenameSettlesAsUpstream`,
+  which runs on case-insensitive volumes only (macOS), fails when
+  `newerVersionWaits` also holds back a case conflict; CI's Linux **Go Tests**
+  skips it, so a Syncthing bump runs it on a Mac. Each fails with its
+  own message when Syncthing no longer makes the call it fails on purpose.
+  Worth reporting upstream.
 - `go-stun/001-nil-safe-host-methods.patch` — nil-safe host methods.
 
 ## Before each release

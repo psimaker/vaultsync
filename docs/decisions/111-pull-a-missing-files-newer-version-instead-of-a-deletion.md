@@ -1,0 +1,23 @@
+# 111 — Pull a missing file's newer version instead of recording a deletion
+
+**Status.** Accepted.
+
+**Context.** Syncthing replaces a file in two steps: it removes the old file, then renames the downloaded one into place. When the rename fails, or VaultSync is closed in between, the next scan records a deletion with the scan's time, which wins over the other device's edit: the note is deleted on every device, its text left only in a conflict copy, or lost when the note was itself one. Rename detection does the same after the puller moved the note to a conflict copy. And the puller took most errors of a failed removal, or of checking the parent directories, for "already deleted": the file stayed, and the next scan sent it back to every device.
+
+**Decision.**
+
+1. In a send-receive folder, a scan records no deletion for a regular file it cannot find or look at, in its deletion pass or through rename detection, while the global version is a regular file, neither deleted nor invalid, with other blocks and changes this device lacks. The pull brings that version, also after a restart: a folder's first scan precedes its first pull. A name there in other upper or lower case, a parent that is not a directory, ignored, unsupported and receive-only entries, directories, symlinks and metadata-only changes keep upstream's behavior.
+2. The puller counts an item as deleted only when `osutil.IsDeleted` does, as the scanner does. Any other error is a pull error, retried.
+3. Both live in fork patch 013 (decision 004).
+
+Rejected: renaming over the old file, which covers only the plain replacement; tying the rule to the temporary file, which Syncthing removes after 24 hours.
+
+**Consequences.**
+
+- A note deleted here while a newer version waits comes back with that version; one renamed or moved comes back under its old name with that version, beside the renamed one.
+- A version no connected device can send holds the deletion back until a pull succeeds or the device that has it leaves the folder; the pull is retried with Syncthing's backoff.
+- A lasting error keeps the item failing; before, it came back on every device.
+- A scan reads the database once more per missing file; 5,000 reads take up to 40 ms.
+- A Syncthing bump reapplies the patch by hand.
+
+**Links.** #636; syncthing/syncthing#10989; decisions 002, 004.
