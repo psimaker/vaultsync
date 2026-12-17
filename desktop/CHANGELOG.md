@@ -50,6 +50,8 @@ This file covers VaultSync for Mac and Linux: the `vaultsync` command, VaultSync
 
 ### Security
 
+- VaultSync now makes it much harder for another program on this computer to gain control of Syncthing while Syncthing is stopped ([#413](https://github.com/psimaker/vaultsync/issues/413), [#419](https://github.com/psimaker/vaultsync/issues/419)).
+- Syncthing 2.2.0 fixes an issue in which a device you share a folder with could get data Syncthing recently sent from another folder ([release notes](https://github.com/syncthing/syncthing/releases/tag/v2.2.0)).
 - VaultSync for Mac and Linux is built with Go 1.26.12, which includes the standard-library security fixes listed in the [main changelog](../CHANGELOG.md).
 
 ## [0.3.0] — 2026-11-19
