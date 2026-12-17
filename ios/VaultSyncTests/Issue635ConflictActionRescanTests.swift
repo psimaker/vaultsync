@@ -31,14 +31,14 @@ extension EngineBridgeSuites {
                 .appendingPathComponent(folderID, isDirectory: true)
             try? FileManager.default.removeItem(at: folderURL)
             let requests = OSAllocatedUnfairLock(initialState: [RescanRequest]())
-            SyncthingManager._testRescanAfterConflictAction.withLock {
+            SyncthingManager._testRescan.withLock {
                 $0 = { id in
                     requests.withLock { $0.append(RescanRequest(folderID: id, onMainThread: Thread.isMainThread)) }
                     return nil
                 }
             }
             defer {
-                SyncthingManager._testRescanAfterConflictAction.withLock { $0 = nil }
+                SyncthingManager._testRescan.withLock { $0 = nil }
                 manager.stop()
                 TestSupport.resetSyncthingState()
                 try? FileManager.default.removeItem(at: folderURL)

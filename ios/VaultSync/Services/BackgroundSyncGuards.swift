@@ -32,10 +32,9 @@ struct BackgroundSyncGuards {
         environment.bridgeRunning()
     }
 
-    /// Syncthing runs no filesystem watcher on iOS (#635): a run that finds it
-    /// running rescans every folder, so edits made since its last scan go out
-    /// now, whatever woke the app. For a silent push the rescan also wakes Go's
-    /// dialer after iOS tore down the peer sockets. A start scans by itself.
+    /// No filesystem watcher runs on iOS (#635): a run that finds Syncthing
+    /// running rescans every folder, whatever woke the app; for a silent push
+    /// this also wakes Go's dialer. A run that starts Syncthing scans anyway.
     static func shouldRescanAtStart(bridgeAlreadyRunning: Bool) -> Bool {
         bridgeAlreadyRunning
     }

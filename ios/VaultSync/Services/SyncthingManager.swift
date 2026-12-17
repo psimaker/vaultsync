@@ -1697,15 +1697,12 @@ final class SyncthingManager {
     }
 
     /// Trigger a foreground sync using the same rescan path as the main UI.
-    /// If a sync is already active, ignore the request to keep it idempotent.
+    /// A sync under way does not stop the rescans (#635): its scan may have
+    /// passed an edit already, and Syncthing queues the new one.
     func triggerForegroundSync(folderID: String? = nil) {
-        guard !isAnySyncing else {
-            logger.info("Ignoring sync request because a sync is already in progress")
-            return
-        }
-
+        let syncUnderWay = isAnySyncing
         Task {
-            await performForegroundSyncRequest(folderID: folderID)
+            await performForegroundSyncRequest(folderID: folderID, syncUnderWayWhenAsked: syncUnderWay)
         }
     }
 
@@ -1713,11 +1710,7 @@ final class SyncthingManager {
     /// completion — e.g. SwiftUI `.refreshable`, where the spinner should stay
     /// visible until the trigger has actually landed in the bridge.
     func performForegroundSync(folderID: String? = nil) async {
-        guard !isAnySyncing else {
-            logger.info("Ignoring sync request because a sync is already in progress")
-            return
-        }
-        await performForegroundSyncRequest(folderID: folderID)
+        await performForegroundSyncRequest(folderID: folderID, syncUnderWayWhenAsked: isAnySyncing)
     }
 
     // MARK: - Conflict management
@@ -1748,16 +1741,16 @@ final class SyncthingManager {
     /// other devices now. It runs off the main actor and changes nothing shown.
     private func rescanAfterConflictAction(folderID: String) {
         Task.detached(priority: .userInitiated) {
-            if Self.bridgeRescanAfterConflictAction(folderID) != nil {
+            if Self.bridgeRescan(folderID) != nil {
                 logger.error("Rescan after a conflict action failed")
             }
         }
     }
 
     /// The bridge's rescan, or what a test put in its place (#604, #635).
-    private nonisolated static func bridgeRescanAfterConflictAction(_ folderID: String) -> String? {
+    private nonisolated static func bridgeRescan(_ folderID: String) -> String? {
         #if DEBUG
-        if let rescan = _testRescanAfterConflictAction.withLock({ $0 }) { return rescan(folderID) }
+        if let rescan = _testRescan.withLock({ $0 }) { return rescan(folderID) }
         #endif
         return SyncBridgeService.rescanFolder(folderID: folderID)
     }
@@ -3051,7 +3044,7 @@ final class SyncthingManager {
         )
     }
 
-    private func performForegroundSyncRequest(folderID: String?) async {
+    private func performForegroundSyncRequest(folderID: String?, syncUnderWayWhenAsked: Bool) async {
         if !isRunning {
             await start()
         }
@@ -3090,12 +3083,12 @@ final class SyncthingManager {
             targetFolderIDs = unpaused.map(\.id)
         }
 
-        guard !isAnySyncing else {
-            logger.info("Ignoring sync request because a sync started while preparing the request")
-            return
+        // A sync under way keeps what the app shows: the request adds only its
+        // rescans, where before #635 it added nothing.
+        let syncUnderWay = syncUnderWayWhenAsked || isAnySyncing
+        if !syncUnderWay {
+            beginWidgetSyncSessionIfNeeded(startDate: Date())
         }
-
-        beginWidgetSyncSessionIfNeeded(startDate: Date())
 
         // Rescans block on the bridge lock — off the main actor (#184).
         let requestedIDs = Array(Set(targetFolderIDs)).sorted()
@@ -3103,7 +3096,7 @@ final class SyncthingManager {
             var didTriggerSync = false
             var refusals: [ForegroundSyncRefusal] = []
             for id in requestedIDs {
-                if let err = SyncBridgeService.rescanFolder(folderID: id) {
+                if let err = SyncthingManager.bridgeRescan(id) {
                     refusals.append(ForegroundSyncRefusal(folderID: id, message: err, folderErrorReason: nil))
                     logger.error("Foreground sync trigger failed")
                 } else {
@@ -3112,7 +3105,7 @@ final class SyncthingManager {
             }
             // Only a request that every rescan failed raises anything, so
             // only then is each refused vault's own state read.
-            if !didTriggerSync {
+            if !didTriggerSync, !syncUnderWay {
                 for index in refusals.indices {
                     refusals[index].folderErrorReason = await SyncthingManager.folderErrorReason(
                         afterRefusalOf: refusals[index].folderID
@@ -3121,6 +3114,11 @@ final class SyncthingManager {
             }
             return (didTriggerSync, refusals)
         }.value
+
+        guard !syncUnderWay else {
+            logger.info("Sync request rescanned while a sync was under way")
+            return
+        }
 
         if trigger.didTriggerSync {
             error = nil
@@ -4009,9 +4007,9 @@ final class SyncthingManager {
         hasSeenPendingFolderOffer = defaults.bool(forKey: Self.hasSeenPendingOfferDefaultsKey)
     }
 
-    /// Answers the rescan a conflict action asks for instead of the engine
-    /// (#604, #635). Compiled for tests only.
-    nonisolated static let _testRescanAfterConflictAction = OSAllocatedUnfairLock<(@Sendable (String) -> String?)?>(initialState: nil)
+    /// Answers the rescan a conflict action or a sync request asks for
+    /// instead of the engine (#604, #635). Compiled for tests only.
+    nonisolated static let _testRescan = OSAllocatedUnfairLock<(@Sendable (String) -> String?)?>(initialState: nil)
 
     /// What `_testUseAccept` put in the place of the bridge's accept.
     /// Compiled for tests only.

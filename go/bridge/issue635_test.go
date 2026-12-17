@@ -164,16 +164,9 @@ func TestIssue635_AChangeWaitsForTheRescanAndTheConfigurationStays(t *testing.T)
 	}
 }
 
-// Every place in Syncthing that reads or sets a folder's watcher setting was
-// read for decision 110 and is listed here with what it does. Fork patch 012
-// turns the setting off where a folder starts, in the copy the model and the
-// folder keep: a Syncthing bump that adds a use, changes its text or moves it
-// to another file fails this test until someone has read whether the use sees
-// that copy or could start a watcher on iOS again.
-//
-// It is a search of the source's text, line by line: it cannot see the
-// setting reached through reflection or a variable of another name, or a use
-// only in test files. A use that moves within its file keeps its text and passes.
+// Every use of the watcher setting in Syncthing's source was read for decision
+// 110: a bump that adds, changes or moves one fails until it is read. A search of
+// the text, it misses a use through reflection, another name or a test file.
 func TestIssue635_EveryUseOfTheWatcherSettingWasRead(t *testing.T) {
 	read := []struct {
 		file, line string
