@@ -568,9 +568,9 @@ names. The ways back to its vaults, which the command also prints:
 
 Through the Web UI or `vaultsync-hub pair`, what changed on either side
 meanwhile then syncs, deletions too: a note deleted on the device is deleted
-on the Hub, which keeps it in the vault's `.stversions` folder for 30 days,
-and a note deleted on the Hub is deleted on the device. A note changed on
-both sides stays as two versions, one of them a conflict copy.
+on the Hub, which keeps it in the vault's `.stversions` folder for up to 30
+days, and a note deleted on the Hub is deleted on the device. A note changed
+on both sides stays as two versions, one of them a conflict copy.
 
 ## Update the Hub
 
