@@ -176,7 +176,7 @@ Two safety nets compensate:
 - `syncthing/013-an-interrupted-update-or-delete-is-pulled-again.patch` —
   a scan records no deletion for a regular file of a send-receive folder
   that it cannot find or cannot look at (unless the name is there in other
-  upper or lower case, or a parent is no directory) while a newer global
+  upper or lower case, or a parent is not a directory) while a newer global
   version with other blocks waits to be pulled
   (`newerVersionWaits` in `lib/model/folder.go`, asked by the deletion pass
   and by `findRename`), and the puller counts a delete as done only when

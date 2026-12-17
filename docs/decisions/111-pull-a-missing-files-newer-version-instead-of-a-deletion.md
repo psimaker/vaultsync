@@ -6,7 +6,7 @@
 
 **Decision.**
 
-1. In a send-receive folder, a scan records no deletion for a regular file it cannot find or look at, in its deletion pass or through rename detection, while the global version is a regular file, neither deleted nor invalid, with other blocks and changes this device lacks. The pull brings that version, also after a restart: a folder's first scan precedes its first pull. A name there in other upper or lower case, a parent that is no directory, ignored, unsupported and receive-only entries, directories, symlinks and metadata-only changes keep upstream's behavior.
+1. In a send-receive folder, a scan records no deletion for a regular file it cannot find or look at, in its deletion pass or through rename detection, while the global version is a regular file, neither deleted nor invalid, with other blocks and changes this device lacks. The pull brings that version, also after a restart: a folder's first scan precedes its first pull. A name there in other upper or lower case, a parent that is not a directory, ignored, unsupported and receive-only entries, directories, symlinks and metadata-only changes keep upstream's behavior.
 2. The puller counts an item as deleted only when `osutil.IsDeleted` does, as the scanner does. Any other error is a pull error, retried.
 3. Both live in fork patch 013 (decision 004).
 
