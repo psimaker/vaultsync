@@ -510,7 +510,9 @@ report the device's last-seen time within three seconds.
 Hub: out of the Hub's Syncthing, out of every vault it had, and out of the
 Hub's list of paired devices. No file is touched, on the Hub or on the device,
 and a vault that is then shared with no device stays on the Hub with all its
-files. Name the device by its short ID or its full device ID, not by its name:
+files. The command, and the short ID `status` shows for each device, need
+Hub 0.4.0 or later; [Update the Hub](#update-the-hub) moves an older one. Name
+the device by its short ID or its full device ID, not by its name:
 
 ```sh
 cd /srv/vaultsync

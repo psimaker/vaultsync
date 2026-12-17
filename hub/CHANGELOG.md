@@ -32,7 +32,7 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 
 ### Security
 
-- A device on your local network gets at most five attempts at an open pairing code; in earlier versions it could get more before the code locked ([#490](https://github.com/psimaker/vaultsync/issues/490)).
+- Devices on your local network get at most five wrong attempts in total at an open pairing code; earlier versions could allow more ([#490](https://github.com/psimaker/vaultsync/issues/490)).
 - The Hub is built with Go 1.26.12, which includes the standard-library security fixes listed in the [main changelog](../CHANGELOG.md).
 
 ## [0.3.1] — 2026-11-16
