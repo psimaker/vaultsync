@@ -338,9 +338,12 @@ with a coordinator next to it.
   has it, the slug and six characters of the folder ID; without a slug, the
   folder ID — decision 099), overlap check against every folder, no vault
   over existing content without `vault adopt`, never repoint, never PATCH a
-  folder, and never delete — except the empty directory a failed vault
-  creation made itself, once Syncthing's folder list, read again, holds no
-  such folder (decisions 037, 099).
+  folder, and never delete a folder or a file — except the empty directory a
+  failed vault creation made itself, once Syncthing's folder list, read again,
+  holds no such folder (decisions 037, 099). A device goes only by its
+  operator's `vaultsync-hub device remove`, which names it by ID, takes it out
+  of the Hub's Syncthing and the Hub's state file, and touches no file in a
+  vault (`hub/devices.go`, decision 094).
 - **Pairing** (`hub/pairing.go`, `hub/pake`): discovery → SPAKE2 → mutual
   confirmation → AES-GCM boxes; codes expire after 24 h and lock after five
   failures (decision 036).

@@ -4,11 +4,13 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-17
+
 ### Added
 
 - `vaultsync-hub device remove` removes a device the Hub no longer needs from its Syncthing and every vault, after you type its short ID ([#224](https://github.com/psimaker/vaultsync/issues/224)).
 - `vaultsync-hub device remove` refuses the Hub itself, connected devices, and any device while one is an introducer, and touches no file ([#224](https://github.com/psimaker/vaultsync/issues/224)).
-- A device removed from the Hub stops syncing with it until it pairs again with a new pairing code ([#224](https://github.com/psimaker/vaultsync/issues/224)).
+- A device removed from the Hub stops syncing with it, and `device remove` lists the ways to bring it back to its vaults ([#224](https://github.com/psimaker/vaultsync/issues/224)).
 - The [Hub guide](../docs/hub.md#keep-your-hubs-syncthing-current) explains how to keep the Hub's Syncthing current, and what the setup link asks and what the Hub shows while it moves to Syncthing 2.x ([#616](https://github.com/psimaker/vaultsync/pull/616)).
 
 ### Changed
@@ -23,13 +25,14 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 - A pairing that meets the start of a Syncthing database migration no longer registers a device or creates a vault that Syncthing never got ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 - The Hub waits while Syncthing migrates its database after an update, instead of restarting over and over ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 - `vaultsync-hub status` and `vault` say that Syncthing is migrating its database and to try again once it answers ([#448](https://github.com/psimaker/vaultsync/issues/448)).
-- `vaultsync-hub pair` says that Syncthing is migrating its database and to try again; a Hub started while its Syncthing migrates refuses the connection until the migration ends ([#448](https://github.com/psimaker/vaultsync/issues/448)).
+- `vaultsync-hub pair` says that Syncthing is migrating its database and to try again; a Hub started while its Syncthing migrates takes no pairing until the migration ends ([#448](https://github.com/psimaker/vaultsync/issues/448)).
 - A vault name in any script, such as 笔记 or Заметки, is accepted, and existing vault directories keep their names ([#438](https://github.com/psimaker/vaultsync/issues/438)).
 - A new vault named without a letter a to z or digit gets a directory named after its ID, and a directory name in use gets an ID suffix ([#438](https://github.com/psimaker/vaultsync/issues/438)).
 - `vaultsync-hub pair` prints a reply that is not proper HTTP as one short line, and nothing sent outside a reply ([#323](https://github.com/psimaker/vaultsync/issues/323)).
 
 ### Security
 
+- Devices on your local network get at most five wrong attempts in total at an open pairing code; earlier versions could allow more ([#490](https://github.com/psimaker/vaultsync/issues/490)).
 - The Hub is built with Go 1.26.12, which includes the standard-library security fixes listed in the [main changelog](../CHANGELOG.md).
 
 ## [0.3.1] — 2026-11-16

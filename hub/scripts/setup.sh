@@ -27,7 +27,7 @@ set -eu
 REPO="psimaker/vaultsync"
 HUB_DIR="${VAULTSYNC_HUB_DIR:-/srv/vaultsync}"
 HUB_NAME="${VAULTSYNC_HUB_NAME:-VaultSync Hub}"
-HUB_IMAGE="${VAULTSYNC_HUB_IMAGE:-ghcr.io/psimaker/vaultsync-hub:0.3.1}"
+HUB_IMAGE="${VAULTSYNC_HUB_IMAGE:-ghcr.io/psimaker/vaultsync-hub:0.4.0}"
 # Captured: an exported value outranks .env in Compose, so left in the
 # environment it would decide the image of an existing Hub over its .env —
 # and over a "no" to the offer below (#216).
@@ -1271,7 +1271,7 @@ write_hub_files() {
 #   syncthing   the Hub's own Syncthing instance (your notes live in ./vaults)
 #   hub         pairing coordinator: LAN discovery + pairing codes (host network,
 #               so UDP broadcasts from your devices reach it)
-#   notify      wake-up helper for VaultSync on iPhone (Cloud Relay subscribers)
+#   notify      wake-up helper for VaultSync on iPhone (VaultSync Plus subscribers)
 #
 # Everything is a bind mount under this directory — plain files you can back up,
 # inspect and move. No named volumes, no hidden state.
@@ -1310,7 +1310,7 @@ services:
     restart: unless-stopped
 
   hub:
-    image: ${VAULTSYNC_HUB_IMAGE:-ghcr.io/psimaker/vaultsync-hub:0.3.1}
+    image: ${VAULTSYNC_HUB_IMAGE:-ghcr.io/psimaker/vaultsync-hub:0.4.0}
     container_name: vaultsync-hub
     # Host networking: LAN discovery answers UDP broadcasts, which never cross a
     # Docker bridge. The pairing port (8390) is LAN-only by design — do not

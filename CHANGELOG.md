@@ -13,6 +13,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - The notification helper's installer and `vaultsync-notify --doctor` point to the Plus tab, or to the Relay tab in VaultSync 3.0.0 and earlier.
 - The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
 - The question before syncing into a folder that contains files now says combining can leave a note as two versions, one a conflict copy, and bring back deleted notes ([#331](https://github.com/psimaker/vaultsync/issues/331)).
+- New Hubs run VaultSync Hub 0.4.0, which adds `vaultsync-hub device remove` and waits while Syncthing migrates its database; the setup link offers existing Hubs the move ([#224](https://github.com/psimaker/vaultsync/issues/224), [#448](https://github.com/psimaker/vaultsync/issues/448)).
 
 ### Fixed
 
