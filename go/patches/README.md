@@ -156,6 +156,28 @@ Two safety nets compensate:
   first part, `TestForkPatch011_ARequestPastAFilesEndReturnsOnlyItsBytes`
   without the second, and `TestForkPatch011_SyncthingCarriesThePatch`
   reads the patched Syncthing tree and fails while either is missing.
+- `syncthing/013-an-interrupted-update-or-delete-is-pulled-again.patch` —
+  a scan records no deletion for a missing regular file of a send-receive
+  folder while a newer global version with other blocks waits to be pulled
+  (`newerVersionWaits` in `lib/model/folder.go`, asked by the deletion pass
+  and by `findRename`), and the puller counts a delete as done only when
+  `osutil.IsDeleted` says the item is gone (`checkToBeDeleted`,
+  `deleteFileWithCurrent`, `deleteDirOnDisk`). Upstream removes the old file
+  before it renames the new one in, so a failed rename or a stop in between
+  let the next scan record a deletion that won on every device; and any error
+  of a failed removal or of the check of the parent directories counted as
+  done, so the item came back on every device (#636, decision 111). Unfixed
+  upstream on `main` of 2026-12-14 (syncthing/syncthing#10989). Carry it
+  across a bump: upstream has reworked the deletion pass and `findRename`, so
+  the `folder.go` hunks are applied again by hand, and the puller's other
+  readings of an error as "gone" are read again
+  (`grep -n -E 'IsPermission\(serr\)|TraversesSymlink\(' lib/model/*.go`).
+  `TestIssue636_AnInterruptedUpdateKeepsTheNote` and
+  `TestIssue636_AMissingNoteComesBackWithThePeer` fail without the
+  `folder.go` hunks, the first one's conflict case without the `findRename`
+  hunk, and `TestIssue636_AFailedDeletionIsRetried` without the
+  `folder_sendrecv.go` hunks; each fails with its own message when Syncthing
+  no longer makes the call it fails on purpose. Worth reporting upstream.
 - `go-stun/001-nil-safe-host-methods.patch` — nil-safe host methods.
 
 ## Before each release

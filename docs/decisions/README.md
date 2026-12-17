@@ -56,6 +56,7 @@ The rules every change keeps: data safety, protocols and formats, security contr
 | [104](104-a-merge-confirmation-holds-only-for-the-path-it-named.md) | A merge confirmation holds only for the path the question named | Accepted. Amends 007. Amended by 107. | Folders and shares |
 | [107](107-check-a-queued-accept-again-when-syncthing-applies-it.md) | Check a queued accept again when Syncthing applies it | Accepted. Amends 006 and 104. | Folders and shares |
 | [109](109-version-history-over-mutual-tls.md) | Read the Hub's versions over mutual TLS and restore them on the iPhone | Proposed, not built. | Hub |
+| [111](111-pull-a-missing-files-newer-version-instead-of-a-deletion.md) | Pull a missing file's newer version instead of recording a deletion | Accepted. | Syncthing |
 
 ## Implementation notes
 

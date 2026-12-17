@@ -14,9 +14,12 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
 - The question before syncing into a folder that contains files now says combining can leave a note as two versions, one a conflict copy, and bring back deleted notes ([#331](https://github.com/psimaker/vaultsync/issues/331)).
 - New Hubs run VaultSync Hub 0.4.0, which adds `vaultsync-hub device remove` and waits while Syncthing migrates its database; the setup link offers existing Hubs the move ([#224](https://github.com/psimaker/vaultsync/issues/224), [#448](https://github.com/psimaker/vaultsync/issues/448)).
+- A note you delete on this iPhone while a newer version of it from another device waits to sync comes back with that version ([#636](https://github.com/psimaker/vaultsync/issues/636)).
 
 ### Fixed
 
+- A note whose update from another device is interrupted, by VaultSync closing or a failed write, now gets the update instead of disappearing on every device ([#636](https://github.com/psimaker/vaultsync/issues/636)).
+- A note deleted on another device that cannot be deleted on this iPhone yet is deleted on a later try instead of coming back on every device ([#636](https://github.com/psimaker/vaultsync/issues/636)).
 - "Always skip on this iPhone" removes only conflict copies its filters cover, so it no longer deletes copies on your other devices ([#617](https://github.com/psimaker/vaultsync/issues/617)).
 - "Always skip on this iPhone" now filters only the note and its conflict copies; filters it wrote in VaultSync 3.0.1 or older [stay unchanged](docs/sync-filters-ux.md#filters-written-by-vaultsync-301-or-older) ([#617](https://github.com/psimaker/vaultsync/issues/617)).
 - A share accepted while Syncthing is busy no longer syncs into a folder that was replaced, or an empty folder that got files, after VaultSync checked it ([#613](https://github.com/psimaker/vaultsync/pull/613)).
