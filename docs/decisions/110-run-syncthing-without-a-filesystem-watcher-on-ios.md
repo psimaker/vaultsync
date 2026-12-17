@@ -8,7 +8,7 @@
 
 1. Fork patch 012 adds `model.FilesystemWatchersDisabled`: while it is set, every folder starts without a watcher whatever its configuration says, also after a pause or a restart.
 2. The bridge sets it on iOS before Syncthing starts. The configuration is not changed, so nothing is migrated; a watcher enabled later is ignored on iOS.
-3. Rescans find local changes: the folder's own, every 45 to 75 seconds; one when VaultSync comes to the foreground or is pulled to refresh, also during a sync; one when a background run finds Syncthing running, within the run's time; and one after each conflict action that changed a file.
+3. Rescans find local changes: the folder's own, every 45 to 75 seconds; one when VaultSync returns after five seconds away or on request, also during a sync; one when a background run finds Syncthing running, within the run's time; and one after each conflict action that changed a file.
 
 Rejected:
 

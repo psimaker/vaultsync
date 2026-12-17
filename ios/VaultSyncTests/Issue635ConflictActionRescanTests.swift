@@ -22,7 +22,11 @@ extension EngineBridgeSuites {
         @Test("Keep Current Note, Keep Conflict Copy, Keep Both and Delete Conflict Copy each ask for one rescan (#635)")
         func eachActionAsksForARescan() async throws {
             TestSupport.resetSyncthingState()
-            let manager = SyncthingManager()
+            let requests = OSAllocatedUnfairLock(initialState: [RescanRequest]())
+            let manager = SyncthingManager(folderRescans: FolderRescans(environment: .init(rescan: { id in
+                requests.withLock { $0.append(RescanRequest(folderID: id, onMainThread: Thread.isMainThread)) }
+                return nil
+            })))
             await manager.start()
             try #require(manager.isRunning)
             let folderID = "issue635-\(UUID().uuidString)"
@@ -30,15 +34,7 @@ extension EngineBridgeSuites {
                 .appendingPathComponent("vaultsync-tests", isDirectory: true)
                 .appendingPathComponent(folderID, isDirectory: true)
             try? FileManager.default.removeItem(at: folderURL)
-            let requests = OSAllocatedUnfairLock(initialState: [RescanRequest]())
-            SyncthingManager._testRescan.withLock {
-                $0 = { id in
-                    requests.withLock { $0.append(RescanRequest(folderID: id, onMainThread: Thread.isMainThread)) }
-                    return nil
-                }
-            }
             defer {
-                SyncthingManager._testRescan.withLock { $0 = nil }
                 manager.stop()
                 TestSupport.resetSyncthingState()
                 try? FileManager.default.removeItem(at: folderURL)

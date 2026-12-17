@@ -12,6 +12,11 @@ struct BackgroundSyncGuardsTests {
 
     // MARK: - Rescan at the start of a run (#635)
 
+    /// Blocks its thread, as a bridge rescan does until its scan ends.
+    private static func block(_ semaphore: DispatchSemaphore) {
+        semaphore.wait()
+    }
+
     @Test("Every run that finds Syncthing running rescans; a run that starts it leaves the scan to the start (#635)")
     func rescanAtStartMatrix() {
         #expect(BackgroundSyncGuards.shouldRescanAtStart(bridgeAlreadyRunning: true))
@@ -32,7 +37,7 @@ struct BackgroundSyncGuardsTests {
         let release = DispatchSemaphore(value: 0)
         let started = Date()
         let outcome = await BackgroundSyncGuards.rescan(until: started.addingTimeInterval(0.3)) {
-            release.wait()
+            Self.block(release)
             return 2
         }
         let waited = Date().timeIntervalSince(started)
@@ -46,7 +51,7 @@ struct BackgroundSyncGuardsTests {
         let release = DispatchSemaphore(value: 0)
         let run = Task {
             await BackgroundSyncGuards.rescan(until: Date().addingTimeInterval(30)) {
-                release.wait()
+                Self.block(release)
                 return 2
             }
         }

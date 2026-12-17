@@ -53,11 +53,11 @@ struct BackgroundSyncGuards {
     /// which for a large vault can outlast a background run's time (#635).
     static func rescan(
         until deadline: Date,
-        _ rescanAll: @escaping @Sendable () -> Int?
+        _ rescanAll: @escaping @Sendable () async -> Int?
     ) async -> RescanOutcome {
         let outcome = OSAllocatedUnfairLock<RescanOutcome?>(initialState: nil)
         Task.detached(priority: .userInitiated) {
-            let finished = rescanAll().map(RescanOutcome.finished(folders:)) ?? .folderListUnreadable
+            let finished = await rescanAll().map(RescanOutcome.finished(folders:)) ?? .folderListUnreadable
             outcome.withLock { $0 = finished }
         }
         while Date() < deadline, !Task.isCancelled {

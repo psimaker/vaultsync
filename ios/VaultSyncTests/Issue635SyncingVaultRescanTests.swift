@@ -4,10 +4,10 @@ import Testing
 @testable import VaultSync
 
 extension EngineBridgeSuites {
-    /// A sync request rescans a vault that reads "syncing" too: that scan may
-    /// have passed an edit already. What the app shows stays as the sync under
-    /// way left it: no error cleared or raised, no widget write (#635).
-    @Suite("A sync request rescans a vault that is already syncing (#635)")
+    /// A sync request rescans each vault on its own (#635): during a sync it
+    /// asks and returns, leaving what the app shows to that sync; with none
+    /// under way it waits, and a refusal raises the error as before.
+    @Suite("Sync requests rescan each vault on its own (#635)")
     struct Issue635SyncingVaultRescanTests {
         @MainActor
         private func waitUntil(seconds: Double = 20, _ condition: () -> Bool) async -> Bool {
@@ -20,35 +20,41 @@ extension EngineBridgeSuites {
         }
 
         @MainActor
-        @Test("A vault that reads \"syncing\" still gets its rescan, and what the app shows stays (#635)")
-        func aSyncingVaultIsRescanned() async throws {
+        private static func startWithAFolder(_ manager: SyncthingManager, _ folderID: String) async throws -> URL {
             TestSupport.resetSyncthingState()
-            let manager = SyncthingManager()
             await manager.start()
             try #require(manager.isRunning)
-            let folderID = "issue635-syncing-\(UUID().uuidString)"
             let folderURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("vaultsync-tests", isDirectory: true)
                 .appendingPathComponent(folderID, isDirectory: true)
             try? FileManager.default.removeItem(at: folderURL)
-            let requests = OSAllocatedUnfairLock(initialState: [String]())
-            SyncthingManager._testRescan.withLock {
-                $0 = { id in
-                    requests.withLock { $0.append(id) }
-                    return nil
-                }
-            }
+            #expect(SyncBridgeService.addFolder(id: folderID, label: "Issue 635", path: folderURL.path) == nil)
+            try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: folderURL))
+            return folderURL
+        }
+
+        @MainActor
+        @Test("A request during a sync returns at once, and a vault that reads \"syncing\" still gets its rescan (#635)")
+        func aSyncingVaultIsRescanned() async throws {
+            let folderID = "issue635-syncing-\(UUID().uuidString)"
+            let requests = OSAllocatedUnfairLock(initialState: 0)
+            let gate = DispatchSemaphore(value: 0)
+            let manager = SyncthingManager(folderRescans: FolderRescans(environment: .init(rescan: { id in
+                guard id == folderID else { return nil }
+                // The first rescan blocks, as one behind a long pull does.
+                if requests.withLock({ $0 += 1; return $0 }) == 1 { _ = gate.wait(timeout: .now() + 30) }
+                return nil
+            })))
             let release = DispatchSemaphore(value: 0)
+            let folderURL = try await Self.startWithAFolder(manager, folderID)
             defer {
+                gate.signal()
                 release.signal()
                 SyncthingManager._testAfterPollCheck.withLock { $0 = nil }
-                SyncthingManager._testRescan.withLock { $0 = nil }
                 manager.stop()
                 TestSupport.resetSyncthingState()
                 try? FileManager.default.removeItem(at: folderURL)
             }
-            #expect(SyncBridgeService.addFolder(id: folderID, label: "Issue 635", path: folderURL.path) == nil)
-            try #require(await TestSupport.waitForFolderMarker(folderID: folderID, in: folderURL))
             try #require(await waitUntil {
                 manager.folderStatuses[folderID]?.state == "idle" && manager._testLastWrittenWidgetSnapshot() != nil
             })
@@ -78,25 +84,53 @@ extension EngineBridgeSuites {
             try #require(manager.isAnySyncing)
             manager._testRaise(error: "an earlier error", userError: nil)
             let widgetBefore = manager._testLastWrittenWidgetSnapshot()
-            let ownRequests = { requests.withLock { $0.filter { $0 == folderID }.count } }
+            let asked = { requests.withLock { $0 } }
 
-            // Pull to refresh.
+            // Pull to refresh returns while its rescan still blocks.
+            let started = ContinuousClock.now
             await manager.performForegroundSync()
-            #expect(ownRequests() == 1, "pull to refresh asks for no rescan")
+            #expect(ContinuousClock.now - started < .seconds(5), "pull to refresh waited for the rescan")
+            #expect(await waitUntil { asked() == 1 }, "pull to refresh asks for no rescan")
             #expect(manager.error == "an earlier error", "the request changed the error: \(manager.error ?? "none")")
             #expect(manager._testLastWrittenWidgetSnapshot() == widgetBefore, "the request wrote the widget")
+            gate.signal()
 
             // The widget and the Shortcut name the vault; a return to the foreground names none.
             manager.triggerForegroundSync(folderID: folderID)
-            #expect(await waitUntil { ownRequests() == 2 }, "a request that names the vault asks for no rescan")
+            #expect(await waitUntil { asked() == 2 }, "a request that names the vault asks for no rescan")
             manager.triggerForegroundSync()
-            #expect(await waitUntil { ownRequests() == 3 }, "a request for every vault asks for no rescan")
+            #expect(await waitUntil { asked() == 3 }, "a request for every vault asks for no rescan")
             try await Task.sleep(for: .milliseconds(300))
-            #expect(ownRequests() == 3)
+            #expect(asked() == 3)
             #expect(manager.error == "an earlier error")
             #expect(manager.userError == nil)
             #expect(manager._testLastWrittenWidgetSnapshot() == widgetBefore)
             #expect(manager.folderStatuses[folderID]?.state == "syncing")
+        }
+
+        @MainActor
+        @Test("A refusal still raises the error when nothing is syncing (#635)")
+        func aRefusalRaisesTheError() async throws {
+            let folderID = "issue635-refused-\(UUID().uuidString)"
+            let requests = OSAllocatedUnfairLock(initialState: 0)
+            let manager = SyncthingManager(folderRescans: FolderRescans(environment: .init(rescan: { id in
+                guard id == folderID else { return nil }
+                requests.withLock { $0 += 1 }
+                return "rescan: the engine refused"
+            })))
+            let folderURL = try await Self.startWithAFolder(manager, folderID)
+            defer {
+                manager.stop()
+                TestSupport.resetSyncthingState()
+                try? FileManager.default.removeItem(at: folderURL)
+            }
+            try #require(await waitUntil { manager.folderStatuses[folderID]?.state == "idle" })
+            try #require(!manager.isAnySyncing)
+
+            await manager.performForegroundSync()
+            #expect(requests.withLock { $0 } == 1)
+            #expect(manager.error == "rescan: the engine refused")
+            #expect(manager.userError != nil)
         }
     }
 }
