@@ -10,10 +10,9 @@ VaultSync is self-hosted sync for Obsidian: an app for iPhone and iPad, a Hub th
 
 **Version history on iPhone** follows version 3.1. On the same network as your Hub, browse the versions it keeps for up to 30 days. Restore a deleted note or save an earlier version alongside the current note ([#272](https://github.com/psimaker/vaultsync/issues/272)).
 
-**A clearer first sync.** Choose a setup guide for your Hub or an existing Syncthing device, including a Windows PC. Check that a note reaches your iPhone and that an edit makes it back. For background sync, distinguish receiving a wake-up from syncing changes.
+**A clearer first sync.** Choose a setup guide for your Hub or an existing Syncthing device, including a Windows PC. Check that a note reaches your iPhone and that an edit makes it back. For background sync, see when a wake-up arrived and whether your notes changed.
 
-**Direct pairing on Mac.** Explore pairing an iPhone with a Mac by code, without a separate server. Show which changes are still pending while the Mac is offline ([#325](https://github.com/psimaker/vaultsync/issues/325)).
-
+**Direct pairing on Mac.** Explore connecting an iPhone to a Mac by code without a separate server. Show which changes are still pending while the Mac is offline ([#325](https://github.com/psimaker/vaultsync/issues/325)).
 
 - **VaultSync for Mac and Linux out of preview.** Update notices, a setting for opening at login, and installation through Homebrew ([#303](https://github.com/psimaker/vaultsync/issues/303), [#265](https://github.com/psimaker/vaultsync/issues/265), [#176](https://github.com/psimaker/vaultsync/issues/176)).
 - **The Hub in app catalogs.** Start with TrueNAS, with instructions for installing, updating, and restoring a Hub ([#177](https://github.com/psimaker/vaultsync/issues/177)).
