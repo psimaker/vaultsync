@@ -24,7 +24,7 @@ func TestIssue292_PairListsEachHubByItsAddressFirst(t *testing.T) {
 	}
 	var out bytes.Buffer
 	// Nothing that is no number of the list chooses a Hub; the third answer does.
-	i, err := chooseHubOn(strings.NewReader("\n4\n2\n"), &out, hubs)
+	i, err := chooseHubOn(context.Background(), strings.NewReader("\n4\n2\n"), &out, hubs)
 	if err != nil || i != 1 {
 		t.Fatalf("the Hub chosen: %d, %v", i, err)
 	}

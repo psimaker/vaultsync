@@ -4,6 +4,10 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 
 ## [Unreleased]
 
+### Fixed
+
+- Ctrl-C or a termination signal ends `vaultsync-hub pair`'s Hub and vault questions at once, reports the interruption, and changes nothing ([#566](https://github.com/psimaker/vaultsync/issues/566)).
+
 ## [0.4.0] — 2026-12-17
 
 ### Added

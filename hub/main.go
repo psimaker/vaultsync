@@ -613,24 +613,28 @@ func cmdPair(ctx context.Context, cfg config, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, hello, err := handshakeChosenHub(ctx, candidates, code, chooseHubTTY)
+	client, hello, err := handshakeChosenHub(ctx, candidates, code, func(hubs []discoveredHub) (int, error) {
+		return chooseHubTTY(ctx, hubs)
+	})
 	if err != nil {
 		return err
 	}
 	fmt.Printf("✓ Connected to %s\n", hello.HubName)
 
-	// The Hub must be a known device locally before its share can arrive.
-	localProv := newProvisioner(local, "", "")
-	if err := localProv.ensureDevice(ctx, hello.HubDeviceID, hello.HubName); err != nil {
-		return fmt.Errorf("add the Hub to local Syncthing: %w", err)
-	}
-
 	chosen := strings.TrimSpace(*vault)
 	if chosen == "" {
-		chosen, *create, err = chooseVault(hello.Vaults)
+		chosen, *create, err = chooseVault(ctx, hello.Vaults)
 		if err != nil {
 			return err
 		}
+	}
+
+	// The Hub must be a known device locally before its share can arrive.
+	// Add it after the last question, so an interrupt at a prompt changes
+	// nothing (#566).
+	localProv := newProvisioner(local, "", "")
+	if err := localProv.ensureDevice(ctx, hello.HubDeviceID, hello.HubName); err != nil {
+		return fmt.Errorf("add the Hub to local Syncthing: %w", err)
 	}
 	var seq uint64 = 1
 	reply, err := client.Provision(ctx, seq, myID, deviceName, chosen, *create)
@@ -702,20 +706,66 @@ func handshakeChosenHub(ctx context.Context, candidates []discoveredHub, code st
 	return client, hello, nil
 }
 
+// errPairInterrupted: Ctrl-C or a termination signal while `pair` waited for
+// an answer. The command's context ends on either (run).
+var errPairInterrupted = errors.New("interrupted before pairing. Nothing was changed")
+
+// askLine prints prompt on out and reads one line from reader. It returns as
+// soon as ctx ends — a read of the terminal does not look at ctx, so it waits
+// in a goroutine (as device remove and the desktop agent's ask, #380).
+func askLine(ctx context.Context, reader *bufio.Reader, out io.Writer, prompt string) (string, error) {
+	if ctx.Err() != nil {
+		return "", errPairInterrupted
+	}
+	fmt.Fprint(out, prompt)
+	if ctx.Err() != nil {
+		fmt.Fprintln(out)
+		return "", errPairInterrupted
+	}
+	type answer struct {
+		line string
+		err  error
+	}
+	read := make(chan answer, 1)
+	go func() {
+		line, err := reader.ReadString('\n')
+		read <- answer{line, err}
+	}()
+	select {
+	case a := <-read:
+		if ctx.Err() != nil {
+			fmt.Fprintln(out)
+			return "", errPairInterrupted
+		}
+		return a.line, a.err
+	case <-ctx.Done():
+		// The terminal shows ^C after the prompt; the refusal starts on a
+		// line of its own.
+		fmt.Fprintln(out)
+		return "", errPairInterrupted
+	}
+}
+
 // chooseHubTTY asks on the terminal which of several Hubs printed the code.
 // Without a terminal it picks none: `pair` then stops and asks for --hub.
-func chooseHubTTY(hubs []discoveredHub) (int, error) {
+func chooseHubTTY(ctx context.Context, hubs []discoveredHub) (int, error) {
+	if ctx.Err() != nil {
+		return 0, errPairInterrupted
+	}
 	in, err := openTTY()
 	if err != nil {
 		return 0, &join.SeveralHubsError{Hubs: hubs}
 	}
 	defer closeTTY(in)
-	return chooseHubOn(in, os.Stdout, hubs)
+	return chooseHubOn(ctx, in, os.Stdout, hubs)
 }
 
 // chooseHubOn lists the Hubs on out, each by its address first (join.HubRow),
 // and reads the number of one from in.
-func chooseHubOn(in io.Reader, out io.Writer, hubs []discoveredHub) (int, error) {
+func chooseHubOn(ctx context.Context, in io.Reader, out io.Writer, hubs []discoveredHub) (int, error) {
+	if ctx.Err() != nil {
+		return 0, errPairInterrupted
+	}
 	reader := bufio.NewReader(in)
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Several Hubs answered:")
@@ -727,8 +777,7 @@ func chooseHubOn(in io.Reader, out io.Writer, hubs []discoveredHub) (int, error)
 		fmt.Fprintf(out, "  %d) %s\n", i+1, join.HubRow(h.Address, name))
 	}
 	for {
-		fmt.Fprint(out, "Which Hub printed your code? ")
-		line, err := reader.ReadString('\n')
+		line, err := askLine(ctx, reader, out, "Which Hub printed your code? ")
 		if err != nil {
 			return 0, err
 		}
@@ -741,22 +790,32 @@ func chooseHubOn(in io.Reader, out io.Writer, hubs []discoveredHub) (int, error)
 }
 
 // chooseVault asks interactively; returns (name, create).
-func chooseVault(vaults []vaultInfo) (string, bool, error) {
+func chooseVault(ctx context.Context, vaults []vaultInfo) (string, bool, error) {
+	if ctx.Err() != nil {
+		return "", false, errPairInterrupted
+	}
 	in, err := openTTY()
 	if err != nil {
 		return "", false, errors.New("no terminal available — pass --vault NAME (and --create for a new vault)")
 	}
 	defer closeTTY(in)
-	reader := bufio.NewReader(in)
-	fmt.Println()
-	fmt.Println("Vaults on the Hub:")
-	for i, v := range vaults {
-		fmt.Printf("  %d) %s  (%s)\n", i+1, v.Label, fileCount(v.Files))
+	return chooseVaultOn(ctx, in, os.Stdout, vaults)
+}
+
+// chooseVaultOn lists the vaults on out and reads the choice from in.
+func chooseVaultOn(ctx context.Context, in io.Reader, out io.Writer, vaults []vaultInfo) (string, bool, error) {
+	if ctx.Err() != nil {
+		return "", false, errPairInterrupted
 	}
-	fmt.Printf("  %d) New vault\n", len(vaults)+1)
+	reader := bufio.NewReader(in)
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "Vaults on the Hub:")
+	for i, v := range vaults {
+		fmt.Fprintf(out, "  %d) %s  (%s)\n", i+1, v.Label, fileCount(v.Files))
+	}
+	fmt.Fprintf(out, "  %d) New vault\n", len(vaults)+1)
 	for {
-		fmt.Print("Choice: ")
-		line, err := reader.ReadString('\n')
+		line, err := askLine(ctx, reader, out, "Choice: ")
 		if err != nil {
 			return "", false, err
 		}
@@ -767,13 +826,12 @@ func chooseVault(vaults []vaultInfo) (string, bool, error) {
 		if n <= len(vaults) {
 			return vaults[n-1].Label, false, nil
 		}
-		fmt.Print("Name of the new vault: ")
-		name, err := reader.ReadString('\n')
+		name, err := askLine(ctx, reader, out, "Name of the new vault: ")
 		if err != nil {
 			return "", false, err
 		}
 		if err := checkVaultName(name); err != nil {
-			fmt.Println("  ", err)
+			fmt.Fprintln(out, "  ", err)
 			continue
 		}
 		return strings.TrimSpace(name), true, nil
