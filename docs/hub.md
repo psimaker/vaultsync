@@ -455,10 +455,7 @@ Exec=/home/you/bin/vaultsync-tray --state-dir /home/you/.state/vaultsync
 ```
 
 Without a background service (`setup --no-service`) the folder is
-`$XDG_STATE_HOME/vaultsync` as the shell you ran setup in had it. In
-`desktop-v0.3.0`, **Start VaultSync** in a menu started this way starts the
-service but then says that it runs another VaultSync build, which it does
-not: that check still looks in the session's folder.
+`$XDG_STATE_HOME/vaultsync` as the shell you ran setup in had it.
 
 ## What the Hub guarantees
 

@@ -28,7 +28,6 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - A share accepted while Syncthing is still applying a vault's new location can no longer end up syncing the same folder as that vault ([#612](https://github.com/psimaker/vaultsync/pull/612)).
 - Syncing no longer stops for every vault with "Folder Path Missing" or "too many open files" when all vaults together hold more than about 10,000 files and folders ([#635](https://github.com/psimaker/vaultsync/issues/635)).
 - A conflict copy whose note was deleted on another device shows its text with "Restore Note" and "Delete Conflict Copy", and VaultSync no longer deletes it without asking ([#604](https://github.com/psimaker/vaultsync/issues/604)).
-- The conflict list and its actions handle only regular files inside the vault's own folder ([#151](https://github.com/psimaker/vaultsync/issues/151)).
 - "One Vault Is Nested Inside Another" now says to copy every missing or different note from the leftover copy into the inner vault, keeping both versions, before deleting it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
 - "Two Vaults Are Sharing One Folder" now says to set aside every note written or changed since the clean copy was made, also on this iPhone, before restoring it ([#598](https://github.com/psimaker/vaultsync/issues/598)).
 - A copy put in a vault's place is no longer synced as the vault, which could delete or overwrite newer notes on your other devices ([#329](https://github.com/psimaker/vaultsync/issues/329)).
@@ -64,7 +63,6 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - The widget shows its status in German, Spanish, and Chinese, and its button labels fit without being cut off ([#360](https://github.com/psimaker/vaultsync/issues/360)).
 - The buttons in "Add Hub" keep their full color while waiting for your Hub, so the spinner and its text are readable ([#354](https://github.com/psimaker/vaultsync/issues/354)).
 - When something at a Hub's address answers "Add Hub" with something other than HTTP, VaultSync logs one line of at most 300 bytes ([#323](https://github.com/psimaker/vaultsync/issues/323)).
-- Syncthing in VaultSync clears a buffer before it reuses it and answers a request with only the bytes it read ([#600](https://github.com/psimaker/vaultsync/pull/600)).
 - Vaults and devices are listed by name and no longer swap places while you look at them ([#345](https://github.com/psimaker/vaultsync/issues/345)).
 - Four buttons with hard-to-read text in dark mode use the app's button colors and meet 4.5:1 contrast ([#353](https://github.com/psimaker/vaultsync/issues/353)).
 - "Set Up Your Server" no longer offers a `docker run` command with the `latest` image tag; it shows the installer's `--dry-run` preview and links the setup guide ([#588](https://github.com/psimaker/vaultsync/issues/588)).
@@ -72,6 +70,8 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 ### Security
 
+- Resolving a conflict can no longer send a note from another vault to a device you share this vault with, if that device prepared the conflict copy ([#151](https://github.com/psimaker/vaultsync/issues/151)).
+- A device you share a vault with can no longer request data that VaultSync recently sent from another vault, an issue [Syncthing 2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0) also fixes ([#600](https://github.com/psimaker/vaultsync/pull/600)).
 - VaultSync is built with Go 1.26.12, which fixes vulnerabilities in net/http, mime, and mime/multipart ([#586](https://github.com/psimaker/vaultsync/pull/586)).
 - Syncthing in VaultSync uses `golang.org/x/net` 0.64.0, which fixes vulnerabilities in its `http2` and `idna` packages ([#586](https://github.com/psimaker/vaultsync/pull/586)).
 - The notification helper 2.0.3 is built with Go 1.26.12, which fixes the 12 high-severity vulnerabilities reported for 2.0.2, and its installer and `notify/docker-compose.yml` use it by default ([#266](https://github.com/psimaker/vaultsync/issues/266)).

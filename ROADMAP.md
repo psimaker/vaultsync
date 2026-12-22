@@ -4,11 +4,11 @@ VaultSync is self-hosted sync for Obsidian: an app for iPhone and iPad, a Hub th
 
 ## Now
 
-**Version 3.1, a reliability release.** Fixes for the iPhone app and the Hub. The focus is on recovery when a vault folder was moved, copied, or removed, and on conflict handling. See the [3.1 milestone](https://github.com/psimaker/vaultsync/milestone/5). The Hub and VaultSync for Mac and Linux shipped their part of these fixes, each in version 0.4.0 ([Hub changelog](hub/CHANGELOG.md), [VaultSync for Mac and Linux changelog](desktop/CHANGELOG.md)).
+**Version history on iPhone.** On the same network as your Hub, browse the versions it keeps for up to 30 days. Restore a deleted note or save an earlier version alongside the current note ([#272](https://github.com/psimaker/vaultsync/issues/272)). Fixes that follow version 3.1 are in the [3.2 milestone](https://github.com/psimaker/vaultsync/milestone/9).
+
+VaultSync 3.1 for iPhone and iPad, a reliability release, has shipped, and so have VaultSync Hub 0.4.0 and VaultSync for Mac and Linux 0.4.0. Their changes are in the [changelog](CHANGELOG.md), the [Hub changelog](hub/CHANGELOG.md), and the [VaultSync for Mac and Linux changelog](desktop/CHANGELOG.md).
 
 ## Next
-
-**Version history on iPhone** follows version 3.1. On the same network as your Hub, browse the versions it keeps for up to 30 days. Restore a deleted note or save an earlier version alongside the current note ([#272](https://github.com/psimaker/vaultsync/issues/272)).
 
 **A clearer first sync.** Choose a setup guide for your Hub or an existing Syncthing device, including a Windows PC. Check that a note reaches your iPhone and that an edit makes it back. For background sync, see when a wake-up arrived and whether your notes changed.
 
