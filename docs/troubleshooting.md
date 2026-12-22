@@ -19,6 +19,7 @@ Find your symptom, jump to the fix. After each fix, retry from the app to confir
 | "Folder Could Not Be Checked" on a vault | [Folder Could Not Be Checked](#folder-could-not-be-checked) |
 | A vault's card says its folder is another vault's folder too, or lies inside or around one | [The Folder Found Overlaps Another Vault](#the-folder-found-overlaps-another-vault) |
 | "Cannot access this folder" / reconnect needed | [Bookmark Access Expired](#bookmark-access-expired) |
+| A note you never skipped stopped syncing after "Always skip on this iPhone" | [Filters Written by VaultSync 3.0.1 or Older](#filters-written-by-vaultsync-301-or-older) |
 | Syncs in foreground but not when closed | [Background Sync Not Working](#background-sync-not-working) |
 | "Required device disconnected" | [Required Device Disconnected](#required-device-disconnected) |
 
@@ -318,6 +319,20 @@ VaultSync re-derives every vault's location from your Obsidian folder on launch,
 1. Tap **Reconnect Obsidian Folder** on the card "Obsidian access expired" and select the same Obsidian folder again in the Files picker. VaultSync notices lost access when you return to it or pull down on the Sync tab; until then, a vault's own card offers **Reconnect to Obsidian** only while no other vault is set up in the folder you selected.
 2. Keep VaultSync in the foreground and run a rescan.
 3. If a vault points at storage that's truly gone, use **Remove this vault** (it only stops syncing on this iPhone — your other devices keep their notes).
+
+---
+
+## Filters Written by VaultSync 3.0.1 or Older
+
+**Looks like:** you used "Always skip on this iPhone" in VaultSync 3.0.1 or older, and another note stopped syncing, the skipped note still syncs, or the vault stopped syncing. "Always skip on this iPhone" in 3.1.0 filters only the note and its conflict copies, but VaultSync leaves filters written earlier as they are.
+
+**Why:** 3.0.1 and older wrote the note's path as it is and `<path without extension>.sync-conflict-*`. Syncthing also matches both inside every subfolder, so the pair for `Plan.md` also filters `Archive/Plan.md`. A name with brackets, braces, `*`, `?`, a backslash, a leading `!`, `(?d)` or `(?i)`, or a leading or trailing space can filter other notes and not the note itself. A top-level name starting with `#include` or `#escape` can stop the vault from syncing.
+
+**Fix:**
+1. Open the vault and tap **Sync Filters**. The old pair is one row with the note's path and "+ conflict copies". For a name with `*`, `?`, `[`, `]`, `{`, `}` or `!`, each line is a row of its own.
+2. Swipe the row, or both rows, to delete the old filters.
+3. If the note should stay skipped, add two custom patterns: `/` and the note's path; and `/`, the path without its extension, `.sync-conflict-*` and the extension. For `Projects/Plan.md` they are `/Projects/Plan.md` and `/Projects/Plan.sync-conflict-*.md`.
+4. In both, put a backslash before each `\`, `*`, `?`, `[`, `]`, `{` and `}` of the path, and write whitespace at the end of a line as a class of that one character, such as `[ ]` for a space. For `Projects/Plan [1].md` they are `/Projects/Plan \[1\].md` and `/Projects/Plan \[1\].sync-conflict-*.md`; for `Plan.md ` with a space at the end, `/Plan.md[ ]` and `/Plan.sync-conflict-*.md[ ]`.
 
 ---
 

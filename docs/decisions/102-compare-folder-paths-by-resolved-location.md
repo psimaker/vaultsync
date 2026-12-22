@@ -45,22 +45,26 @@ Keeping the text is what makes the change refuse more and never less.
 - *Storing the resolved path in the configuration.* It changes persisted state and the reconcile's mapping (003, 082), and it gains nothing.
 - *Resolving in the Swift layers only.* That is the failure mode of 001.
 
-**Not measured on an iPhone.**
-- *Whether `F_GETPATH` or `EvalSymlinks` answers inside the app's sandbox* for a folder in another app's container. This is a device check before the next app release. If both are refused there, the floor still holds by the text and the file number:
-  - one directory under two spellings, the names a volume folds included;
-  - a folder inside or around another whose directory exists, through a link anywhere in either path or not;
-  - a new path inside another folder's directory, by the directory it would be made in.
+**Measured on an iPhone** (iOS 27.2.1, 2026-12-18 and 2026-12-22).
+- *Inside the app's sandbox*, `F_GETPATH`, the walk over the directories and `realpath` all answer, for the selected folder and for a vault: in another app's folder on the iPhone's own storage after at most 1.07 ms, on iCloud Drive with the vault downloaded after at most 0.36 ms. A path that does not exist yet ends with "no such file", as the resolution expects.
+- *An accept beside a vault whose download was removed* was up to date after 2.1 seconds.
+- *The iPhone's volume tells case apart and does not tell NFC and NFD apart (#540).* Lowercasing therefore refuses more than it needs to there, never less, and NFC is needed.
 
-  If both are refused, the floor no longer holds a folder whose directory is gone against a new path at its place or inside it, where one of the two is spelled through a link. No layer holds this one then: the Swift layers compare a path that does not exist as given (#539).
-- *Storage that a file provider manages, such as iCloud Drive:* how long the open and the lookups under the lock take there, and whether they answer.
-- *Whether the iPhone's volume tells case apart (#540).* On a volume that does, lowercasing refuses more than it needs to, never less. NFC does the same on a volume that keeps two normalizations apart.
+Where both lookups are refused, the floor still holds by the text and the file number:
+- one directory under two spellings, the names a volume folds included;
+- a folder inside or around another whose directory exists, through a link anywhere in either path or not;
+- a new path inside another folder's directory, by the directory it would be made in.
+
+It then no longer holds a folder whose directory is gone against a new path at its place or inside it, where one of the two is spelled through a link. No layer holds this one: the Swift layers compare a path that does not exist as given (#539).
+
+*Not measured:* Obsidian's own folder, an accept with about ten vaults, and another file provider.
 
 **Not covered.**
 - The Swift layers keep their own keys (#539).
 - The Hub and the desktop agent compare paths with `join.PathsOverlap` (`hub/join`).
 - A link made, or a directory moved into place, between the check and the write.
 - `SetFolderPath`'s no-op check stays textual. A second spelling of a folder's own directory reaches "the folder's own directory still exists" and is refused, as before.
-- No deadline bounds the lookups under the bridge's lock. A configured folder's path on storage that does not answer holds every add, accept and repair, and everything else that waits for the lock, until it answers. A bound on them is decided with the device check above, in an issue of its own.
+- No deadline bounds the lookups under the bridge's lock. A configured folder's path on storage that does not answer holds every add, accept and repair, and everything else that waits for the lock, until it answers. No bound is decided.
 - The text folds to lower case before NFC, and that order stays: NFC first would tell apart two spellings that the old comparison took as one. It leaves one canonically equivalent pair apart, a capital I with a dot above (U+0130) against an I followed by the combining dot (U+0307). Where the directory exists, the file number holds it.
 - The direct-subfolder rule compares its text without regard to case but without NFC, as before. The app builds the subfolder's path from the selected folder's own string, so the two cannot differ in normalization there.
 
