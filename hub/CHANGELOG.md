@@ -6,7 +6,7 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 
 ### Fixed
 
-- Ctrl-C or a termination signal ends `vaultsync-hub pair`'s Hub and vault questions at once, reports the interruption, and changes nothing ([#566](https://github.com/psimaker/vaultsync/issues/566)).
+- Ctrl-C, Ctrl-D, or a termination signal at a question of `vaultsync-hub pair` ends the command at once and changes nothing ([#566](https://github.com/psimaker/vaultsync/issues/566)).
 
 ## [0.4.0] — 2026-12-17
 

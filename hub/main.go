@@ -710,6 +710,10 @@ func handshakeChosenHub(ctx context.Context, candidates []discoveredHub, code st
 // an answer. The command's context ends on either (run).
 var errPairInterrupted = errors.New("interrupted before pairing. Nothing was changed")
 
+// errPairInputEnded: the input ended before Return, as Ctrl-D does. On a
+// Windows console Ctrl-C can end the read too, before its signal ends ctx.
+var errPairInputEnded = errors.New("the input ended before an answer. Nothing was changed")
+
 // askLine prints prompt on out and reads one line from reader. It returns as
 // soon as ctx ends — a read of the terminal does not look at ctx, so it waits
 // in a goroutine (as device remove and the desktop agent's ask, #380).
@@ -737,7 +741,14 @@ func askLine(ctx context.Context, reader *bufio.Reader, out io.Writer, prompt st
 			fmt.Fprintln(out)
 			return "", errPairInterrupted
 		}
-		return a.line, a.err
+		if a.err != nil {
+			fmt.Fprintln(out)
+			if errors.Is(a.err, io.EOF) {
+				return "", errPairInputEnded
+			}
+			return "", fmt.Errorf("reading the answer: %w. Nothing was changed", a.err)
+		}
+		return a.line, nil
 	case <-ctx.Done():
 		// The terminal shows ^C after the prompt; the refusal starts on a
 		// line of its own.
@@ -838,7 +849,9 @@ func chooseVaultOn(ctx context.Context, in io.Reader, out io.Writer, vaults []va
 	}
 }
 
-func openTTY() (*os.File, error) {
+// openTTY opens the terminal a question is asked on. It is a variable so that
+// a test can answer in its place.
+var openTTY = func() (*os.File, error) {
 	if runtime.GOOS == "windows" {
 		return os.Stdin, nil
 	}
