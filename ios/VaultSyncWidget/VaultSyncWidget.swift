@@ -307,12 +307,191 @@ private struct VaultSyncWidgetEntryView: View {
     }
 }
 
+/// The redesign's form of the widget (decision 114): the status as a mark and
+/// a word, the last sync and the action.
+private struct VaultSyncRedesignedWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    let entry: VaultSyncWidgetEntry
+
+    var body: some View {
+        // A widget cannot scroll: a text size too tall for it steps down until
+        // every line fits.
+        ViewThatFits(in: .vertical) {
+            ForEach(Self.textSizes, id: \.self) { size in
+                layout.dynamicTypeSize(...size)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .widgetURL(VaultSyncWidgetConstants.syncURL)
+        .containerBackground(Color.vaultBackground, for: .widget)
+        .accessibilityElement(children: .combine)
+    }
+
+    private static let textSizes: [DynamicTypeSize] = [.accessibility5, .xxxLarge, .xxLarge, .xLarge, .large]
+
+    @ViewBuilder private var layout: some View {
+        switch family {
+        case .systemMedium: mediumWidget
+        case .accessoryRectangular: accessoryWidget
+        default: smallWidget
+        }
+    }
+
+    private var smallWidget: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            statusRow
+            Spacer(minLength: VaultSpacing.xs)
+            lastSync
+            Spacer(minLength: VaultSpacing.xs)
+            action.foregroundStyle(Color.vaultAccentText)
+        }
+    }
+
+    private var mediumWidget: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            statusRow
+            Spacer(minLength: VaultSpacing.xs)
+            HStack(alignment: .lastTextBaseline, spacing: VaultSpacing.l) {
+                Group {
+                    lastSync
+                    metric(label: VaultSyncWidgetL10n.tr("widget_vaults"), value: "\(entry.snapshot.folderCount)")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // The button gives way first: the whole widget is its tap target.
+            .layoutPriority(1)
+            Spacer(minLength: VaultSpacing.xs)
+            Link(destination: VaultSyncWidgetConstants.syncURL) {
+                action
+                    .foregroundStyle(renderingMode == .fullColor ? Color.vaultOnAccent : .primary)
+                    .padding(.horizontal, VaultSpacing.m)
+                    .padding(.vertical, VaultSpacing.xs)
+                    .frame(maxHeight: VaultMetrics.compactButtonHeight)
+                    .background(actionFill, in: RoundedRectangle(cornerRadius: VaultRadius.control, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var accessoryWidget: some View {
+        VStack(alignment: .leading, spacing: VaultSpacing.xxs) {
+            HStack(spacing: 6) {
+                VaultMarkView(entry.snapshot.syncStatus.mark, side: 16, relativeTo: .footnote)
+                Text(entry.snapshot.statusLabel)
+                    .font(.footnote.weight(.bold))
+            }
+            Text(lastSyncLine)
+                .font(.caption)
+            Text(actionLabel)
+                .font(.caption)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+
+    /// On one line, else broken before the last word, at the largest text size
+    /// where that fits: left to itself, a wide status would end in "…" or
+    /// break inside a word (#360).
+    private var statusRow: some View {
+        let label = entry.snapshot.statusLabel
+        var words = label.split(separator: " ")
+        let last = words.popLast() ?? ""
+        let broken = words.isEmpty ? label : words.joined(separator: " ") + "\n" + last
+        return ViewThatFits(in: .horizontal) {
+            ForEach(Self.textSizes, id: \.self) { size in
+                statusRow(label, lines: 1).dynamicTypeSize(...size)
+                statusRow(broken, lines: words.isEmpty ? 1 : 2).dynamicTypeSize(...size)
+            }
+        }
+    }
+
+    private func statusRow(_ text: String, lines: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // Centered on the first line, as in `StatusLine`.
+            VaultMarkView(entry.snapshot.syncStatus.mark, side: 19, relativeTo: .subheadline)
+                .foregroundStyle(entry.snapshot.statusColor)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + $0.height / 4 }
+            Text(text)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Color.vaultLabel)
+                .lineLimit(lines)
+                .minimumScaleFactor(0.6)
+        }
+    }
+
+    @ViewBuilder private var lastSync: some View {
+        if let lastSyncText {
+            metric(label: VaultSyncWidgetL10n.tr("widget_last_sync"), value: lastSyncText)
+        } else {
+            Text(VaultSyncWidgetL10n.tr("widget_no_sync_yet"))
+                .font(.footnote)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+
+    private func metric(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label)
+                .font(.footnote)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+            Text(value)
+                .font(.title3.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.vaultLabel)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+
+    private var action: some View {
+        Text(actionLabel)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+    }
+
+    /// Where the system recolors the widget, only opacity separates the label
+    /// from the fill behind it.
+    private var actionFill: Color {
+        renderingMode == .fullColor ? .vaultAccentProminent : .primary.opacity(0.2)
+    }
+
+    private var actionLabel: String {
+        entry.snapshot.syncStatus == .syncing
+            ? VaultSyncWidgetL10n.tr("Open VaultSync")
+            : VaultSyncWidgetL10n.tr("widget_sync_now")
+    }
+
+    /// The clock time of a sync from today, and the day of an older one: its
+    /// time alone would read as today's.
+    private var lastSyncText: String? {
+        guard let date = entry.snapshot.lastSyncDate else { return nil }
+        let isToday = Calendar.current.isDate(date, inSameDayAs: entry.date)
+        let formatter = DateFormatter()
+        formatter.doesRelativeDateFormatting = true
+        formatter.dateStyle = isToday ? .none : .short
+        formatter.timeStyle = isToday ? .short : .none
+        return formatter.string(from: date)
+    }
+
+    private var lastSyncLine: String {
+        guard let lastSyncText else { return VaultSyncWidgetL10n.tr("widget_no_sync_yet") }
+        return "\(VaultSyncWidgetL10n.tr("widget_last_sync")) \(lastSyncText)"
+    }
+}
+
 private struct VaultSyncWidgetDefinition: Widget {
     let kind = VaultSyncWidgetConstants.kind
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: VaultSyncWidgetProvider()) { entry in
-            VaultSyncWidgetEntryView(entry: entry)
+            switch DesignRevision.current {
+            case .classic: VaultSyncWidgetEntryView(entry: entry)
+            case .next: VaultSyncRedesignedWidgetView(entry: entry)
+            }
         }
         .configurationDisplayName(VaultSyncWidgetL10n.tr("VaultSync"))
         .description(VaultSyncWidgetL10n.tr("widget_gallery_description"))
