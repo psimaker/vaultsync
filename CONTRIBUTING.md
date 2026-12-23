@@ -25,7 +25,7 @@ Reading the decision records before proposing a change in those areas will save 
 
 An honest picture of what you can build where:
 
-**Go components — Linux or macOS, Go 1.26+.** Each is its own Go module:
+**Go components — Linux or macOS, Go 1.27+.** Each is its own Go module:
 
 ```bash
 # Server helper

@@ -1,6 +1,6 @@
 # vaultsync-notify
 
-The notification helper for VaultSync Plus. It watches your Syncthing instance and, when your server changes, asks the relay to send a **wake-up** to your iPhone or iPad as a silent APNs push. VaultSync syncs in the background once iOS delivers it, usually within moments; iOS decides when. No file content or metadata leaves your server, only a Device ID.
+The notification helper for VaultSync Plus. It watches your Syncthing instance and, when your server changes, asks the relay to send a **wake-up** to your iPhone or iPad as a silent APNs push. VaultSync syncs in the background once iOS delivers it; iOS decides whether and when the app runs. No file content or metadata leaves your server, only a Device ID.
 
 > Background Sync covers **server → iPhone** only. For **iPhone → server**, open VaultSync (see **Product scope** below).
 

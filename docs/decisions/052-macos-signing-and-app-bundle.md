@@ -1,6 +1,6 @@
 # 052 — Sign and notarize VaultSync for Mac on a Linux runner
 
-**Status.** Accepted.
+**Status.** Accepted. Amended by 112.
 
 **Context.** The macOS binaries carried the Go linker's ad-hoc signature (identifier `a.out`), which changes with every build: macOS asked again for Documents access after each update, and Gatekeeper killed a copy a browser had downloaded. The tray had no bundle, so it could not be a menu-bar-only app, and its cgo build targeted the build runner's own macOS.
 
