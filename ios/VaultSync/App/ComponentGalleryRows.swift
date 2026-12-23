@@ -109,8 +109,9 @@ struct RowSamples: View {
 
 /// `VaultList`, which applies `vaultListRows` and `vaultListBackground`.
 struct ListSamples: View {
-    /// A list has no height of its own inside a scrolling page.
-    @ScaledMetric private var height: CGFloat = 420
+    /// A list has no height of its own inside a scrolling page, so it takes
+    /// that of its content.
+    @State private var height: CGFloat = 420
 
     var body: some View {
         VaultList {
@@ -128,6 +129,9 @@ struct ListSamples: View {
             } footer: {
                 Text(verbatim: "Section footer")
             }
+        }
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentSize.height) { _, contentHeight in
+            height = max(contentHeight, 1)
         }
         .scrollDisabled(true)
         .frame(height: height)
