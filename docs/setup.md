@@ -5,7 +5,7 @@
 | Tool | Install |
 |---|---|
 | macOS + Xcode 26+ | App Store |
-| Go 1.26+ | `brew install go` |
+| Go 1.27+ | `brew install go` |
 | gomobile + gobind | `make setup` (step 2) |
 | XcodeGen | `brew install xcodegen` |
 
