@@ -663,6 +663,12 @@ release afterwards. Do this regularly, for example whenever you update the
 Hub. Running the setup link again on the Hub (**2) Hub**) fetches the newest
 release of the line too.
 
+Syncthing 2.2.0 fixes a security issue: in earlier versions, a device you
+share a vault with could get data Syncthing had recently sent from another
+vault ([release notes](https://github.com/syncthing/syncthing/releases/tag/v2.2.0)).
+No 1.x release has the fix. A Hub on 1.x gets it when you
+[move it to Syncthing 2.x](#move-your-hub-to-syncthing-2x).
+
 ### Move your Hub to Syncthing 2.x
 
 This is for a Hub that follows the 1.x line (see

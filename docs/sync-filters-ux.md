@@ -143,11 +143,7 @@ Reasoning behind the family approach: the v1.2.0 design used an exact-path patte
 
 The original file itself is **not** deleted from disk — only the conflict-copy variants. Users who later want to revert can swipe-to-delete the row in Sync Filters; both lines are removed atomically.
 
-### Filters written by VaultSync 3.0.1 or older
-
-VaultSync 3.0.1 and older wrote the note's path as it is and `<path without extension>.sync-conflict-*`, neither anchored nor escaped. VaultSync leaves such a pair as it is. Sync Filters shows it as one row, except for a name with `*`, `?`, `[`, `]`, `{`, `}` or `!`: then each line is a row of its own. Syncthing reads both lines as patterns that also match inside every subfolder, so the pair for `Plan.md` also filters `Archive/Plan.md`. A name with brackets, braces, `*`, `?`, a backslash, a leading `!`, `(?d)` or `(?i)`, or a leading or trailing space can filter other notes and not the note itself, and a top-level name starting with `#include` or `#escape` can stop the vault from syncing.
-
-To replace such a pair, swipe its row in Sync Filters to delete both lines, or both rows when it shows as two, then add the two lines this version writes as custom patterns: `/` and the note's path, and `/`, the path without its extension, `.sync-conflict-*` and the extension. Put a backslash before each `\`, `*`, `?`, `[`, `]`, `{` and `}` in the path, and write whitespace at the end of a line as a class of that one character, such as `[ ]` for a space. For `Projects/Plan [1].md` the lines are `/Projects/Plan \[1\].md` and `/Projects/Plan \[1\].sync-conflict-*.md`; for `Plan.md ` with a space at the end, `/Plan.md[ ]` and `/Plan.sync-conflict-*.md[ ]`.
+VaultSync leaves the filters that 3.0.1 and older wrote as they are. What they match and how to replace them is in [Troubleshooting](troubleshooting.md#filters-written-by-vaultsync-301-or-older).
 
 ## 6.5 Multi-vault setups
 

@@ -19,6 +19,7 @@ Find your symptom, jump to the fix. After each fix, retry from the app to confir
 | "Folder Could Not Be Checked" on a vault | [Folder Could Not Be Checked](#folder-could-not-be-checked) |
 | A vault's card says its folder is another vault's folder too, or lies inside or around one | [The Folder Found Overlaps Another Vault](#the-folder-found-overlaps-another-vault) |
 | "Cannot access this folder" / reconnect needed | [Bookmark Access Expired](#bookmark-access-expired) |
+| A note you never skipped stopped syncing after "Always skip on this iPhone" | [Filters Written by VaultSync 3.0.1 or Older](#filters-written-by-vaultsync-301-or-older) |
 | Syncs in foreground but not when closed | [Background Sync Not Working](#background-sync-not-working) |
 | "Required device disconnected" | [Required Device Disconnected](#required-device-disconnected) |
 
@@ -226,12 +227,12 @@ If you keep things where they are on purpose, tap **Keep It This Way**: the noti
 
 ## Vault Folder Was Moved or Deleted
 
-**Looks like:** a vault shows "Vault Folder Was Moved or Deleted", or "Folder Path Missing" with the message that the folder path no longer exists, and its syncing has stopped. (If the message says instead that VaultSync cannot access the folder, see [Bookmark Access Expired](#bookmark-access-expired).) The vault's folder was moved, renamed, replaced, or deleted outside VaultSync (in the Files app, by Obsidian, or by another app), so VaultSync can no longer verify that the folder still holds this vault's data.
+**Looks like:** a vault shows "Vault Folder Was Moved or Deleted", or "Folder Path Missing" with the message that the folder path no longer exists, and its syncing has stopped. (If the message says instead that VaultSync cannot access the folder, see [Bookmark Access Expired](#bookmark-access-expired). If the vault's card says that a different folder is in the vault's place, see [A Different Folder Is in the Vault's Place](#a-different-folder-is-in-the-vaults-place).) The vault's folder was moved, renamed, replaced, or deleted outside VaultSync (in the Files app, by Obsidian, or by another app), so VaultSync can no longer verify that the folder still holds this vault's data.
 
 **Fix:**
 1. If you moved or renamed the folder: move it back to its original place and name — syncing resumes on its own. The original place is shown under **Location** on the vault's page: Obsidian's folder reads "On My iPhone › App Folder" there, a folder you made yourself reads by its own name, and the full path is below. If a folder of the vault's name that looks empty is in that place — an earlier version of VaultSync could make one after the vault's folder was gone — move that folder out of the way first, for example to the top of "On My iPhone", then move the vault's folder back. Delete the moved-aside folder only once you have checked that it holds nothing you need.
 2. If the folder is gone or was replaced: remove the vault in VaultSync on this iPhone, then accept its share again under **Pending Shares** once it shows there — it syncs into a fresh folder. On VaultSync 3.0.1 or older, the share shows only after you wait ten seconds, close VaultSync in the app switcher and open it again. If the share says that its folder already holds files, that is the folder now in the vault's place: do not combine them. Tap **Choose Vault…** and give the vault another folder name.
-3. If notes are missing on this iPhone, they are still on your other synced devices — re-accepting the share in step 2 brings them back.
+3. If notes are missing on this iPhone, those that had synced are still on your other devices — re-accepting the share in step 2 brings them back. Notes written on this iPhone and never synced may exist only in the vault's old folder or in the folder now in its place: keep both until you have copied those notes into the vault's new folder, as described under [A Different Folder Is in the Vault's Place](#a-different-folder-is-in-the-vaults-place).
 
 VaultSync never moves, recreates, or deletes folders on its own, and a rescan cannot fix this — recovery here is always your manual decision.
 
@@ -318,6 +319,20 @@ VaultSync re-derives every vault's location from your Obsidian folder on launch,
 1. Tap **Reconnect Obsidian Folder** on the card "Obsidian access expired" and select the same Obsidian folder again in the Files picker. VaultSync notices lost access when you return to it or pull down on the Sync tab; until then, a vault's own card offers **Reconnect to Obsidian** only while no other vault is set up in the folder you selected.
 2. Keep VaultSync in the foreground and run a rescan.
 3. If a vault points at storage that's truly gone, use **Remove this vault** (it only stops syncing on this iPhone — your other devices keep their notes).
+
+---
+
+## Filters Written by VaultSync 3.0.1 or Older
+
+**Looks like:** you used "Always skip on this iPhone" in VaultSync 3.0.1 or older, and another note stopped syncing, the skipped note still syncs, or the vault stopped syncing. "Always skip on this iPhone" in 3.1.0 filters only the note and its conflict copies, but VaultSync leaves filters written earlier as they are.
+
+**Why:** 3.0.1 and older wrote the note's path as it is and `<path without extension>.sync-conflict-*`. Syncthing also matches both inside every subfolder, so the pair for `Plan.md` also filters `Archive/Plan.md`. A name with brackets, braces, `*`, `?`, a backslash, a leading `!`, `(?d)` or `(?i)`, or a leading or trailing space can filter other notes and not the note itself. A top-level name starting with `#include` or `#escape` can stop the vault from syncing.
+
+**Fix:**
+1. Open the vault and tap **Sync Filters**. The old pair is one row with the note's path and "+ conflict copies". For a name with `*`, `?`, `[`, `]`, `{`, `}` or `!`, each line is a row of its own.
+2. Swipe the row, or both rows, to delete the old filters.
+3. If the note should stay skipped, add two custom patterns: `/` and the note's path; and `/`, the path without its extension, `.sync-conflict-*` and the extension. For `Projects/Plan.md` they are `/Projects/Plan.md` and `/Projects/Plan.sync-conflict-*.md`.
+4. In both, put a backslash before each `\`, `*`, `?`, `[`, `]`, `{` and `}` of the path, and write whitespace at the end of a line as a class of that one character, such as `[ ]` for a space. For `Projects/Plan [1].md` they are `/Projects/Plan \[1\].md` and `/Projects/Plan \[1\].sync-conflict-*.md`; for `Plan.md ` with a space at the end, `/Plan.md[ ]` and `/Plan.sync-conflict-*.md[ ]`.
 
 ---
 
