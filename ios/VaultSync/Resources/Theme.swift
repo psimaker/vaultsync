@@ -26,17 +26,26 @@ enum DesignRevision: String, Sendable {
     /// The redesign. It is incomplete, so only a Debug build can show it.
     case next
 
-    /// Only a Debug build follows the request, and only for a known name.
-    static func resolve(isDebugBuild: Bool, requested: String?) -> DesignRevision {
-        guard isDebugBuild, let requested else { return .classic }
-        return DesignRevision(rawValue: requested) ?? .classic
+    /// Only a Debug build leaves the released look. A known name in the
+    /// request decides; without one the build's own revision applies.
+    static func resolve(isDebugBuild: Bool, compiled: DesignRevision, requested: String?) -> DesignRevision {
+        guard isDebugBuild else { return .classic }
+        return requested.flatMap(DesignRevision.init(rawValue:)) ?? compiled
     }
 
     #if DEBUG
-    /// Decided once per process: `-design-revision next` at launch selects
-    /// the redesign.
+    #if DESIGN_REVISION_NEXT
+    private static let compiled = DesignRevision.next
+    #else
+    private static let compiled = DesignRevision.classic
+    #endif
+
+    /// Decided once per process: by `-design-revision <name>` at launch, else
+    /// by the condition `DESIGN_REVISION_NEXT` at compile time. The widget has
+    /// only the condition, because no launch argument reaches its process.
     static let current = resolve(
         isDebugBuild: true,
+        compiled: compiled,
         requested: UserDefaults.standard.string(forKey: "design-revision")
     )
     #else

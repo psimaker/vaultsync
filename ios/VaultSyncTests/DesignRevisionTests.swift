@@ -6,20 +6,31 @@ import Testing
 /// incomplete, so only a Debug build that asks for it may show it.
 @Suite("Only a Debug build that asks for the redesign shows it")
 struct DesignRevisionTests {
-    @Test("A release build ignores every request", arguments: [nil, "next", "classic", "unknown", ""])
-    func releaseBuildStaysReleased(requested: String?) {
-        #expect(DesignRevision.resolve(isDebugBuild: false, requested: requested) == .classic)
+    static let revisions: [DesignRevision] = [.classic, .next]
+
+    @Test(
+        "A release build ignores the condition and every request",
+        arguments: revisions, [nil, "next", "classic", "unknown", ""]
+    )
+    func releaseBuildStaysReleased(compiled: DesignRevision, requested: String?) {
+        #expect(DesignRevision.resolve(isDebugBuild: false, compiled: compiled, requested: requested) == .classic)
     }
 
-    @Test("A Debug build follows a known name only")
-    func debugBuildFollowsAKnownName() {
-        #expect(DesignRevision.resolve(isDebugBuild: true, requested: "next") == .next)
-        for requested in [nil, "classic", "unknown", ""] {
-            #expect(DesignRevision.resolve(isDebugBuild: true, requested: requested) == .classic)
-        }
+    @Test("A known name decides in a Debug build, whatever it was compiled for", arguments: revisions)
+    func debugBuildFollowsAKnownName(compiled: DesignRevision) {
+        #expect(DesignRevision.resolve(isDebugBuild: true, compiled: compiled, requested: "next") == .next)
+        #expect(DesignRevision.resolve(isDebugBuild: true, compiled: compiled, requested: "classic") == .classic)
     }
 
-    @Test("Without the launch argument a process shows the released look")
+    @Test(
+        "Without a known name a Debug build shows the revision it was compiled for",
+        arguments: revisions, [nil, "unknown", ""]
+    )
+    func debugBuildFallsBackToItsOwn(compiled: DesignRevision, requested: String?) {
+        #expect(DesignRevision.resolve(isDebugBuild: true, compiled: compiled, requested: requested) == compiled)
+    }
+
+    @Test("Without the condition and the launch argument a process shows the released look")
     func defaultIsTheReleasedLook() {
         #expect(DesignRevision.current == .classic)
     }
