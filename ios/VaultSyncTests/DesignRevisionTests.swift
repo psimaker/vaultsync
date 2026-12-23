@@ -50,9 +50,21 @@ struct DesignRevisionTests {
     func syncingTone() {
         #expect(SyncStatus.syncing.tone(in: .classic) == .accent)
         #expect(SyncStatus.syncing.tone(in: .next) == .info)
-        for status in SyncStatus.allCases where status != .syncing {
-            #expect(status.tone(in: .next) == status.tone(in: .classic), "\(status)")
-        }
+    }
+
+    @Test("A paused status takes the inactive tone in the redesign and the neutral tone in the released look")
+    func pausedTone() {
+        #expect(SyncStatus.paused.tone(in: .classic) == .neutral)
+        #expect(SyncStatus.paused.tone(in: .next) == .inactive)
+        let palette = VaultPalette.next
+        #expect(VaultTone.inactive.tint(in: palette) == palette.statusInactive)
+        #expect(VaultTone.inactive.fill(in: palette) == palette.vaultNeutralFill)
+        #expect(VaultTone.inactive.text(in: palette) == palette.statusInactiveText)
+    }
+
+    @Test("Every other status keeps its tone", arguments: SyncStatus.allCases.filter { ![.syncing, .paused].contains($0) })
+    func otherTones(status: SyncStatus) {
+        #expect(status.tone(in: .next) == status.tone(in: .classic))
     }
 }
 
@@ -67,7 +79,7 @@ struct RedesignContrastTests {
         let floor: Double
     }
 
-    static let tones: [VaultTone] = [.neutral, .accent, .success, .starting, .attention, .error, .info]
+    static let tones: [VaultTone] = [.neutral, .accent, .success, .starting, .attention, .error, .info, .inactive]
 
     static let pairs: [Pair] = {
         let palette = VaultPalette.next
@@ -92,8 +104,6 @@ struct RedesignContrastTests {
         }
         return pairs + [
             Pair(description: "text on the primary fill", foreground: palette.vaultOnAccent, background: palette.vaultAccentProminent, floor: 4.8),
-            Pair(description: "inactive text on its wash", foreground: palette.statusInactiveText, background: palette.vaultNeutralFill, floor: 4.8),
-            Pair(description: "inactive glyph on its wash", foreground: palette.statusInactive, background: palette.vaultNeutralFill, floor: 3),
         ]
     }()
 

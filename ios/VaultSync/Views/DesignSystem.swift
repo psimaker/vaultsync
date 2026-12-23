@@ -47,7 +47,16 @@ struct StatusTag: View {
 /// #187: urgent statuses render on their own wash (the canvas's "needs your
 /// decision" card) instead of a 4pt accent strip; the status word stays in
 /// the VoiceOver value because the wash alone carries no meaning.
+///
+/// In the redesign it is a notice: the status's mark, the texts and the
+/// actions, on a wash or directly on the page.
 struct ActionCard: View {
+    enum Ground: Equatable {
+        case wash
+        case card
+        case page
+    }
+
     let status: SyncStatus
     let title: String
     var message: String?
@@ -56,6 +65,18 @@ struct ActionCard: View {
     var secondary: (() -> AnyView)?
 
     var body: some View {
+        switch DesignRevision.current {
+        case .classic: classic
+        case .next: next
+        }
+    }
+
+    nonisolated static func ground(for status: SyncStatus, in revision: DesignRevision) -> Ground {
+        if status.isUrgent { return .wash }
+        return revision == .classic ? .card : .page
+    }
+
+    private var classic: some View {
         VStack(alignment: .leading, spacing: VaultSpacing.m) {
             HStack(alignment: .top, spacing: VaultSpacing.m) {
                 Image(systemName: status.symbolName)
@@ -89,7 +110,51 @@ struct ActionCard: View {
         }
         .padding(VaultSpacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .vaultCard(tone: status.isUrgent ? status.tone : nil)
+        .vaultCard(tone: Self.ground(for: status, in: .classic) == .wash ? status.tone : nil)
+    }
+
+    @ViewBuilder
+    private var next: some View {
+        if Self.ground(for: status, in: .next) == .wash {
+            notice
+                .padding(14)
+                .vaultCard(tone: status.tone, radius: VaultRadius.button)
+        } else {
+            notice
+        }
+    }
+
+    private var notice: some View {
+        VStack(alignment: .leading, spacing: VaultSpacing.m) {
+            HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.s) {
+                VaultMarkView(status.mark)
+                    .foregroundStyle(status.tone.text)
+                    .centeredOnFirstLine()
+                VStack(alignment: .leading, spacing: VaultSpacing.s) {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.vaultLabel)
+                    if let message {
+                        Text(message)
+                            .font(.callout)
+                            .foregroundStyle(Color.vaultSecondaryLabel)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(status.label)
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.vault(.primary, compact: true))
+                    .padding(.top, VaultSpacing.s)
+            }
+            if let secondary {
+                secondary()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -531,27 +596,60 @@ struct VaultChevron: View {
     }
 }
 
-/// 10pt status dot at the end of a row. Decorative: the row's subtitle
-/// carries the status word, so the dot is hidden from VoiceOver.
+/// The status at the end of a row: a 10pt dot in the released look, the
+/// status's mark in the redesign. Decorative: the row's subtitle carries the
+/// status word, so it is hidden from VoiceOver.
 struct StatusDot: View {
+    enum Form: Equatable {
+        case dot
+        case mark(VaultMark)
+        case nothing
+    }
+
     var status: SyncStatus?
 
     var body: some View {
-        Circle()
-            .fill(status?.tint ?? Color.statusInactive)
-            .frame(width: VaultMetrics.statusDotSize, height: VaultMetrics.statusDotSize)
-            .accessibilityHidden(true)
+        let color = status?.tint ?? Color.statusInactive
+        switch Self.form(of: status, in: .current) {
+        case .dot:
+            Circle()
+                .fill(color)
+                .frame(width: VaultMetrics.statusDotSize, height: VaultMetrics.statusDotSize)
+                .accessibilityHidden(true)
+        case .mark(let mark):
+            VaultMarkView(mark, side: 18)
+                .foregroundStyle(color)
+        case .nothing:
+            EmptyView()
+        }
+    }
+
+    /// In the redesign a row without a status ends without a mark: every mark
+    /// names a state, and the row's words say that none is known.
+    nonisolated static func form(of status: SyncStatus?, in revision: DesignRevision) -> Form {
+        switch revision {
+        case .classic: .dot
+        case .next: status.map { .mark($0.mark) } ?? .nothing
+        }
     }
 }
 
 /// Capsule chip for short facts and states ("2 vaults", "Cloud Relay
-/// active"). Tone picks wash + text together, so contrast holds.
+/// active"). Tone picks wash + text together, so contrast holds. In the
+/// redesign the symbol and the text stand without a capsule.
 struct StatusChip: View {
     let text: String
     var tone: VaultTone = .neutral
     var systemImage: String?
 
     var body: some View {
+        switch DesignRevision.current {
+        case .classic: classic
+        case .next: next
+        }
+    }
+
+    private var classic: some View {
         HStack(spacing: VaultSpacing.xs) {
             if let systemImage {
                 Image(systemName: systemImage)
@@ -561,15 +659,37 @@ struct StatusChip: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.vaultChip)
-        .foregroundStyle(tone.text)
+        .foregroundStyle(Self.color(of: tone, in: .classic))
         .padding(.horizontal, 10)
         .padding(.vertical, VaultSpacing.xs)
         .background(tone.fill, in: Capsule())
     }
+
+    private var next: some View {
+        HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.xs) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(Self.color(of: tone, in: .next))
+    }
+
+    /// The color of symbol and text. A neutral fact is muted in the redesign,
+    /// where no wash sets it apart from the text around it.
+    nonisolated static func color(
+        of tone: VaultTone, in revision: DesignRevision, palette: VaultPalette = .current
+    ) -> Color {
+        revision == .next && tone == .neutral ? palette.vaultSecondaryLabel : tone.text(in: palette)
+    }
 }
 
 /// The one status hero per screen (#187): a round status well, the title in
-/// hero type, a subtitle, and a wrapping row of chips. Reads as ONE VoiceOver
+/// hero type, a subtitle, and a wrapping row of chips; in the redesign a
+/// status line with the chips below, without a card. Reads as ONE VoiceOver
 /// element: title as label, subtitle and chips as the value.
 struct StatusHeroCard<Chips: View>: View {
     let status: SyncStatus
@@ -602,20 +722,15 @@ struct StatusHeroCard<Chips: View>: View {
     }
 
     var body: some View {
+        switch DesignRevision.current {
+        case .classic: classic
+        case .next: next
+        }
+    }
+
+    private var classic: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: VaultSpacing.m) {
-                VaultHeroHeader(
-                    tone: status.tone,
-                    systemImage: systemImage ?? status.wellSymbolName,
-                    title: title,
-                    subtitle: subtitle,
-                    pulses: status == .syncing,
-                    busy: busy
-                )
-                if showsDisclosure {
-                    VaultChevron()
-                }
-            }
+            header
 
             VaultFlowLayout(spacing: VaultSpacing.s) {
                 chips
@@ -626,6 +741,42 @@ struct StatusHeroCard<Chips: View>: View {
         .vaultCard(radius: VaultRadius.hero)
         .accessibilityElement(children: .combine)
     }
+
+    private var next: some View {
+        VStack(alignment: .leading, spacing: VaultSpacing.m) {
+            header
+            Group(subviews: chips) { facts in
+                if !facts.isEmpty {
+                    VaultFlowLayout(spacing: VaultSpacing.l, lineSpacing: VaultSpacing.s) {
+                        ForEach(facts) { $0 }
+                    }
+                }
+            }
+        }
+        .frame(
+            maxWidth: .infinity, minHeight: showsDisclosure ? VaultMetrics.compactButtonHeight : nil,
+            alignment: .leading
+        )
+        // Without a card, a button around the hero would react on its text only.
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var header: some View {
+        HStack(spacing: VaultSpacing.m) {
+            VaultHeroHeader(
+                tone: status.tone,
+                systemImage: systemImage ?? status.wellSymbolName,
+                title: title,
+                subtitle: subtitle,
+                pulses: status == .syncing,
+                busy: busy
+            )
+            if showsDisclosure {
+                VaultChevron()
+            }
+        }
+    }
 }
 
 /// The top of a hero card: the round well and the title pair. Its own
@@ -634,6 +785,8 @@ struct StatusHeroCard<Chips: View>: View {
 /// Takes a tone and an explicit pulse rather than a `SyncStatus`, so a hero
 /// that is not a sync state (Cloud Relay, M2's pairing steps) neither
 /// borrows a status's spoken label nor its transfer animation.
+///
+/// In the redesign it is a status line, and nothing pulses.
 struct VaultHeroHeader: View {
     let tone: VaultTone
     let systemImage: String
@@ -647,6 +800,27 @@ struct VaultHeroHeader: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        switch DesignRevision.current {
+        case .classic: classic
+        case .next: next
+        }
+    }
+
+    private var next: some View {
+        StatusLine(glyph: Self.glyph(for: systemImage, busy: busy), text: title, tone: tone, detail: subtitle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What the redesign draws in the mark's place. Callers name the bare
+    /// glyph a status has in a round well; without the well, the status's
+    /// mark replaces it. Any other symbol is the hero's own and stays.
+    nonisolated static func glyph(for systemImage: String, busy: Bool) -> StatusLine.Glyph {
+        if busy { return .spinner }
+        let status = SyncStatus.allCases.first { $0.wellSymbolName == systemImage }
+        return status.map { .mark($0.mark) } ?? .symbol(systemImage)
+    }
+
+    private var classic: some View {
         HStack(spacing: VaultSpacing.m) {
             ZStack {
                 Circle()
@@ -686,6 +860,8 @@ struct VaultHeroHeader: View {
 /// rest on the next line. A chip wider than the line wraps its own text.
 struct VaultFlowLayout: Layout {
     var spacing: CGFloat = VaultSpacing.s
+    /// Between lines; as wide as `spacing` unless set.
+    var lineSpacing: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
@@ -727,7 +903,7 @@ struct VaultFlowLayout: Layout {
             let x = current.items.isEmpty ? 0 : current.width + spacing
             if !current.items.isEmpty, x + size.width > maxWidth {
                 rows.append(current)
-                current = Row(y: current.y + current.height + spacing)
+                current = Row(y: current.y + current.height + (lineSpacing ?? spacing))
                 current.items.append(Item(index: index, x: 0, size: size))
                 current.width = size.width
                 current.height = size.height

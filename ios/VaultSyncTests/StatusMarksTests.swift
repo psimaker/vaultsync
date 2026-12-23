@@ -52,7 +52,7 @@ struct StatusLineTests {
     @Test("A status gives the line its mark, word, and tone", arguments: SyncStatus.allCases)
     func lineOfAStatus(status: SyncStatus) {
         let line = StatusLine(status: status, detail: "9:41")
-        #expect(line.mark == status.mark)
+        #expect(line.glyph == .mark(status.mark))
         #expect(line.text == status.label)
         #expect(line.tone == status.tone)
         #expect(line.detail == "9:41")

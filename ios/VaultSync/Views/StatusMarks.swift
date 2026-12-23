@@ -147,16 +147,28 @@ extension SyncStatus {
 /// A mark and a word in the tone's text color, with an optional time or short
 /// detail under the word. It stands on the page or on a surface, not on a wash.
 struct StatusLine: View {
-    let mark: VaultMark
+    /// What stands before the word.
+    enum Glyph: Equatable, Sendable {
+        case mark(VaultMark)
+        /// A system symbol, for a line that is not about a sync status.
+        case symbol(String)
+        case spinner
+    }
+
+    let glyph: Glyph
     let text: String
     let tone: VaultTone
     let detail: String?
 
-    init(mark: VaultMark, text: String, tone: VaultTone, detail: String? = nil) {
-        self.mark = mark
+    init(glyph: Glyph, text: String, tone: VaultTone, detail: String? = nil) {
+        self.glyph = glyph
         self.text = text
         self.tone = tone
         self.detail = detail
+    }
+
+    init(mark: VaultMark, text: String, tone: VaultTone, detail: String? = nil) {
+        self.init(glyph: .mark(mark), text: text, tone: tone, detail: detail)
     }
 
     init(status: SyncStatus, detail: String? = nil) {
@@ -170,10 +182,9 @@ struct StatusLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            // A quarter of the mark's side is half the cap height of the word,
-            // which centers the mark on the first line when the word wraps.
-            VaultMarkView(mark)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + $0.height / 4 }
+            StatusLineGlyph(glyph: glyph)
+                .tint(tone.tint)
+                .centeredOnFirstLine()
             VStack(alignment: .leading, spacing: VaultSpacing.s) {
                 Text(text)
                     .font(.body.weight(.semibold))
@@ -188,5 +199,38 @@ struct StatusLine: View {
         .foregroundStyle(tone.text)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(spokenText))
+    }
+}
+
+/// The glyph of a status line, in a square of the mark's size.
+private struct StatusLineGlyph: View {
+    let glyph: StatusLine.Glyph
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 24
+
+    var body: some View {
+        switch glyph {
+        case .mark(let mark):
+            VaultMarkView(mark)
+        case .symbol(let name):
+            // Smaller than the symbols among the marks: they are round, and a
+            // wide one has to fit the square too.
+            Image(systemName: name)
+                .font(.system(size: side * 0.8))
+                .frame(minWidth: side, minHeight: side)
+                .accessibilityHidden(true)
+        case .spinner:
+            ProgressView()
+                .frame(width: side, height: side)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    /// Centers a mark on the first line of the text beside it, also when the
+    /// text wraps. The stack aligns first baselines; a quarter of the mark's
+    /// side is half the cap height of body text.
+    func centeredOnFirstLine() -> some View {
+        alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + $0.height / 4 }
     }
 }
