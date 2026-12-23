@@ -83,6 +83,17 @@ struct RowSamples: View {
                 VaultChevron()
             }
         }
+        GalleryCaption("Value parameter: short, long, with a chevron, in a button")
+        VaultCardGroup {
+            VaultRow("Value", value: "310 notes")
+            VaultRow("Long value", value: "Up to date since this morning at 9:41", systemImage: "folder")
+            VaultRow("Value and chevron", subtitle: "Synced 2 minutes ago", value: "310 notes", systemImage: "folder") {
+                VaultChevron()
+            }
+            valueButton
+            valueButton
+                .disabled(true)
+        }
         GalleryCaption("Row button: enabled, disabled")
         VaultCardGroup {
             Button {} label: {
@@ -97,6 +108,15 @@ struct RowSamples: View {
             .buttonStyle(.vaultRow)
             .disabled(true)
         }
+    }
+
+    private var valueButton: some View {
+        Button {} label: {
+            VaultRow("Devices", value: "3 connected", systemImage: "laptopcomputer") {
+                VaultChevron()
+            }
+        }
+        .buttonStyle(.vaultRow)
     }
 
     /// A row's value as the settings draw it.
