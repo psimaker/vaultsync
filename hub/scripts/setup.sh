@@ -453,6 +453,21 @@ check_macos() {
 	esac
 }
 
+# The last VaultSync for Mac that runs on macOS 12: every release after it is
+# built with a Go version that requires macOS 13.
+LAST_RELEASE_FOR_MACOS_12="0.4.0"
+
+# check_macos_for RELEASE stops on macOS 12 when RELEASE is newer than that,
+# before anything is downloaded. It refuses only on proof, as check_macos does:
+# a major version of exactly 12 and a release of three plain numbers.
+check_macos_for() {
+	is_release "$1" || return 0
+	version_newer "$1" "$LAST_RELEASE_FOR_MACOS_12" || return 0
+	macos=$(SYSTEM_VERSION_COMPAT=0 sw_vers -productVersion 2>/dev/null) || macos=""
+	[ "${macos%%.*}" = 12 ] || return 0
+	fail "VaultSync for Mac $1 needs macOS 13 or newer; this Mac has macOS $macos. Nothing was changed."
+}
+
 # latest_stable_tag PREFIX prints the newest stable release tagged PREFIX<x.y.z>:
 # no draft, no pre-release, no "-rc" style suffix, compared as versions —
 # GitHub lists releases by their commit date, not by version, and 100 per
@@ -1569,6 +1584,7 @@ setup_device() {
 	app_asset=""
 	case "$asset" in
 		vaultsync_darwin_*)
+			check_macos_for "${tag#desktop-v}"
 			sums=$(curl -fsSL "https://github.com/$REPO/releases/download/$tag/SHA256SUMS") ||
 				fail "Could not fetch SHA256SUMS for $tag — nothing was installed."
 			candidate="VaultSync_darwin_${asset##*_}.zip"

@@ -196,12 +196,31 @@ PY
 # 0.13.0 is a draft, 0.11.0 a pre-release, 0.12.0-rc.1 carries a suffix, and
 # 0.10.0 > 0.9.1 only as numbers. CURL_FAIL_API makes the lookup fail after
 # printing a partial page. With FAKE_RELEASE set, downloads are served from
-# that folder; otherwise any other request is a violation.
+# that folder; otherwise any other request is a violation. FAKE_RELEASES
+# replaces the list ("TAG", "TAG:draft" or "TAG:pre", separated by spaces),
+# and CURL_LOG names a file that gets every request.
 cat >"$SANDBOX/bin/curl" <<'SHIM'
 #!/usr/bin/env sh
+[ -z "${CURL_LOG:-}" ] || printf '%s\n' "$*" >>"$CURL_LOG"
 release() {
 	printf '  {\n    "tag_name": "%s",\n    "name": "x",\n    "draft": %s,\n    "prerelease": %s,\n    "assets": [\n      { "name": "a" }\n    ]\n  },\n' "$1" "$2" "$3"
 }
+if [ -n "${FAKE_RELEASES:-}" ]; then
+	case "$*" in
+		*api.github.com*page=1)
+			printf '[\n'
+			for r in $FAKE_RELEASES; do
+				case "$r" in
+					*:draft) release "${r%:*}" true false ;;
+					*:pre) release "${r%:*}" false true ;;
+					*) release "$r" false false ;;
+				esac
+			done
+			exit 0
+			;;
+		*api.github.com*) printf '[]\n'; exit 0 ;;
+	esac
+fi
 case "$*" in
 	*api.github.com*page=1)
 		printf '[\n'
@@ -1880,7 +1899,7 @@ mkdir -p "$SW_VERS_BIN"
 cat >"$SW_VERS_BIN/sw_vers" <<'SHIM'
 #!/usr/bin/env sh
 [ "$*" = "-productVersion" ] || exit 2
-[ -z "${FAKE_MACOS_FAILS:-}" ] || exit 1
+[ -z "${FAKE_MACOS_FAILS:-}" ] || { printf '%s\n' "${FAKE_MACOS:-}"; exit 1; }
 if [ "${SYSTEM_VERSION_COMPAT:-}" = 1 ]; then
 	echo 10.16
 	exit 0
@@ -1920,10 +1939,11 @@ printf '%s\n' "$out" | grep -q "this Mac has macOS 11.7.10\." || fail "SYSTEM_VE
 $out"
 pass "on a Mac older than macOS 12 the setup stops before the release lookup and says why"
 
-# It refuses only on proof: macOS 12 and later, a version it cannot read
+# It refuses only on proof: macOS 13 and later, a version it cannot read
 # (10.16 is the compatibility answer of macOS 11 and later), a failed sw_vers, and an exported SYSTEM_VERSION_COMPAT=1 on a newer Mac all
-# go on; on Linux sw_vers is never asked.
-for v in 12.0 12 26.5 27.2.1 10.16 10.16.1 99999999999999999999.0 011.0 "" "unknown" "abc.1"; do
+# go on; on Linux sw_vers is never asked. The release here is newer than
+# 0.4.0, so macOS 12 has its own cases below.
+for v in 13.0 13 26.5 27.2.1 10.16 10.16.1 99999999999999999999.0 011.0 "" "unknown" "abc.1"; do
 	out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=$v mac_setup --dry-run 2>&1) ||
 		fail "the setup stopped on macOS '$v':
 $out"
@@ -1941,7 +1961,7 @@ out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=11.0 sh "$SETUP_SH" --device --dry-ru
 	fail "a sw_vers saying 11 stopped the setup on Linux:
 $out"
 [ -z "$(ls -A "$APPS")" ] || fail "a dry run installed something: $(ls -A "$APPS")"
-pass "macOS 12 and later, an unreadable version, a failed sw_vers and Linux go on"
+pass "macOS 13 and later, an unreadable version, a failed sw_vers and Linux go on"
 
 # A release without the app (desktop-v0.1.0): the bare agent, as before.
 rm -f "$MAC_RELEASE/VaultSync_darwin_arm64.zip"
@@ -1967,6 +1987,91 @@ $(cat "$SANDBOX/results/run.log")"
 [ -z "$(ls -A "$APPS")" ] || fail "an app appeared without one in the release: $(ls -A "$APPS")"
 [ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "the bare-agent Mac setup left temporary files: $(ls -A "$SANDBOX/tmp")"
 pass "a release without VaultSync for Mac sets up with the bare agent"
+
+# Releases after 0.4.0 require macOS 13, and 0.4.0 still installs on macOS 12:
+# the setup decides by the newest stable release, once it knows it and before
+# any other request.
+CURL_LOG="$SANDBOX/results/curl.log"
+export CURL_LOG
+mac_on() { # MACOS RELEASES [ARGS…]: the Mac setup on that version, with that release list
+	(
+		export FAKE_MACOS="$1" FAKE_RELEASES="$2"
+		shift 2
+		PATH="$SW_VERS_BIN:$PATH" mac_setup "$@"
+	)
+}
+goes_on() { # MACOS RELEASES RELEASE: a dry run plans RELEASE
+	out=$(mac_on "$1" "$2" --dry-run 2>&1) || fail "the setup stopped on macOS '$1' with the releases $2:
+$out"
+	printf '%s\n' "$out" | grep -q "would download: .*/desktop-v$3/vaultsync_darwin_arm64 " ||
+		fail "the setup on macOS '$1' does not plan $3:
+$out"
+}
+refused() { # MACOS RELEASE [ARGS…]: stopped with the reason, after the release lookup and nothing else
+	refused_macos=$1
+	refused_release=$2
+	shift 2
+	: >"$CURL_LOG"
+	if out=$(mac_on "$refused_macos" "desktop-v0.4.0 desktop-v$refused_release" "$@" 2>&1); then
+		fail "the setup installs $refused_release on macOS $refused_macos ($*):
+$out"
+	fi
+	[ "$(printf '%s\n' "$out" | tail -1)" = "ERROR: VaultSync for Mac $refused_release needs macOS 13 or newer; this Mac has macOS $refused_macos. Nothing was changed." ] ||
+		fail "the refusal of $refused_release on macOS $refused_macos ($*) does not say why:
+$out"
+	grep -q 'api\.github\.com' "$CURL_LOG" || fail "$refused_release was refused without a release lookup"
+	if grep -v 'https://api\.github\.com/repos/psimaker/vaultsync/releases?' "$CURL_LOG"; then
+		fail "the setup requested more than the release list before it refused $refused_release on macOS $refused_macos ($*)"
+	fi
+}
+# With an older VaultSync for Mac in place: a refused run leaves it as it is.
+mkdir -p "$installed/Contents/MacOS"
+# shellcheck disable=SC2016 # the stand-in expands $AGENT_SELF when it runs
+printf '#!/bin/sh\nprintf "%%s\\n" "$0" >"$AGENT_SELF"\n' >"$installed/Contents/MacOS/vaultsync"
+chmod 755 "$installed/Contents/MacOS/vaultsync"
+apps_before=$(find "$APPS" -exec ls -di {} +)
+rm -f "$AGENT_ARGS" "$AGENT_SELF"
+for v in 12 12.0 12.7.6; do
+	for r in 0.4.1 0.5.0 0.10.0 1.0.0; do
+		refused "$v" "$r" --dry-run
+		refused "$v" "$r"
+	done
+done
+# An exported SYSTEM_VERSION_COMPAT=1 does not hide macOS 12 behind 10.16.
+(SYSTEM_VERSION_COMPAT=1 && export SYSTEM_VERSION_COMPAT && refused 12.7.6 0.5.0 --dry-run) || exit 1
+[ ! -e "$AGENT_SELF" ] || fail "an agent ran in a refused setup: $(cat "$AGENT_SELF")"
+[ "$apps_before" = "$(find "$APPS" -exec ls -di {} +)" ] || fail "a refused setup changed the installed VaultSync for Mac"
+[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "a refused setup left temporary files: $(ls -A "$SANDBOX/tmp")"
+rm -rf "$installed"
+pass "on macOS 12 a release newer than 0.4.0 is refused before any download, and nothing changes"
+
+for v in 12 12.0 12.7.6; do
+	goes_on "$v" "desktop-v0.4.0" 0.4.0
+	goes_on "$v" "desktop-v0.3.99 desktop-v0.3.0" 0.3.99
+	# What the setup does not install does not count.
+	goes_on "$v" "desktop-v0.7.0-rc.1 desktop-v0.6.0:pre desktop-v0.5.0:draft desktop-v0.4.0" 0.4.0
+	# A tag that is not three plain numbers is no proof.
+	goes_on "$v" "desktop-v0.05.0" 0.05.0
+	goes_on "$v" "desktop-v0.4.1000000000" 0.4.1000000000
+done
+for v in 13 13.0 26.5 27.2 120.1 012.7 10.16 "" "unknown" "macOS 12"; do
+	goes_on "$v" "desktop-v0.4.0 desktop-v0.5.0" 0.5.0
+done
+(FAKE_MACOS_FAILS=1 && export FAKE_MACOS_FAILS && goes_on 12.7.6 desktop-v0.5.0 0.5.0) || exit 1
+out=$(PATH="$SW_VERS_BIN:$PATH" FAKE_MACOS=12.7.6 FAKE_RELEASES=desktop-v0.5.0 sh "$SETUP_SH" --device --dry-run 2>&1) ||
+	fail "a sw_vers saying 12.7.6 stopped the setup on Linux:
+$out"
+# For real: 0.4.0 on macOS 12, a newer release on macOS 13.
+for pair in 12.7.6:0.4.0 13.0:0.5.0; do
+	rm -f "$AGENT_ARGS" "$AGENT_SELF"
+	mac_on "${pair%%:*}" "desktop-v${pair#*:}" >"$SANDBOX/results/run.log" 2>&1 || fail "the setup of ${pair#*:} on macOS ${pair%%:*} failed:
+$(cat "$SANDBOX/results/run.log")"
+	[ -s "$AGENT_SELF" ] || fail "the setup of ${pair#*:} on macOS ${pair%%:*} did not run the agent:
+$(cat "$SANDBOX/results/run.log")"
+done
+[ -z "$(ls -A "$APPS")" ] || fail "a setup with the bare agent put something into Applications: $(ls -A "$APPS")"
+unset CURL_LOG
+pass "0.4.0 installs on macOS 12, a newer release on macOS 13 and wherever the version is no proof"
 
 # --- 5b. On a Mac: whose app it is -----------------------------------------
 
