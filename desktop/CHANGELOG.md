@@ -6,7 +6,7 @@ This file covers VaultSync for Mac and Linux: the `vaultsync` command, VaultSync
 
 ### Changed
 
-- VaultSync for Mac releases after 0.4.0 need macOS 13; on macOS 12 the setup link says so and changes nothing ([#649](https://github.com/psimaker/vaultsync/pull/649)).
+- On macOS 12, the setup link says that VaultSync for Mac needs macOS 13, changes nothing, and names the command that sets up a vault with an installed version ([#649](https://github.com/psimaker/vaultsync/pull/649)).
 
 ## [0.4.0] — 2026-12-14
 
