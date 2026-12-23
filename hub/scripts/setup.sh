@@ -1605,10 +1605,24 @@ setup_device() {
 	tag=$(latest_stable_tag desktop-v) || tag=""
 	[ -n "$tag" ] || fail "Could not find a VaultSync release for Mac and Linux on GitHub ($REPO). Check your network."
 	set -- setup ${CODE:+--code "$CODE"} "$@"
-	# The same arguments, quoted for sh: the command check_macos_for and
-	# keep_newer_app name.
+	# The same arguments to print: as they are for the dry run's plan, quoted
+	# for sh for the command check_macos_for and keep_newer_app name. A dry run
+	# never prints the pairing code, in any spelling the agent accepts.
+	shown=""
 	SETUP_ARGS_QUOTED=""
+	hide=0
 	for a in "$@"; do
+		if [ "$DRY_RUN" = 1 ]; then
+			if [ "$hide" = 1 ]; then
+				a="<code>"
+				hide=0
+			fi
+			case "$a" in
+				--code | -code) hide=1 ;;
+				--code=* | -code=*) a="${a%%=*}=<code>" ;;
+			esac
+		fi
+		shown="$shown $a"
 		SETUP_ARGS_QUOTED="$SETUP_ARGS_QUOTED $(sh_quote "$a")"
 	done
 	app_asset=""
@@ -1644,20 +1658,6 @@ setup_device() {
 		else
 			download_binary "$asset" "$tag" "$program" ""
 		fi
-		# Never print the pairing code, in any spelling the agent accepts.
-		shown=""
-		hide=0
-		for a in "$@"; do
-			if [ "$hide" = 1 ]; then
-				a="<code>"
-				hide=0
-			fi
-			case "$a" in
-				--code | -code) hide=1 ;;
-				--code=* | -code=*) a="${a%%=*}=<code>" ;;
-			esac
-			shown="$shown $a"
-		done
 		info "[dry-run] would run: $program$shown"
 		return 0
 	fi

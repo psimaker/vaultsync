@@ -2020,6 +2020,14 @@ $out"
 	[ "$(printf '%s\n' "$out" | tail -1)" = "ERROR: VaultSync for Mac $refused_release needs macOS 13 or newer; this Mac has macOS $refused_macos. Nothing was changed.$refused_names" ] ||
 		fail "the refusal of $refused_release on macOS $refused_macos ($*) does not end with the reason$refused_names:
 $out"
+	case " $* " in
+		*" --dry-run "*)
+			if printf '%s\n' "$out" | grep -qi "tulip-anchor-07"; then
+				fail "a refused dry run ($*) printed the pairing code:
+$out"
+			fi
+			;;
+	esac
 	grep -q 'api\.github\.com' "$CURL_LOG" || fail "$refused_release was refused without a release lookup"
 	if grep -v 'https://api\.github\.com/repos/psimaker/vaultsync/releases?' "$CURL_LOG"; then
 		fail "the setup requested more than the release list before it refused $refused_release on macOS $refused_macos ($*)"
@@ -2791,13 +2799,33 @@ for place in "$APPS" "$HOME/Applications"; do
 	[ "$place" = "$APPS" ] || chmod 555 "$place/VaultSync for Mac.app"
 	before=$(tree "$APPS" "$HOME/Applications" "$SANDBOX/linked")
 	rm -f "$AGENT_ARGS" "$AGENT_SELF"
-	for dry in "" --dry-run; do
-		refused_names=" $names '$agent' setup --code tulip-anchor-07"
+	# A dry run names the command with <code> for the pairing code. The real run
+	# comes last: its line is run below.
+	for dry in --dry-run ""; do
+		code=tulip-anchor-07
+		[ -z "$dry" ] || code="'<code>'"
+		# In every spelling the agent accepts, here after -- (the empty --code
+		# takes back the one mac_setup gives).
+		for spelling in "--code " "-code " --code= -code=; do
+			case "$spelling" in
+				*=)
+					set -- "${spelling}tulip-anchor-07"
+					refused_names=" $names '$agent' setup ${spelling}tulip-anchor-07 --vault 'My Notes'"
+					[ -z "$dry" ] || refused_names=" $names '$agent' setup '$spelling<code>' --vault 'My Notes'"
+					;;
+				*)
+					set -- "${spelling% }" tulip-anchor-07
+					refused_names=" $names '$agent' setup $spelling$code --vault 'My Notes'"
+					;;
+			esac
+			refused 12.7.6 0.5.0 --code "" ${dry:+"$dry"} -- "$@" --vault "My Notes"
+		done
+		refused_names=" $names '$agent' setup --code $code"
 		refused 12.7.6 0.5.0 ${dry:+"$dry"}
 		# A later empty --code: a run without a pairing code.
 		refused_names=" $names '$agent' setup"
 		refused 12.7.6 0.5.0 --code "" ${dry:+"$dry"}
-		refused_names=" $names '$agent' setup --code tulip-anchor-07 --vault 'Bob'\\''s Notes' --path '/tmp/a \$b'"
+		refused_names=" $names '$agent' setup --code $code --vault 'Bob'\\''s Notes' --path '/tmp/a \$b'"
 		# shellcheck disable=SC2016 # the $ is literal text, part of an argument the command must carry
 		refused 12.7.6 0.5.0 ${dry:+"$dry"} -- --vault "Bob's Notes" --path '/tmp/a $b'
 	done
