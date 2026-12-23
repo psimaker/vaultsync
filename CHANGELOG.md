@@ -4,6 +4,11 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 ## [Unreleased]
 
+### Changed
+
+- On a Mac, the next release of the notification helper needs macOS 13 or later; version 2.0.3 is the last that runs on macOS 12.
+- VaultSync and the next release of the notification helper are built with Go 1.27.5.
+
 ## [3.1.0] — 2026-12-21
 
 ### Added

@@ -133,7 +133,7 @@ The [helper guide](notify/README.md) covers Docker Compose, prebuilt binaries, N
 
 ## Build from source
 
-The app is written in Swift 6 with SwiftUI. Syncthing 2.x is embedded through a Go bridge built with gomobile. Building requires Xcode 26 or later, Go 1.26 or later, gomobile, XcodeGen, and Make.
+The app is written in Swift 6 with SwiftUI. Syncthing 2.x is embedded through a Go bridge built with gomobile. Building requires Xcode 26 or later, Go 1.27 or later, gomobile, XcodeGen, and Make.
 
 ```sh
 git clone https://github.com/psimaker/vaultsync.git && cd vaultsync

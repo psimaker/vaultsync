@@ -4,6 +4,11 @@ This file covers the Hub's program `vaultsync-hub` and its image, released as `h
 
 ## [Unreleased]
 
+### Changed
+
+- On a Mac, `vaultsync-hub` needs macOS 13 or later; version 0.4.0 is the last that runs on macOS 12.
+- The Hub is built with Go 1.27.5.
+
 ### Fixed
 
 - Ctrl-C, Ctrl-D, or a termination signal at a question of `vaultsync-hub pair` ends the command at once and changes nothing ([#566](https://github.com/psimaker/vaultsync/issues/566)).

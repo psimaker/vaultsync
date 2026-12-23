@@ -44,7 +44,7 @@ The rules every change keeps: data safety, protocols and formats, security contr
 | [063](063-a-folders-directory-is-known-by-its-markers-file-number.md) | Identify a folder's directory by its marker's inode | Accepted. Amends 003. Amended by 084. | Folders and shares |
 | [069](069-no-write-makes-a-folders-directory.md) | No write of a folder's filters makes its directory | Accepted. | Folders and shares |
 | [070](070-the-plan-and-its-feature-are-named-apart-from-the-relay.md) | The plan and its feature are named apart from the relay | Accepted. | App |
-| [071](071-the-viewers-window-is-a-program-of-its-own-on-the-system-web-view.md) | The viewer is its own program on the system web view, via Wails 3 | Proposed, not built. | Viewer |
+| [071](071-the-viewers-window-is-a-program-of-its-own-on-the-system-web-view.md) | The viewer is its own program on the system web view, via Wails 3 | Proposed, not built. Amended by 112. | Viewer |
 | [072](072-what-the-viewer-shows-and-writes.md) | The viewer opens any Markdown file and writes only the edited one | Proposed, not built. | Viewer |
 | [073](073-the-viewer-saves-only-over-the-version-it-opened.md) | The viewer saves a note only over the version it opened | Proposed, not built. | Viewer |
 | [074](074-windows-ships-as-one-msix-package-with-the-engine-inside.md) | VaultSync for Windows ships as one MSIX package with Syncthing inside | Proposed, not built. Amends 048. | Desktop |
@@ -58,6 +58,7 @@ The rules every change keeps: data safety, protocols and formats, security contr
 | [109](109-version-history-over-mutual-tls.md) | Read the Hub's versions over mutual TLS and restore them on the iPhone | Proposed, not built. | Hub |
 | [110](110-run-syncthing-without-a-filesystem-watcher-on-ios.md) | Run Syncthing without a filesystem watcher on iOS | Accepted. | Syncthing |
 | [111](111-pull-a-missing-files-newer-version-instead-of-a-deletion.md) | Pull a missing file's newer version instead of recording a deletion | Accepted. | Syncthing |
+| [112](112-macos-13-minimum-for-mac-builds.md) | Require macOS 13 for every Mac build from Go 1.27 on | Accepted. Amends 052 and 071. | Desktop |
 
 ## Implementation notes
 
@@ -87,7 +88,7 @@ How one feature or one failure case is handled.
 | [047](047-hub-proves-a-vault-empty.md) | The Hub reports a vault empty only after proving it | Accepted. Amends 046. | Hub |
 | [050](050-tray-asks-through-the-desktops-dialogs.md) | The menu-bar app asks through the system's own dialogs | Accepted. | Desktop |
 | [051](051-locks-in-vaultsyncs-folder.md) | Lock files are never opened through a link or created by a probe | Accepted. Amended by 086 and 098. | Desktop |
-| [052](052-macos-signing-and-app-bundle.md) | Sign and notarize VaultSync for Mac on a Linux runner | Accepted. | Desktop |
+| [052](052-macos-signing-and-app-bundle.md) | Sign and notarize VaultSync for Mac on a Linux runner | Accepted. Amended by 112. | Desktop |
 | [053](053-service-runs-from-vaultsync-for-mac.md) | On a Mac, the service runs from VaultSync for Mac in Applications | Accepted. | Desktop |
 | [054](054-the-sync-engine-is-never-downgraded.md) | Never install an older Syncthing than the one already set up | Accepted. Amends 046. Amended by 091 and 093. | Desktop |
 | [055](055-linux-dialogs-text-and-consent.md) | Linux dialogs escape text per program and take consent only from a row | Accepted. | Desktop |

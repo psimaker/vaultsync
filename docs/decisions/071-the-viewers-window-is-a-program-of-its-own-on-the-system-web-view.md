@@ -1,6 +1,6 @@
 # 071 — The viewer is its own program on the system web view, via Wails 3
 
-**Status.** Proposed, not built.
+**Status.** Proposed, not built. Amended by 112.
 
 **Context.** #347 gives the desktop apps a window that opens any Markdown file on the computer, the notes VaultSync syncs among them, and edits it with one switch (decisions 072 and 073). The desktop part has no window today:
 - **The agent.** A headless service, pure Go, built with `CGO_ENABLED=0` and cross-compiled on a Linux runner for every target (decision 046).

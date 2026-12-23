@@ -350,7 +350,7 @@ jobs:
             -e GOCACHE=/tmp/go-cache \
             -e GOMODCACHE=/opt/vaultsync-diagnostics-notify-mod \
             -e VAULTSYNC_M5_SYNCTHING_BIN=/opt/vaultsync-diagnostics-syncthing \
-            golang:1.26@sha256:805f66418d40714e1e2d270cf9f67d6e5e058bb059f0a39d3e51e924b27e33a8 \
+            golang:1.27@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a \
             go test -tags diagnostics_m5_syncthing_e2e \
               -run '^TestDiagnostics(Upload|Download)ThroughTwoEphemeralSyncthingInstances$' \
               -count=1 -v
