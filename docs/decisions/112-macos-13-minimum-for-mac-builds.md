@@ -22,4 +22,4 @@ Rejected:
 - The documentation says macOS 12 until the first of these releases is published.
 - A later Go version that drops another macOS version raises the minimum in the same places.
 
-**Links.** [Go 1.27 release notes](https://go.dev/doc/go1.27#darwin); decisions 052, 071.
+**Links.** PR #648; [Go 1.27 release notes](https://go.dev/doc/go1.27#darwin); decisions 052, 071.
