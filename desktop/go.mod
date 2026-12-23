@@ -2,6 +2,9 @@ module github.com/psimaker/vaultsync/desktop
 
 go 1.27.5
 
+// Keep the system certificate store when SSL_CERT_FILE is set (decision 113).
+godebug x509sslcertoverrideplatform=0
+
 // The pairing client, the Syncthing REST client and the device-side accept
 // guard come from the Hub's module (decision 045's pattern, like go/).
 replace github.com/psimaker/vaultsync/hub => ../hub

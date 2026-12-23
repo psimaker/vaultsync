@@ -59,6 +59,7 @@ The rules every change keeps: data safety, protocols and formats, security contr
 | [110](110-run-syncthing-without-a-filesystem-watcher-on-ios.md) | Run Syncthing without a filesystem watcher on iOS | Accepted. | Syncthing |
 | [111](111-pull-a-missing-files-newer-version-instead-of-a-deletion.md) | Pull a missing file's newer version instead of recording a deletion | Accepted. | Syncthing |
 | [112](112-macos-13-minimum-for-mac-builds.md) | Require macOS 13 for every Mac build from Go 1.27 on | Accepted. Amends 052 and 071. | Desktop |
+| [113](113-system-certificate-store-with-ssl-cert-file.md) | Keep the system certificate store when SSL_CERT_FILE is set | Accepted. | Relay and helper |
 
 ## Implementation notes
 
