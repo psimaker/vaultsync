@@ -2007,6 +2007,7 @@ $out"
 		fail "the setup on macOS '$1' does not plan $3:
 $out"
 }
+refused_names="" # what the refusal adds to the reason: the installed app's own setup
 refused() { # MACOS RELEASE [ARGS…]: stopped with the reason, after the release lookup and nothing else
 	refused_macos=$1
 	refused_release=$2
@@ -2016,15 +2017,17 @@ refused() { # MACOS RELEASE [ARGS…]: stopped with the reason, after the releas
 		fail "the setup installs $refused_release on macOS $refused_macos ($*):
 $out"
 	fi
-	[ "$(printf '%s\n' "$out" | tail -1)" = "ERROR: VaultSync for Mac $refused_release needs macOS 13 or newer; this Mac has macOS $refused_macos. Nothing was changed." ] ||
-		fail "the refusal of $refused_release on macOS $refused_macos ($*) does not say why:
+	[ "$(printf '%s\n' "$out" | tail -1)" = "ERROR: VaultSync for Mac $refused_release needs macOS 13 or newer; this Mac has macOS $refused_macos. Nothing was changed.$refused_names" ] ||
+		fail "the refusal of $refused_release on macOS $refused_macos ($*) does not end with the reason$refused_names:
 $out"
 	grep -q 'api\.github\.com' "$CURL_LOG" || fail "$refused_release was refused without a release lookup"
 	if grep -v 'https://api\.github\.com/repos/psimaker/vaultsync/releases?' "$CURL_LOG"; then
 		fail "the setup requested more than the release list before it refused $refused_release on macOS $refused_macos ($*)"
 	fi
 }
-# With an older VaultSync for Mac in place: a refused run leaves it as it is.
+# With a bundle in the app's place that does not say it is VaultSync for Mac:
+# a refused run leaves it as it is and names no command (an installed
+# VaultSync for Mac has its cases below, among those of who owns an app).
 mkdir -p "$installed/Contents/MacOS"
 # shellcheck disable=SC2016 # the stand-in expands $AGENT_SELF when it runs
 printf '#!/bin/sh\nprintf "%%s\\n" "$0" >"$AGENT_SELF"\n' >"$installed/Contents/MacOS/vaultsync"
@@ -2040,7 +2043,7 @@ done
 # An exported SYSTEM_VERSION_COMPAT=1 does not hide macOS 12 behind 10.16.
 (SYSTEM_VERSION_COMPAT=1 && export SYSTEM_VERSION_COMPAT && refused 12.7.6 0.5.0 --dry-run) || exit 1
 [ ! -e "$AGENT_SELF" ] || fail "an agent ran in a refused setup: $(cat "$AGENT_SELF")"
-[ "$apps_before" = "$(find "$APPS" -exec ls -di {} +)" ] || fail "a refused setup changed the installed VaultSync for Mac"
+[ "$apps_before" = "$(find "$APPS" -exec ls -di {} +)" ] || fail "a refused setup changed what is in the app's place"
 [ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "a refused setup left temporary files: $(ls -A "$SANDBOX/tmp")"
 rm -rf "$installed"
 pass "on macOS 12 a release newer than 0.4.0 is refused before any download, and nothing changes"
@@ -2763,6 +2766,91 @@ $(cat "$SANDBOX/results/run.log")"
 done
 rm -rf "$SANDBOX/linked"
 pass "an installed agent reached through a link at any level is never run, and the app is replaced"
+
+# On macOS 12, where a release after 0.4.0 is refused (part 5), an installed
+# VaultSync for Mac can still set up a vault: the refusal names its setup with
+# this run's arguments, and runs nothing. The agent here records every run.
+CURL_LOG="$SANDBOX/results/curl.log"
+export CURL_LOG
+own_agent() { # DIR: a VaultSync for Mac there whose agent records every run
+	rm -rf "$1/VaultSync for Mac.app"
+	make_app "$1" eu.vaultsync.desktop on-macos-12 0.4.0
+	cp "$FAKE_RELEASE_BARE" "$1/VaultSync for Mac.app/Contents/MacOS/vaultsync"
+}
+untouched() { # WHAT: the refused runs since `before` ran no agent and changed nothing
+	[ ! -e "$AGENT_SELF" ] || fail "$1: an agent ran in a refused setup: $(cat "$AGENT_SELF")"
+	[ "$before" = "$(tree "$APPS" "$HOME/Applications" "$SANDBOX/linked")" ] || fail "$1: a refused setup changed something"
+	[ -z "$(ls -A "$SANDBOX/tmp")" ] || fail "$1: a refused setup left temporary files: $(ls -A "$SANDBOX/tmp")"
+}
+names="To set up a vault with the VaultSync for Mac on this Mac, run:"
+for place in "$APPS" "$HOME/Applications"; do
+	rm -rf "$installed" "$HOME/Applications"
+	own_agent "$place"
+	agent="$place/VaultSync for Mac.app/Contents/MacOS/vaultsync"
+	# Locked in the Finder, it cannot be replaced but still runs.
+	[ "$place" = "$APPS" ] || chmod 555 "$place/VaultSync for Mac.app"
+	before=$(tree "$APPS" "$HOME/Applications" "$SANDBOX/linked")
+	rm -f "$AGENT_ARGS" "$AGENT_SELF"
+	for dry in "" --dry-run; do
+		refused_names=" $names '$agent' setup --code tulip-anchor-07"
+		refused 12.7.6 0.5.0 ${dry:+"$dry"}
+		# A later empty --code: a run without a pairing code.
+		refused_names=" $names '$agent' setup"
+		refused 12.7.6 0.5.0 --code "" ${dry:+"$dry"}
+		refused_names=" $names '$agent' setup --code tulip-anchor-07 --vault 'Bob'\\''s Notes' --path '/tmp/a \$b'"
+		# shellcheck disable=SC2016 # the $ is literal text, part of an argument the command must carry
+		refused 12.7.6 0.5.0 ${dry:+"$dry"} -- --vault "Bob's Notes" --path '/tmp/a $b'
+	done
+	untouched "VaultSync for Mac in $place"
+	# Run as printed, the command gives that agent exactly this run's arguments.
+	named=$(printf '%s\n' "$out" | sed -n "s/^ERROR: .*$names //p")
+	sh -c "$named" || fail "the named command does not run: $named"
+	[ "$(cat "$AGENT_SELF")" = "$agent" ] || fail "the named command runs another program: $named"
+	[ "$(cat "$AGENT_ARGS")" = "[setup]
+[--code]
+[tulip-anchor-07]
+[--vault]
+[Bob's Notes]
+[--path]
+[/tmp/a \$b]" ] || fail "the named command gives the agent other arguments: $named
+$(cat "$AGENT_ARGS")"
+	chmod 755 "$place/VaultSync for Mac.app"
+done
+refused_names=""
+
+# No command is named where the setup would not run that agent: a link at any
+# level, an agent that is no executable file, another program's bundle or
+# another account's. One in ~/Applications is not named in its stead.
+for case in app Contents MacOS agent not-executable no-file no-agent foreign theirs; do
+	rm -rf "$installed" "$HOME/Applications" "$SANDBOX/linked"
+	own_agent "$APPS"
+	own_agent "$HOME/Applications"
+	mkdir -p "$SANDBOX/linked"
+	case "$case" in
+		app) mv "$installed" "$SANDBOX/linked/app" && ln -s "$SANDBOX/linked/app" "$installed" ;;
+		Contents) mv "$installed/Contents" "$SANDBOX/linked/Contents" && ln -s "$SANDBOX/linked/Contents" "$installed/Contents" ;;
+		MacOS) mv "$installed/Contents/MacOS" "$SANDBOX/linked/MacOS" && ln -s "$SANDBOX/linked/MacOS" "$installed/Contents/MacOS" ;;
+		agent) mv "$installed/Contents/MacOS/vaultsync" "$SANDBOX/linked/agent" && ln -s "$SANDBOX/linked/agent" "$installed/Contents/MacOS/vaultsync" ;;
+		not-executable) chmod 644 "$installed/Contents/MacOS/vaultsync" ;;
+		no-file) rm "$installed/Contents/MacOS/vaultsync" && mkdir "$installed/Contents/MacOS/vaultsync" ;;
+		no-agent) rm "$installed/Contents/MacOS/vaultsync" ;;
+		foreign) make_app "$APPS" com.example.other someone-elses ;;
+		theirs) ;;
+	esac
+	before=$(tree "$APPS" "$HOME/Applications" "$SANDBOX/linked")
+	rm -f "$AGENT_ARGS" "$AGENT_SELF"
+	for dry in "" --dry-run; do
+		if [ "$case" = theirs ]; then
+			(FAKE_UID=4243 && export FAKE_UID && refused 12.7.6 0.5.0 ${dry:+"$dry"}) || exit 1
+		else
+			refused 12.7.6 0.5.0 ${dry:+"$dry"}
+		fi
+	done
+	untouched "$case"
+done
+rm -rf "$installed" "$HOME/Applications" "$SANDBOX/linked"
+unset CURL_LOG
+pass "on macOS 12 the refusal names the setup of an installed VaultSync for Mac, and only of one the setup would run"
 
 # Never replaced: a bundle of that name with another identifier, or a link —
 # even one to a VaultSync for Mac kept elsewhere (another disk, say): the
