@@ -305,6 +305,50 @@ latest_notify_tag() {
 		| sed 's/.*"\(notify-v[^"]*\)"/\1/'
 }
 
+# is_release VERSION: a plain x.y.z in canonical numbers (no leading zeros,
+# at most nine digits each).
+is_release() {
+	case "$1" in "" | *[!0-9.]*) return 1 ;; esac # one line of digits and dots, nothing else
+	printf '%s' "$1" | grep -Eq '^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$'
+}
+
+# version_newer A B: true when A is a higher x.y.z than B — compared as
+# three integers, never as text or floating point.
+version_newer() {
+	a1=${1%%.*}; rest=${1#*.}; a2=${rest%%.*}; a3=${rest#*.}
+	b1=${2%%.*}; rest=${2#*.}; b2=${rest%%.*}; b3=${rest#*.}
+	[ "$a1" -gt "$b1" ] && return 0
+	[ "$a1" -lt "$b1" ] && return 1
+	[ "$a2" -gt "$b2" ] && return 0
+	[ "$a2" -lt "$b2" ] && return 1
+	[ "$a3" -gt "$b3" ]
+}
+
+# The last helper release that runs on macOS 12, the oldest macOS its Go
+# version supports. Every release after it is built with a Go version that
+# requires macOS 13.
+LAST_RELEASE_FOR_MACOS_12="2.0.3"
+
+# check_macos RELEASE stops on a Mac too old for RELEASE, before a binary that
+# cannot start replaces one that runs. It refuses only on proof: a version it
+# cannot read, or 10.16 (macOS 11 and later in compatibility mode), goes on.
+check_macos() {
+	is_release "$1" || return 0
+	macos=$(SYSTEM_VERSION_COMPAT=0 sw_vers -productVersion 2>/dev/null) || macos=""
+	case "$macos" in
+		10.16 | 10.16.*) return 0 ;;
+	esac
+	needed=12
+	if version_newer "$1" "$LAST_RELEASE_FOR_MACOS_12"; then
+		needed=13
+	fi
+	case "$needed:${macos%%.*}" in
+		1[23]:1[01] | 13:12)
+			fail "vaultsync-notify $1 needs macOS $needed or newer; this Mac has macOS $macos. Nothing was changed."
+			;;
+	esac
+}
+
 download_binary() {
 	asset="$1"
 	tag="$2"
@@ -597,6 +641,9 @@ install_binary() {
 	ASSET=$(detect_asset)
 	TAG=$(latest_notify_tag) || TAG=""
 	[ -n "$TAG" ] || fail "Could not find a notify release on GitHub ($REPO). Check your network, or build from source: notify/README.md."
+	case "$ASSET" in
+		vaultsync-notify_darwin_*) check_macos "${TAG#notify-v}" ;;
+	esac
 	info "Installing $ASSET from release $TAG."
 
 	case "$(uname -s)" in
