@@ -376,6 +376,8 @@ struct ContentView: View {
                     )
                 case .serverSetup:
                     RelayServerSetupView()
+                case .components:
+                    ComponentGallery(opensAt: DesignPreviewFixture.componentsSection)
                 }
             }
         }
@@ -726,6 +728,7 @@ struct ContentView: View {
         case deviceRemoval
         case conflictResolve
         case serverSetup
+        case components
         var id: String { rawValue }
     }
 
@@ -824,6 +827,8 @@ struct ContentView: View {
         case .addHub:
             selectedTab = .devices
             addHubRequest = AddHubRequest(previewModel: DesignPreviewFixture.hubPairingModel(syncthingManager: syncthingManager))
+        case .components:
+            uiAuditDetailFixture = .components
         }
     }
 
