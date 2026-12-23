@@ -86,6 +86,9 @@ enum DesignPreviewFixture {
         /// `xcrun simctl privacy` gives the app — granted shows the camera
         /// unavailable on a simulator, revoked shows the way to Settings).
         case addHub = "add-hub"
+        /// Every shared component in each of its variants and states, over
+        /// the home screen.
+        case components
     }
 
     /// The Add Hub step a design-preview run shows. Besides the steps named
@@ -105,6 +108,13 @@ enum DesignPreviewFixture {
     /// The code step with the QR scanner open over it (#353).
     static var addHubShowsScanner: Bool {
         addHubStep == "scan"
+    }
+
+    /// `-design-preview-components-section <name>` opens the component
+    /// gallery at that section; the names are `ComponentGallery.Section`'s.
+    static var componentsSection: ComponentGallery.Section? {
+        UserDefaults.standard.string(forKey: "design-preview-components-section")
+            .flatMap(ComponentGallery.Section.init(rawValue:))
     }
 
     /// `-design-preview-line-diff YES` opens the resolve screen with the
