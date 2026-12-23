@@ -60,6 +60,8 @@ The rules every change keeps: data safety, protocols and formats, security contr
 | [111](111-pull-a-missing-files-newer-version-instead-of-a-deletion.md) | Pull a missing file's newer version instead of recording a deletion | Accepted. | Syncthing |
 | [112](112-macos-13-minimum-for-mac-builds.md) | Require macOS 13 for every Mac build from Go 1.27 on | Accepted. Amends 052 and 071. | Desktop |
 | [113](113-system-certificate-store-with-ssl-cert-file.md) | Keep the system certificate store when SSL_CERT_FILE is set | Accepted. | Relay and helper |
+| [114](114-redesign-beside-the-released-look.md) | Build the redesign beside the released look, behind one switch | Accepted. | App |
+| [115](115-redesign-palette-rules.md) | Draw the redesign in opaque sRGB colors with 4.8:1 for all text | Accepted. | App |
 
 ## Implementation notes
 
