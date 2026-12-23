@@ -4,6 +4,10 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 ## [Unreleased]
 
+### Changed
+
+- Helper releases after 2.0.3 need macOS 13, and 2.0.3 needs macOS 12; on an older Mac the install script says so and changes nothing ([#650](https://github.com/psimaker/vaultsync/pull/650)).
+
 ## [3.1.0] — 2026-12-21
 
 ### Added
