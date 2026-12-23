@@ -1,9 +1,10 @@
 import SwiftUI
 
 #if DEBUG
-/// Every component of `Views/DesignSystem.swift`, and `ExternalLinkButton`,
-/// in each variant and state its API offers, so a change to one is visible on
-/// a single screen. Opened by `-design-preview-screen components`.
+/// Every component of `Views/DesignSystem.swift` and `Views/StatusMarks.swift`,
+/// and `ExternalLinkButton`, in each variant and state its API offers, so a
+/// change to one is visible on a single screen. Opened by
+/// `-design-preview-screen components`.
 struct ComponentGallery: View {
     /// The raw values are the names the launch argument takes; see
     /// `DesignPreviewFixture.componentsSection`.
@@ -13,6 +14,7 @@ struct ComponentGallery: View {
         case cards
         case rows
         case status
+        case marks
         case heroes
         case actionCards = "action-cards"
         case notices
@@ -57,6 +59,7 @@ struct ComponentGallery: View {
         case .cards: CardSamples()
         case .rows: RowSamples()
         case .status: StatusSamples()
+        case .marks: MarkSamples()
         case .heroes: HeroSamples()
         case .actionCards: ActionCardSamples()
         case .notices: NoticeSamples()

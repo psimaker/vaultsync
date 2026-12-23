@@ -85,6 +85,10 @@ struct RedesignContrastTests {
                 Pair(description: "secondary label on the \(ground)", foreground: palette.vaultSecondaryLabel, background: background, floor: 4.8),
                 Pair(description: "accent text on the \(ground)", foreground: palette.vaultAccentText, background: background, floor: 4.8),
             ]
+            // The status line stands on the page and on a surface, not on a wash.
+            pairs += tones.map { tone in
+                Pair(description: "\(tone) text on the \(ground)", foreground: tone.text(in: palette), background: background, floor: 4.8)
+            }
         }
         return pairs + [
             Pair(description: "text on the primary fill", foreground: palette.vaultOnAccent, background: palette.vaultAccentProminent, floor: 4.8),

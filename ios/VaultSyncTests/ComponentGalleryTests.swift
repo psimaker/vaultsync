@@ -28,14 +28,14 @@ struct ComponentGalleryTests {
 
     @Test("Every component of the design system and the external link is in it")
     func showsEveryComponent() throws {
-        let designSystem = try Self.source("Views/DesignSystem.swift")
+        let designSystem = try Self.source("Views/DesignSystem.swift") + Self.source("Views/StatusMarks.swift")
         let views = designSystem.matches(of: /(?m)^struct (\w+)(?:<.+>)?: (?:View|Layout) \{/).map { String($0.1) }
         let styles = designSystem.matches(of: /(?m)^    static (?:func|var) (vault\w*)/).map { String($0.1) }
         let modifiers = designSystem.matches(of: /(?m)^    func (vault\w+)/).map { String($0.1) }
             .filter { !Self.internalModifiers.contains($0) }
-        #expect(views.contains("VaultRow") && styles.contains("vaultLink") && modifiers == ["vaultCard"])
+        #expect(views.contains("VaultRow") && views.contains("StatusLine") && styles.contains("vaultLink") && modifiers == ["vaultCard"])
 
-        let gallery = try ["", "Controls", "Rows", "Status"]
+        let gallery = try ["", "Controls", "Rows", "Status", "Marks"]
             .map { try Self.source("App/ComponentGallery\($0).swift") }
             .joined()
             .split(separator: "\n")
