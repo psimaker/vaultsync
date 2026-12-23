@@ -177,7 +177,7 @@ go build ./cmd/vaultsync-tray && ./vaultsync-tray            # this computer
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/vaultsync-tray
 
 # VaultSync for Mac.app for this Mac (unsigned):
-CGO_CFLAGS="-O2 -g -mmacosx-version-min=12.0" CGO_LDFLAGS="-mmacosx-version-min=12.0" \
+CGO_CFLAGS="-O2 -g -mmacosx-version-min=13.0" CGO_LDFLAGS="-mmacosx-version-min=13.0" \
   go build -o /tmp/vaultsync-tray ./cmd/vaultsync-tray
 CGO_ENABLED=0 go build -o /tmp/vaultsync . && rm -rf /tmp/app && mkdir /tmp/app
 macos/make-app.sh dev /tmp/vaultsync /tmp/vaultsync-tray /tmp/app

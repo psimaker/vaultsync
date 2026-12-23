@@ -6,7 +6,7 @@
 #   test         - Run Go tests
 #
 # Prerequisites:
-#   - Go 1.26+ (brew install go)
+#   - Go 1.27+ (brew install go)
 #   - gomobile (go install golang.org/x/mobile/cmd/gomobile@latest)
 #   - gobind (go install golang.org/x/mobile/cmd/gobind@latest)
 #   - Xcode (xcode-select -s /Applications/Xcode.app/Contents/Developer)

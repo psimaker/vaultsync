@@ -1,6 +1,9 @@
 module github.com/psimaker/vaultsync/hub
 
-go 1.26.12
+go 1.27.5
+
+// Keep the system certificate store when SSL_CERT_FILE is set (decision 113).
+godebug x509sslcertoverrideplatform=0
 
 require (
 	filippo.io/edwards25519 v1.2.0
