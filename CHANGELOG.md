@@ -8,6 +8,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 - On a Mac, the next release of the notification helper needs macOS 13 or later; version 2.0.3 is the last that runs on macOS 12 ([#648](https://github.com/psimaker/vaultsync/pull/648)).
 - VaultSync and the next release of the notification helper are built with Go 1.27.5 ([#648](https://github.com/psimaker/vaultsync/pull/648)).
+- On macOS 12 and older, the install script of the notification helper stops with the reason before any download, and a helper already installed keeps running ([#650](https://github.com/psimaker/vaultsync/pull/650)).
 
 ## [3.1.0] — 2026-12-21
 
