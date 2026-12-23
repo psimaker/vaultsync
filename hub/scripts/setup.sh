@@ -453,6 +453,26 @@ check_macos() {
 	esac
 }
 
+# The last VaultSync for Mac that runs on macOS 12: every release after it is
+# built with a Go version that requires macOS 13.
+LAST_RELEASE_FOR_MACOS_12="0.4.0"
+
+# check_macos_for RELEASE stops on macOS 12 when RELEASE is newer than that,
+# before anything is downloaded, and names the setup of an installed VaultSync
+# for Mac, which keeps running. It refuses only on proof, as check_macos does:
+# a major version of exactly 12 and a release of three plain numbers.
+check_macos_for() {
+	is_release "$1" || return 0
+	version_newer "$1" "$LAST_RELEASE_FOR_MACOS_12" || return 0
+	macos=$(SYSTEM_VERSION_COMPAT=0 sw_vers -productVersion 2>/dev/null) || macos=""
+	[ "${macos%%.*}" = 12 ] || return 0
+	refusal="VaultSync for Mac $1 needs macOS 13 or newer; this Mac has macOS $macos. Nothing was changed."
+	if have_agent=$(installed_agent); then
+		refusal="$refusal To set up a vault with the VaultSync for Mac on this Mac, run: $(sh_quote "$have_agent")$SETUP_ARGS_QUOTED"
+	fi
+	fail "$refusal"
+}
+
 # latest_stable_tag PREFIX prints the newest stable release tagged PREFIX<x.y.z>:
 # no draft, no pre-release, no "-rc" style suffix, compared as versions —
 # GitHub lists releases by their commit date, not by version, and 100 per
@@ -793,6 +813,28 @@ release_of() {
 	printf '%s\n' "$rel"
 }
 
+# plain_agent APP: APP's agent is a plain executable file, and neither the
+# agent nor a folder on the way to it is a link (a link may lead anywhere).
+plain_agent() {
+	for link_part in "$1" "$1/Contents" "$1/Contents/MacOS" "$1/Contents/MacOS/vaultsync"; do
+		[ ! -L "$link_part" ] || return 1
+	done
+	[ -f "$1/Contents/MacOS/vaultsync" ] && [ -x "$1/Contents/MacOS/vaultsync" ]
+}
+
+# installed_agent prints the agent of this account's VaultSync for Mac, looked
+# for in app_dir's order and never run here. It fails when there is none, or
+# when the first one is not VaultSync for Mac or has no plain agent.
+installed_agent() {
+	for d in "$SYSTEM_APPLICATIONS" "$HOME/Applications"; do
+		own_app "$d/$APP_NAME" || continue
+		{ [ "$(bundle_id "$d/$APP_NAME")" = "$APP_ID" ] && plain_agent "$d/$APP_NAME"; } || return 1
+		printf '%s\n' "$d/$APP_NAME/Contents/MacOS/vaultsync"
+		return 0
+	done
+	return 1
+}
+
 # keep_newer_app DIR LINE stops the setup, before anything is set aside,
 # when the VaultSync for Mac at APP may be newer than the download, whose
 # agent said LINE when asked its version (#277, decision 080). A release
@@ -805,17 +847,13 @@ release_of() {
 # line names no release (a development build), or a download whose line
 # names none, has no place in that order: nothing is replaced. An installed
 # app whose agent is no plain executable file or is reached through a link
-# — the app, Contents, Contents/MacOS or the agent itself (never run: a link
-# may lead anywhere) — or whose agent does not run, is replaced as before:
-# nothing runs from it, and the agent's checkApp passes over such an app.
+# (plain_agent; never run), or whose agent does not run, is replaced as
+# before: nothing runs from it, and the agent's checkApp passes over it.
 # The command named for a newer app's own setup carries this run's
 # arguments (SETUP_ARGS_QUOTED).
 keep_newer_app() {
 	have_agent="$APP/Contents/MacOS/vaultsync"
-	for link_part in "$APP" "$APP/Contents" "$APP/Contents/MacOS" "$have_agent"; do
-		[ ! -L "$link_part" ] || return 0
-	done
-	{ [ -f "$have_agent" ] && [ -x "$have_agent" ]; } || return 0
+	plain_agent "$APP" || return 0
 	have_line=$("$have_agent" version 2>/dev/null) || return 0
 	have=$(release_of "$have_line") ||
 		fail "VaultSync for Mac in $1 does not say which release it is (a development build, say), so the setup link cannot tell whether this release is newer — it was not replaced, and nothing was changed. To install this release, move it to the Trash, then run the setup link again."
@@ -1566,9 +1604,31 @@ setup_device() {
 	esac
 	tag=$(latest_stable_tag desktop-v) || tag=""
 	[ -n "$tag" ] || fail "Could not find a VaultSync release for Mac and Linux on GitHub ($REPO). Check your network."
+	set -- setup ${CODE:+--code "$CODE"} "$@"
+	# The same arguments to print: as they are for the dry run's plan, quoted
+	# for sh for the command check_macos_for and keep_newer_app name. A dry run
+	# never prints the pairing code, in any spelling the agent accepts.
+	shown=""
+	SETUP_ARGS_QUOTED=""
+	hide=0
+	for a in "$@"; do
+		if [ "$DRY_RUN" = 1 ]; then
+			if [ "$hide" = 1 ]; then
+				a="<code>"
+				hide=0
+			fi
+			case "$a" in
+				--code | -code) hide=1 ;;
+				--code=* | -code=*) a="${a%%=*}=<code>" ;;
+			esac
+		fi
+		shown="$shown $a"
+		SETUP_ARGS_QUOTED="$SETUP_ARGS_QUOTED $(sh_quote "$a")"
+	done
 	app_asset=""
 	case "$asset" in
 		vaultsync_darwin_*)
+			check_macos_for "${tag#desktop-v}"
 			sums=$(curl -fsSL "https://github.com/$REPO/releases/download/$tag/SHA256SUMS") ||
 				fail "Could not fetch SHA256SUMS for $tag — nothing was installed."
 			candidate="VaultSync_darwin_${asset##*_}.zip"
@@ -1583,12 +1643,6 @@ setup_device() {
 		info "  touches yours. To pair your own Syncthing with your Hub instead, see"
 		info "  https://github.com/$REPO/blob/main/docs/hub.md (vaultsync-hub pair)."
 	fi
-	set -- setup ${CODE:+--code "$CODE"} "$@"
-	# The same arguments, quoted for sh: the command keep_newer_app names.
-	SETUP_ARGS_QUOTED=""
-	for a in "$@"; do
-		SETUP_ARGS_QUOTED="$SETUP_ARGS_QUOTED $(sh_quote "$a")"
-	done
 	if [ "$DRY_RUN" = 1 ]; then
 		program="<temporary folder>/vaultsync"
 		if [ -n "$app_asset" ]; then
@@ -1604,20 +1658,6 @@ setup_device() {
 		else
 			download_binary "$asset" "$tag" "$program" ""
 		fi
-		# Never print the pairing code, in any spelling the agent accepts.
-		shown=""
-		hide=0
-		for a in "$@"; do
-			if [ "$hide" = 1 ]; then
-				a="<code>"
-				hide=0
-			fi
-			case "$a" in
-				--code | -code) hide=1 ;;
-				--code=* | -code=*) a="${a%%=*}=<code>" ;;
-			esac
-			shown="$shown $a"
-		done
 		info "[dry-run] would run: $program$shown"
 		return 0
 	fi
