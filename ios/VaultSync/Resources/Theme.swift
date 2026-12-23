@@ -449,12 +449,14 @@ extension Font {
 
     /// Title of the status hero card.
     static let vaultHeroTitle = Font.title2.weight(.bold)
-    /// Uppercase header above a card group.
-    static let vaultSectionHeader = Font.footnote.weight(.semibold)
+    /// Header above a card group.
+    static let vaultSectionHeader = DesignRevision.current == .classic
+        ? Font.footnote.weight(.semibold)
+        : Font.title3.weight(.bold)
     /// Chip and pill text.
     static let vaultChip = Font.footnote.weight(.semibold)
     /// Button labels.
-    static let vaultButton = Font.body.weight(.semibold)
+    static let vaultButton = Font.body.weight(DesignRevision.current == .classic ? .semibold : .medium)
 }
 
 // MARK: - Tones (#187)
@@ -521,6 +523,25 @@ enum VaultTone: Sendable {
 
 // MARK: - Spacing & radius scale
 
+/// The layout values that differ between the design revisions. The defaults
+/// are the released values.
+struct VaultLayoutValues: Sendable {
+    /// Page side margin and hero-card padding (#187 canvas).
+    var gutter: CGFloat = 20
+    /// List-row minimum height inside a card.
+    var rowMinHeight: CGFloat = 60
+    /// Readable column width on iPad; cards never stretch past it.
+    var readableWidth: CGFloat = 640
+
+    static let classic = VaultLayoutValues()
+    static let next = VaultLayoutValues(gutter: 24, rowMinHeight: 55, readableWidth: 680)
+
+    static let current: VaultLayoutValues = switch DesignRevision.current {
+    case .classic: .classic
+    case .next: .next
+    }
+}
+
 /// 8pt soft grid. Replaces the 14-value padding literal soup.
 enum VaultSpacing {
     static let xxs: CGFloat = 2
@@ -528,8 +549,7 @@ enum VaultSpacing {
     static let s: CGFloat = 8
     static let m: CGFloat = 12
     static let l: CGFloat = 16
-    /// Page side margin and hero-card padding (#187 canvas).
-    static let gutter: CGFloat = 20
+    static let gutter = VaultLayoutValues.current.gutter
     static let xl: CGFloat = 24
 }
 
@@ -544,8 +564,7 @@ enum VaultRadius {
 /// Minimum sizes of the #187 components. Minimums, not fixed heights: every
 /// one of them grows with Dynamic Type.
 enum VaultMetrics {
-    /// List-row minimum height inside a card.
-    static let rowMinHeight: CGFloat = 60
+    static let rowMinHeight = VaultLayoutValues.current.rowMinHeight
     /// Full-width primary / secondary button.
     static let buttonHeight: CGFloat = 50
     /// Compact button (inline actions) — still the 44pt touch minimum.
@@ -554,8 +573,7 @@ enum VaultMetrics {
     static let heroIconSize: CGFloat = 44
     /// Status dot at the end of a row.
     static let statusDotSize: CGFloat = 10
-    /// Readable column width on iPad; cards never stretch past it.
-    static let readableWidth: CGFloat = 640
+    static let readableWidth = VaultLayoutValues.current.readableWidth
 }
 
 // MARK: - Sync status registry

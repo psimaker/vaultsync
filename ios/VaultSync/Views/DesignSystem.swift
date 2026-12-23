@@ -183,9 +183,9 @@ extension View {
 
 // MARK: - Page scaffold (#187)
 
-/// A scrolling page on the vault background: 20pt side margins, 12pt between
-/// cards, and a readable-width column on iPad so cards never stretch across
-/// a 13-inch screen. Navigation chrome (large title, toolbar) stays the
+/// A scrolling page on the vault background: the gutter as side margin, 12pt
+/// between cards, and a readable-width column on iPad so cards never stretch
+/// across a 13-inch screen. Navigation chrome (large title, toolbar) stays the
 /// system's, which keeps Liquid Glass on iOS 26 and classic bars on iOS 18.
 struct VaultPage<Content: View>: View {
     @ViewBuilder var content: Content
@@ -205,7 +205,8 @@ struct VaultPage<Content: View>: View {
     }
 }
 
-/// Uppercase caption above a card group ("NEEDS YOUR DECISION", "VAULTS").
+/// Header above a card group: an uppercase caption in the released look, a
+/// heading in the redesign.
 struct VaultSectionHeader: View {
     let title: String
 
@@ -214,6 +215,13 @@ struct VaultSectionHeader: View {
     }
 
     var body: some View {
+        switch DesignRevision.current {
+        case .classic: classic
+        case .next: next
+        }
+    }
+
+    private var classic: some View {
         Text(title)
             .font(.vaultSectionHeader)
             .textCase(.uppercase)
@@ -224,11 +232,24 @@ struct VaultSectionHeader: View {
             .padding(.top, VaultSpacing.s)
             .accessibilityAddTraits(.isHeader)
     }
+
+    /// 30pt below what comes before and 6pt above its rows, measured to the
+    /// neighbors: the page's own spacing is part of both.
+    private var next: some View {
+        Text(title)
+            .font(.vaultSectionHeader)
+            .foregroundStyle(Color.vaultLabel)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 30 - VaultSpacing.m)
+            .padding(.bottom, 6 - VaultSpacing.m)
+            .accessibilityAddTraits(.isHeader)
+    }
 }
 
-/// A card that stacks its children as rows with hairline dividers between
-/// them. Conditional and `ForEach` children flatten into individual rows, and
-/// a group whose children all resolve to nothing draws no empty card.
+/// Stacks its children as rows with hairline dividers between them: on a
+/// card in the released look; in the redesign directly on the page, or on the
+/// tone's wash. Conditional and `ForEach` children flatten into individual
+/// rows, and a group whose children all resolve to nothing draws nothing.
 struct VaultCardGroup<Content: View>: View {
     var tone: VaultTone?
     @ViewBuilder var content: Content
@@ -241,50 +262,112 @@ struct VaultCardGroup<Content: View>: View {
     var body: some View {
         Group(subviews: content) { rows in
             if !rows.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(rows) { row in
-                        row
-                        if row.id != rows.last?.id {
-                            Rectangle()
-                                .fill(Color.vaultHairline)
-                                .frame(height: 1)
-                                .padding(.horizontal, VaultSpacing.l)
-                                .accessibilityHidden(true)
-                        }
-                    }
+                switch DesignRevision.current {
+                case .classic: card(rows, radius: VaultRadius.card)
+                case .next where tone != nil: card(rows, radius: VaultRadius.button)
+                case .next: stack(rows, dividerInset: 0)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .clipShape(RoundedRectangle(cornerRadius: VaultRadius.card, style: .continuous))
-                .vaultCard(tone: tone)
             }
         }
+        .environment(\.vaultRowInset, tone == nil ? 0 : VaultSpacing.l)
+    }
+
+    private func card(_ rows: SubviewsCollection, radius: CGFloat) -> some View {
+        stack(rows, dividerInset: VaultSpacing.l)
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .vaultCard(tone: tone, radius: radius)
+    }
+
+    private func stack(_ rows: SubviewsCollection, dividerInset: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            ForEach(rows) { row in
+                row
+                if row.id != rows.last?.id {
+                    Rectangle()
+                        .fill(Color.vaultHairline)
+                        .frame(height: 1)
+                        .padding(.horizontal, dividerInset)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// One row in a `VaultCardGroup` (60pt minimum): leading glyph, title,
-/// optional subtitle, trailing accessory. The text pair reads as one
-/// VoiceOver element; a trailing button stays independently focusable.
+private extension EnvironmentValues {
+    /// Side inset of a row in the redesign: none on the page, the wash's
+    /// margin in a toned group.
+    @Entry var vaultRowInset: CGFloat = 0
+    /// Whether the row is the label of a `.vaultRow` button.
+    @Entry var vaultRowIsButton = false
+}
+
+/// The choices a row makes by design revision and state, apart from the view
+/// so that tests can ask for both revisions.
+enum VaultRowRules {
+    static func title(in revision: DesignRevision, isButton: Bool, isEnabled: Bool) -> KeyPath<VaultPalette, Color> {
+        revision == .next && isButton && !isEnabled ? \.vaultSecondaryLabel : \.vaultLabel
+    }
+
+    /// `tint` is the caller's. A disabled row button drops it, so that glyph
+    /// and title are muted together.
+    static func glyph(
+        in revision: DesignRevision, isButton: Bool, isEnabled: Bool, tint: Color? = nil,
+        palette: VaultPalette = .current
+    ) -> Color {
+        if revision == .next, isButton, !isEnabled { return palette.vaultSecondaryLabel }
+        if let tint { return tint }
+        if revision == .classic { return palette.vaultAccent }
+        return isButton ? palette.vaultAccentText : palette.vaultSecondaryLabel
+    }
+
+    /// Whether the value moves from the trailing edge to a line of its own.
+    static func stacksValue(in revision: DesignRevision, isAccessibilitySize: Bool) -> Bool {
+        revision == .next && isAccessibilitySize
+    }
+
+    /// The width of a value at the trailing edge: what it needs, at most 43 %
+    /// of the row.
+    static func valueWidth(ideal: CGFloat, in row: CGFloat) -> CGFloat {
+        min(ideal, row * 0.43)
+    }
+}
+
+/// One row in a `VaultCardGroup`: leading glyph, title, optional subtitle and
+/// value, trailing accessory. The text pair reads as one VoiceOver element; a
+/// trailing button stays independently focusable.
 struct VaultRow<Trailing: View>: View {
     let title: String
     var subtitle: String?
+    /// A short fact at the trailing edge ("310 notes"), before `trailing`.
+    var value: String?
     var systemImage: String?
-    var iconTint: Color
+    /// Without a tint of its own the glyph takes the one of `VaultRowRules`.
+    var iconTint: Color?
     var monospacedSubtitle: Bool
     /// A spinner replaces the glyph (e.g. a device reconnecting).
     var busy: Bool
     @ViewBuilder var trailing: Trailing
 
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.vaultRowIsButton) private var isButton
+    @Environment(\.vaultRowInset) private var inset
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     init(
         _ title: String,
         subtitle: String? = nil,
+        value: String? = nil,
         systemImage: String? = nil,
-        iconTint: Color = .vaultAccent,
+        iconTint: Color? = nil,
         monospacedSubtitle: Bool = false,
         busy: Bool = false,
         @ViewBuilder trailing: () -> Trailing = { EmptyView() }
     ) {
         self.title = title
         self.subtitle = subtitle
+        self.value = value
         self.systemImage = systemImage
         self.iconTint = iconTint
         self.monospacedSubtitle = monospacedSubtitle
@@ -293,18 +376,15 @@ struct VaultRow<Trailing: View>: View {
     }
 
     var body: some View {
+        switch DesignRevision.current {
+        case .classic: classic
+        case .next: next
+        }
+    }
+
+    private var classic: some View {
         HStack(spacing: VaultSpacing.m) {
-            if busy {
-                ProgressView()
-                    .vaultLeadingSlot()
-                    .accessibilityHidden(true)
-            } else if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.title3)
-                    .foregroundStyle(iconTint)
-                    .vaultLeadingSlot()
-                    .accessibilityHidden(true)
-            }
+            leadingGlyph
             VStack(alignment: .leading, spacing: VaultSpacing.xxs) {
                 Text(title)
                     .font(.body)
@@ -321,12 +401,103 @@ struct VaultRow<Trailing: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            valueText
             trailing
         }
         .padding(.horizontal, VaultSpacing.l)
         .padding(.vertical, 10)
         .frame(minHeight: VaultMetrics.rowMinHeight)
         .contentShape(Rectangle())
+    }
+
+    private var next: some View {
+        let stacksValue = VaultRowRules.stacksValue(in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        let titleColor = VaultRowRules.title(in: .next, isButton: isButton, isEnabled: isEnabled)
+        return HStack(spacing: VaultSpacing.m) {
+            VaultRowValueLayout {
+                HStack(spacing: VaultSpacing.m) {
+                    leadingGlyph
+                    VStack(alignment: .leading, spacing: VaultSpacing.xs) {
+                        Text(title)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(VaultPalette.current[keyPath: titleColor])
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(monospacedSubtitle ? .vaultMono(.subheadline) : .subheadline)
+                                .foregroundStyle(Color.vaultSecondaryLabel)
+                        }
+                        if stacksValue { valueText }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !stacksValue {
+                    valueText
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            trailing
+        }
+        .padding(.horizontal, inset)
+        .padding(.vertical, 14)
+        .frame(minHeight: VaultMetrics.rowMinHeight)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var leadingGlyph: some View {
+        if busy {
+            ProgressView()
+                .vaultLeadingSlot()
+                .accessibilityHidden(true)
+        } else if let systemImage {
+            Image(systemName: systemImage)
+                .font(.title3)
+                .foregroundStyle(VaultRowRules.glyph(
+                    in: .current, isButton: isButton, isEnabled: isEnabled, tint: iconTint
+                ))
+                .vaultLeadingSlot()
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var valueText: some View {
+        if let value {
+            Text(value)
+                .font(.subheadline)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+        }
+    }
+}
+
+/// A row's glyph and texts, and its value at the trailing edge; both wrap
+/// within their widths.
+private struct VaultRowValueLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = proposals(for: proposal.width, subviews).enumerated().map { subviews[$0].sizeThatFits($1) }
+        let needed = sizes.map(\.width).reduce(0, +) + VaultSpacing.m * CGFloat(max(sizes.count - 1, 0))
+        return CGSize(width: proposal.width ?? needed, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, proposal) in proposals(for: bounds.width, subviews).enumerated() {
+            let isValue = index > 0
+            subviews[index].place(
+                at: CGPoint(x: isValue ? bounds.maxX : bounds.minX, y: bounds.midY),
+                anchor: isValue ? .trailing : .leading,
+                proposal: proposal
+            )
+        }
+    }
+
+    private func proposals(for width: CGFloat?, _ subviews: Subviews) -> [ProposedViewSize] {
+        guard let width, subviews.count == 2 else {
+            return subviews.map { _ in ProposedViewSize(width: width, height: nil) }
+        }
+        let value = VaultRowRules.valueWidth(ideal: subviews[1].sizeThatFits(.unspecified).width, in: width)
+        return [max(width - value - VaultSpacing.m, 0), value].map { ProposedViewSize(width: $0, height: nil) }
     }
 }
 
@@ -354,7 +525,7 @@ extension View {
 struct VaultChevron: View {
     var body: some View {
         Image(systemName: "chevron.right")
-            .font(.footnote.weight(.semibold))
+            .font(.footnote.weight(DesignRevision.current == .classic ? .semibold : .medium))
             .foregroundStyle(Color.vaultSecondaryLabel)
             .accessibilityHidden(true)
     }
@@ -581,6 +752,13 @@ struct VaultNotice: View {
     var tone: VaultTone = .info
 
     var body: some View {
+        switch DesignRevision.current {
+        case .classic: classic
+        case .next: next
+        }
+    }
+
+    private var classic: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: systemImage)
                 .foregroundStyle(tone.tint)
@@ -596,10 +774,27 @@ struct VaultNotice: View {
         .vaultCard(tone: tone, radius: VaultRadius.button)
         .accessibilityElement(children: .combine)
     }
+
+    private var next: some View {
+        HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.s) {
+            Image(systemName: systemImage)
+                .foregroundStyle(tone.tint)
+                .accessibilityHidden(true)
+            Text(text)
+                .foregroundStyle(Color.vaultLabel)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.callout)
+        .padding(14)
+        .vaultCard(tone: tone, radius: VaultRadius.button)
+        .accessibilityElement(children: .combine)
+    }
 }
 
-/// Designed empty / gone state inside a card: accent well, title, optional
-/// message, optional actions.
+/// Designed empty / gone state: glyph, title, optional message, optional
+/// actions. Centered in a card in the released look, at the page's leading
+/// edge in the redesign.
 struct VaultEmptyState<Actions: View>: View {
     let systemImage: String
     let title: String
@@ -619,6 +814,13 @@ struct VaultEmptyState<Actions: View>: View {
     }
 
     var body: some View {
+        switch DesignRevision.current {
+        case .classic: classic
+        case .next: next
+        }
+    }
+
+    private var classic: some View {
         VStack(spacing: VaultSpacing.m) {
             Image(systemName: systemImage)
                 .font(.title2)
@@ -645,17 +847,43 @@ struct VaultEmptyState<Actions: View>: View {
         .frame(maxWidth: .infinity)
         .vaultCard()
     }
+
+    private var next: some View {
+        VStack(alignment: .leading, spacing: VaultSpacing.m) {
+            Image(systemName: systemImage)
+                .font(.title2)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: VaultSpacing.s) {
+                Text(title)
+                    .font(.vaultSectionHeader)
+                    .foregroundStyle(Color.vaultLabel)
+                if let message {
+                    Text(message)
+                        .font(.callout)
+                        .foregroundStyle(Color.vaultSecondaryLabel)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            actions
+        }
+        .padding(.vertical, VaultSpacing.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }
 
-/// Two or three buttons side by side, stacked once Dynamic Type reaches the
-/// accessibility sizes so no label gets squeezed into a sliver.
+/// Two or three buttons: one per line in the redesign; in the released look
+/// side by side, stacked once Dynamic Type reaches the accessibility sizes so
+/// no label gets squeezed into a sliver.
 struct VaultButtonRow<Content: View>: View {
     @ViewBuilder var content: Content
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
+        let stacks = VaultButtonStyle.stacks(in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        let layout = stacks
             ? AnyLayout(VStackLayout(spacing: VaultSpacing.s))
             : AnyLayout(HStackLayout(alignment: .top, spacing: VaultSpacing.s))
         layout {
@@ -666,9 +894,9 @@ struct VaultButtonRow<Content: View>: View {
 
 // MARK: - Buttons (#187)
 
-/// Full-width rounded buttons from the canvas: `.primary` (deep teal),
-/// `.tinted` (teal wash), `.neutral` (slate wash), `.destructive` (error
-/// wash). Heights are minimums, so labels grow with Dynamic Type.
+/// Full-width rounded buttons: `.primary` is filled; `.tinted`, `.neutral` and
+/// `.destructive` lie on a wash in the released look and have no fill in the
+/// redesign. Heights are minimums, so labels grow with Dynamic Type.
 struct VaultButtonStyle: ButtonStyle {
     enum Kind {
         case primary
@@ -698,7 +926,9 @@ struct VaultButtonStyle: ButtonStyle {
             )
             .background(background, in: RoundedRectangle(cornerRadius: VaultRadius.button, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: VaultRadius.button, style: .continuous))
-            .opacity(Self.opacity(isEnabled: isEnabled, busy: busy, isPressed: configuration.isPressed))
+            .opacity(Self.opacity(
+                of: kind, in: .current, isEnabled: isEnabled, busy: busy, isPressed: configuration.isPressed
+            ))
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 
@@ -706,28 +936,55 @@ struct VaultButtonStyle: ButtonStyle {
     /// A busy one is disabled by its caller but drawn at full strength: its
     /// spinner and text are the only sign that something runs, and dimmed
     /// they fell to about 1.3:1 on the fill (#354).
-    static func opacity(isEnabled: Bool, busy: Bool, isPressed: Bool) -> Double {
+    nonisolated static func opacity(isEnabled: Bool, busy: Bool, isPressed: Bool) -> Double {
         if busy { return 1 }
         guard isEnabled else { return 0.4 }
         return isPressed ? 0.7 : 1
     }
 
-    private var foreground: Color {
+    /// A button without a fill is not dimmed: the color of its label shows
+    /// that it is disabled.
+    nonisolated static func opacity(
+        of kind: Kind, in revision: DesignRevision, isEnabled: Bool, busy: Bool, isPressed: Bool
+    ) -> Double {
+        let dims = fill(of: kind, in: revision) != nil
+        return opacity(isEnabled: isEnabled || !dims, busy: busy, isPressed: isPressed)
+    }
+
+    nonisolated static func label(
+        of kind: Kind, in revision: DesignRevision, isEnabled: Bool, busy: Bool
+    ) -> KeyPath<VaultPalette, Color> {
+        let hasFill = fill(of: kind, in: revision) != nil
+        if !hasFill, !isEnabled, !busy { return \.vaultSecondaryLabel }
         switch kind {
-        case .primary: return .vaultOnAccent
-        case .tinted: return .vaultAccentText
-        case .neutral: return .vaultLabel
-        case .destructive: return .statusErrorText
+        case .primary: return \.vaultOnAccent
+        case .tinted: return \.vaultAccentText
+        case .neutral: return hasFill ? \.vaultLabel : \.vaultAccentText
+        case .destructive: return \.statusErrorText
         }
     }
 
-    private var background: Color {
-        switch kind {
-        case .primary: return .vaultAccentProminent
-        case .tinted: return .vaultAccentFill
-        case .neutral: return .vaultNeutralFill
-        case .destructive: return .statusErrorFill
+    nonisolated static func fill(of kind: Kind, in revision: DesignRevision) -> KeyPath<VaultPalette, Color>? {
+        switch (kind, revision) {
+        case (.primary, _): return \.vaultAccentProminent
+        case (_, .next): return nil
+        case (.tinted, .classic): return \.vaultAccentFill
+        case (.neutral, .classic): return \.vaultNeutralFill
+        case (.destructive, .classic): return \.statusErrorFill
         }
+    }
+
+    /// Whether the buttons of a `VaultButtonRow` stand one below the other.
+    nonisolated static func stacks(in revision: DesignRevision, isAccessibilitySize: Bool) -> Bool {
+        revision == .next || isAccessibilitySize
+    }
+
+    private var foreground: Color {
+        VaultPalette.current[keyPath: Self.label(of: kind, in: .current, isEnabled: isEnabled, busy: busy)]
+    }
+
+    private var background: Color {
+        Self.fill(of: kind, in: .current).map { VaultPalette.current[keyPath: $0] } ?? .clear
     }
 }
 
@@ -740,13 +997,19 @@ extension ButtonStyle where Self == VaultButtonStyle {
 /// Inline text action ("Review", "How is this private?"): accent text with
 /// the 44pt touch minimum.
 struct VaultLinkButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.vaultAccentText)
+            .font(DesignRevision.current == .classic ? .subheadline.weight(.semibold) : .body.weight(.medium))
+            .foregroundStyle(VaultPalette.current[keyPath: Self.label(in: .current, isEnabled: isEnabled)])
             .frame(minHeight: VaultMetrics.compactButtonHeight)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+
+    nonisolated static func label(in revision: DesignRevision, isEnabled: Bool) -> KeyPath<VaultPalette, Color> {
+        revision == .next && !isEnabled ? \.vaultSecondaryLabel : \.vaultAccentText
     }
 }
 
@@ -754,13 +1017,31 @@ extension ButtonStyle where Self == VaultLinkButtonStyle {
     static var vaultLink: VaultLinkButtonStyle { VaultLinkButtonStyle() }
 }
 
-/// Tappable card row (navigation or action): a slate press highlight across
-/// the full row, clipped by the card's corners.
+/// Tappable card row (navigation or action): a press highlight across the
+/// full row, clipped by the corners of a card or wash.
 struct VaultRowButtonStyle: ButtonStyle {
+    @Environment(\.vaultRowInset) private var rowInset
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color.vaultNeutralFill : Color.clear)
-            .contentShape(Rectangle())
+        let highlight = configuration.isPressed ? Color.vaultNeutralFill : Color.clear
+        switch DesignRevision.current {
+        case .classic:
+            configuration.label
+                .background(highlight)
+                .contentShape(Rectangle())
+        case .next:
+            // On the page the text starts at the row's edge, so the highlight
+            // reaches past it into the page margin.
+            let reach: CGFloat = rowInset == 0 ? 10 : 0
+            configuration.label
+                .environment(\.vaultRowIsButton, true)
+                .background {
+                    RoundedRectangle(cornerRadius: reach == 0 ? 0 : VaultRadius.control, style: .continuous)
+                        .fill(highlight)
+                        .padding(.horizontal, -reach)
+                }
+                .contentShape(Rectangle())
+        }
     }
 }
 
@@ -779,18 +1060,18 @@ extension View {
             .background(Color.vaultBackground.ignoresSafeArea())
     }
 
-    /// Gives the rows of a system `List`/`Form` the card surface (#201).
+    /// Gives the rows of a system `List`/`Form` the card surface (#201), or
+    /// the page ground in the redesign, whose rows lie on the page.
     /// The system row is `#1C1C1E` in dark, next to `#171D20` cards on
     /// every other screen. `listRowBackground` is a row trait: it acts on
     /// the rows and sections it is applied to, never on the `List` itself.
     func vaultListRows() -> some View {
-        listRowBackground(Color.vaultSurface)
+        listRowBackground(DesignRevision.current == .classic ? Color.vaultSurface : Color.vaultBackground)
     }
 }
 
-/// A system `List` on the vault page with card-surface rows (#201): for the
-/// secondary screens that keep system rows (filters, diagnostics, setup
-/// guides, the activity log).
+/// A system `List` on the vault page (#201): for the secondary screens that
+/// keep system rows (filters, diagnostics, setup guides, the activity log).
 struct VaultList<Content: View>: View {
     @ViewBuilder var content: Content
 
