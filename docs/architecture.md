@@ -21,7 +21,7 @@ VaultSync embeds Syncthing's Go reference implementation as an iOS library via g
 
 - **Foreground** — Syncthing runs unrestricted and syncs continuously. On iOS it runs no filesystem watcher (decision 110): VaultSync rescans every vault when it returns after five seconds or more away and on request (pull to refresh, the widget, the sync link), and each vault is rescanned about once a minute.
 - **Background** — `BGAppRefreshTask` (requested ~15 min out; iOS decides the actual timing) + `BGProcessingTask` (overnight catch-up: multi-minute budget while charging with network) + `BGContinuedProcessingTask` (iOS 26+, longer runtime for user-initiated tasks). A ~30s grace window after backgrounding lets in-flight work finish. Who owns the engine between the scene and a background run is one claimed state (`SyncLifecycleState`): a background stop is claimed before it runs, adoption is refused meanwhile, and a manager without the claim never restarts a stopped engine (decision 040).
-- **Background Sync (VaultSync Plus)** — optional. After a change on the server, the notification helper asks the relay to send an APNs silent push; VaultSync syncs in the background once iOS delivers it, usually within moments. iOS decides when. See [relay-spec.md](relay-spec.md).
+- **Background Sync (VaultSync Plus)** — optional. After a change on the server, the notification helper asks the relay to send an APNs silent push; VaultSync syncs in the background once iOS delivers it. iOS decides whether and when the app runs. See [relay-spec.md](relay-spec.md).
 
 VaultSync is intentionally **asymmetric**:
 
