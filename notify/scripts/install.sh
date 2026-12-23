@@ -324,27 +324,23 @@ version_newer() {
 	[ "$a3" -gt "$b3" ]
 }
 
-# The last helper release that runs on macOS 12, the oldest macOS its Go
-# version supports. Every release after it is built with a Go version that
-# requires macOS 13.
+# The last helper release that runs on macOS 12: every release after it is
+# built with a Go version that requires macOS 13.
 LAST_RELEASE_FOR_MACOS_12="2.0.3"
 
-# check_macos RELEASE stops on a Mac too old for RELEASE, before a binary that
-# cannot start replaces one that runs. It refuses only on proof: a version it
+# check_macos RELEASE stops on macOS 12 and older when RELEASE is newer than
+# that, before a binary that cannot start replaces one that runs. A version it
 # cannot read, or 10.16 (macOS 11 and later in compatibility mode), goes on.
 check_macos() {
 	is_release "$1" || return 0
+	version_newer "$1" "$LAST_RELEASE_FOR_MACOS_12" || return 0
 	macos=$(SYSTEM_VERSION_COMPAT=0 sw_vers -productVersion 2>/dev/null) || macos=""
 	case "$macos" in
 		10.16 | 10.16.*) return 0 ;;
 	esac
-	needed=12
-	if version_newer "$1" "$LAST_RELEASE_FOR_MACOS_12"; then
-		needed=13
-	fi
-	case "$needed:${macos%%.*}" in
-		1[23]:1[01] | 13:12)
-			fail "vaultsync-notify $1 needs macOS $needed or newer; this Mac has macOS $macos. Nothing was changed."
+	case "${macos%%.*}" in
+		1[012])
+			fail "vaultsync-notify $1 needs macOS 13 or newer; this Mac has macOS $macos. Nothing was changed; a helper already installed keeps running."
 			;;
 	esac
 }

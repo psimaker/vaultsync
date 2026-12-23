@@ -216,28 +216,26 @@ $out"
 	printf '%s\n' "$out" | grep -q "would download: .*/notify-v$3/vaultsync-notify_" || fail "the installer does not plan $3 on macOS '$2':
 $out"
 }
-stopped() { # NEEDED MACOS RELEASE: the last output is the refusal, after the release lookup and nothing else
-	[ "$(printf '%s\n' "$out" | tail -1)" = "ERROR: vaultsync-notify $3 needs macOS $1 or newer; this Mac has macOS $2. Nothing was changed." ] ||
-		fail "the refusal of $3 on macOS $2 does not say why:
+stopped() { # MACOS RELEASE: the last output is the refusal, after the release lookup and nothing else
+	[ "$(printf '%s\n' "$out" | tail -1)" = "ERROR: vaultsync-notify $2 needs macOS 13 or newer; this Mac has macOS $1. Nothing was changed; a helper already installed keeps running." ] ||
+		fail "the refusal of $2 on macOS $1 does not say why:
 $out"
-	[ -s "$LOOKUPS" ] || fail "$3 was refused without a release lookup"
-	[ ! -e "$VIOLATIONS" ] || fail "more than the release lookup ran before the refusal of $3 on macOS $2: $(cat "$VIOLATIONS")"
+	[ -s "$LOOKUPS" ] || fail "$2 was refused without a release lookup"
+	[ ! -e "$VIOLATIONS" ] || fail "more than the release lookup ran before the refusal of $2 on macOS $1: $(cat "$VIOLATIONS")"
 	rm -f "$LOOKUPS"
 }
-refused() { # NEEDED MACOS RELEASE [ENV=VALUE…]: a dry run and a real run both stop
-	needed=$1
-	shift
+refused() { # MACOS RELEASE [ENV=VALUE…]: a dry run and a real run both stop
 	rm -f "$LOOKUPS"
 	if out=$(mac_install "$MAC_PATH" "$@" sh "$INSTALL_SH" --dry-run 2>&1); then
 		fail "a dry run plans $2 on macOS $1:
 $out"
 	fi
-	stopped "$needed" "$1" "$2"
+	stopped "$1" "$2"
 	if out=$(mac_install "$MAC_PATH" "$@" sh "$INSTALL_SH" 2>&1); then
 		fail "the installer installs $2 on macOS $1:
 $out"
 	fi
-	stopped "$needed" "$1" "$2"
+	stopped "$1" "$2"
 }
 
 # An older helper is in place: a refused run neither runs nor replaces it.
@@ -245,23 +243,19 @@ mkdir -p "$SANDBOX/home/.local/bin"
 printf '#!/bin/sh\necho "old helper $*" >>"%s"\n' "$VIOLATIONS" >"$SANDBOX/home/.local/bin/vaultsync-notify"
 chmod 755 "$SANDBOX/home/.local/bin/vaultsync-notify"
 cp "$SANDBOX/home/.local/bin/vaultsync-notify" "$SANDBOX/results/old-helper"
-for v in 12 12.0 12.7.6 11.7.10 10.15.7; do
+for v in 12 12.0 12.7.6 11 11.7.10 10.15.7; do
 	for r in 2.0.4 2.0.10 2.1.0 3.0.0 10.0.0; do
-		refused 13 "$v" "$r"
+		refused "$v" "$r"
 	done
 done
-for v in 11 11.7.10 10.15.7; do
-	refused 12 "$v" 2.0.3
-	refused 12 "$v" 2.0.2
-done
 # An exported SYSTEM_VERSION_COMPAT=1 does not hide the version.
-refused 13 12.7.6 2.1.0 SYSTEM_VERSION_COMPAT=1
+refused 12.7.6 2.1.0 SYSTEM_VERSION_COMPAT=1
 cmp -s "$SANDBOX/home/.local/bin/vaultsync-notify" "$SANDBOX/results/old-helper" || fail "a refused run changed the installed helper"
 rm -r "$SANDBOX/home/.local"
 [ "$BEFORE" = "$(snapshot)" ] || fail "a refused run created or removed files: $(snapshot)"
-pass "on macOS 12 and older a helper release after 2.0.3 is refused before the download, on macOS 11 and older any release"
+pass "on macOS 12 and older a helper release after 2.0.3 is refused before the download"
 
-for v in 12 12.0 12.7.6; do
+for v in 12 12.0 12.7.6 11 11.7.10 10.15.7; do
 	for r in 2.0.3 2.0.2 1.99.99; do
 		goes_on "$MAC_PATH" "$v" "$r"
 	done
@@ -276,7 +270,7 @@ done
 goes_on "$MAC_PATH" 12.7.6 2.1.0 FAKE_MACOS_FAILS=1
 goes_on "$SANDBOX/mac-bin:$SANDBOX/bin:/usr/bin:/bin" "none" 2.1.0
 goes_on "$MAC_PATH" 11.7.10 2.1.0 FAKE_OS=Linux VAULTSYNC_NOTIFY_MODE=binary
-pass "2.0.3 installs on macOS 12, a newer release on macOS 13 and wherever the version is no proof"
+pass "a release up to 2.0.3 is not refused, nor a newer one on macOS 13 or wherever the version is no proof"
 
 # The comparison itself, for pairs the release the installer names cannot show.
 eval "$(sed -n -e '/^is_release() {/,/^}/p' -e '/^version_newer() {/,/^}/p' "$INSTALL_SH")"
