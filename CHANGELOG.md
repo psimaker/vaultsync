@@ -10,6 +10,10 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - VaultSync and the next release of the notification helper are built with Go 1.27.5 ([#648](https://github.com/psimaker/vaultsync/pull/648)).
 - On macOS 12 and older, the install script of the notification helper stops with the reason before any download, and a helper already installed keeps running ([#650](https://github.com/psimaker/vaultsync/pull/650)).
 
+### Fixed
+
+- A tap on one action in Controlled Diagnostics no longer also runs the other actions of that pairing, such as removing it ([#663](https://github.com/psimaker/vaultsync/issues/663)).
+
 ## [3.1.0] — 2026-12-21
 
 ### Added

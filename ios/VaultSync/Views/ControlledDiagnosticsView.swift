@@ -213,6 +213,9 @@ struct ControlledDiagnosticsView: View {
                 )
             }
         }
+        // One tap on a list row runs every button in it that has no style of
+        // its own. Set here, the style also holds for a button added later.
+        .buttonStyle(PairingActionStyle())
         // In a list row the longest button would be cut to one line.
         .fixedSize(horizontal: false, vertical: DesignRevision.current == .next)
         .padding(.vertical, VaultSpacing.xs)
@@ -770,6 +773,17 @@ struct ControlledDiagnosticsView: View {
         case .protectedDataUnavailable: return L10n.tr("Unlock this device to use protected diagnostics credentials.")
         case .recoveryRequired: return L10n.tr("Re-pair required. Surviving credentials are never trusted automatically.")
         }
+    }
+}
+
+/// Draws an action as the list row drew it. The borderless style alone would
+/// center a label that wraps, and an alignment set outside of it has no effect.
+private struct PairingActionStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label.multilineTextAlignment(.leading)
+        }
+        .buttonStyle(.borderless)
     }
 }
 
