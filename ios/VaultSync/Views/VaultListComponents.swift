@@ -143,6 +143,35 @@ struct VaultToggleLayout: ViewModifier {
     }
 }
 
+/// A plain fact with a symbol, which asks for nothing.
+struct VaultListFact: View {
+    let text: String
+    let systemImage: String
+
+    init(_ text: String, systemImage: String) {
+        self.text = text
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        switch DesignRevision.current {
+        case .classic:
+            Label(text, systemImage: systemImage)
+        case .next:
+            GlyphBesideText {
+                Image(systemName: systemImage)
+                    .foregroundStyle(Color.vaultSecondaryLabel)
+                    .vaultLeadingSlot()
+                    .accessibilityHidden(true)
+                Text(text)
+                    .foregroundStyle(Color.vaultLabel)
+            }
+            .accessibilityElement(children: .combine)
+            .listRowSeparator(.hidden)
+        }
+    }
+}
+
 /// A state in a list: a tinted label in the released look, a mark and a word
 /// in the redesign.
 struct VaultListStatus: View {
@@ -152,6 +181,8 @@ struct VaultListStatus: View {
     let tone: VaultTone
     /// The released label's text style, where it is not the row's.
     var releasedFont: Font?
+    /// The redesign's mark, where it is not the tone's.
+    var mark: VaultMark?
 
     var body: some View {
         switch DesignRevision.current {
@@ -162,7 +193,7 @@ struct VaultListStatus: View {
                 label
             }
         case .next:
-            VaultListStatusLine(glyph: .mark(Self.mark(of: tone)), text: text, tone: tone)
+            VaultListStatusLine(glyph: .mark(mark ?? Self.mark(of: tone)), text: text, tone: tone)
                 .listRowSeparator(.hidden)
         }
     }
@@ -274,6 +305,15 @@ extension View {
             buttonStyle(.vault(kind, compact: kind != .primary))
                 .padding(.horizontal, kind == .primary ? 0 : -14)
                 .listRowSeparator(.hidden)
+        }
+    }
+
+    /// A text field the released look draws without a frame.
+    @ViewBuilder
+    func vaultListField() -> some View {
+        switch DesignRevision.current {
+        case .classic: self
+        case .next: vaultField().listRowSeparator(.hidden)
         }
     }
 }
