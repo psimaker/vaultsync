@@ -832,7 +832,7 @@ struct ContentView: View {
             addHubRequest = AddHubRequest(previewModel: DesignPreviewFixture.hubPairingModel(syncthingManager: syncthingManager))
         case .components:
             uiAuditDetailFixture = .components
-        case .pendingShares, .ignoredShares, .syncIssues:
+        case .pendingShares, .ignoredShares, .syncIssues, .activity, .activityEmpty:
             uiAuditDetailFixture = .states
         }
     }

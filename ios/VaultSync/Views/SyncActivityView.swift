@@ -3,7 +3,76 @@ import SwiftUI
 struct SyncActivityView: View {
     let events: [SyncEventItem]
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
+        Group {
+            switch DesignRevision.current {
+            case .classic: classic
+            case .next: next
+            }
+        }
+        .navigationTitle("Sync Activity")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var next: some View {
+        VaultPage {
+            if events.isEmpty {
+                VaultEmptyState(
+                    systemImage: "clock.arrow.circlepath",
+                    title: L10n.tr("No Activity Yet"),
+                    message: L10n.tr("Recent scan, sync, connection, and error events will appear here.")
+                )
+            } else {
+                VaultCardGroup {
+                    ForEach(events, content: row)
+                }
+            }
+        }
+    }
+
+    /// By hand and not a `VaultRow`: the time keeps counting, which only a
+    /// text of its own can do.
+    private func row(_ event: SyncEventItem) -> some View {
+        GlyphBesideText {
+            glyph(event)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: VaultSpacing.xs) {
+                Text(event.title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Color.vaultLabel)
+                Group {
+                    if !event.detail.isEmpty {
+                        Text(event.detail)
+                    }
+                    Text(event.date, style: .relative)
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 14)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Beside the texts all glyphs share a column; above them each starts at
+    /// the page's margin.
+    @ViewBuilder
+    private func glyph(_ event: SyncEventItem) -> some View {
+        let symbol = Image(systemName: event.symbolName.symbolName(in: .next))
+            .font(.title3)
+            .foregroundStyle(event.isError ? Color.statusError : Color.vaultSecondaryLabel)
+        if dynamicTypeSize.isAccessibilitySize {
+            symbol
+        } else {
+            symbol.vaultLeadingSlot()
+        }
+    }
+
+    private var classic: some View {
         VaultList {
             if events.isEmpty {
                 ContentUnavailableView(
@@ -39,7 +108,5 @@ struct SyncActivityView: View {
                 }
             }
         }
-        .navigationTitle("Sync Activity")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

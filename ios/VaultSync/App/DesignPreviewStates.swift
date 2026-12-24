@@ -1,7 +1,8 @@
 import SwiftUI
 
 #if DEBUG
-/// States of the home screen that no other preview screen reaches, for `DesignPreviewFixture`.
+/// States of the home screen and the activity log that no other preview
+/// screen reaches, for `DesignPreviewFixture`.
 extension DesignPreviewFixture {
     /// Changes the seeded state for the screens that show the real home screen.
     @MainActor
@@ -63,6 +64,21 @@ extension DesignPreviewFixture {
             deviceID: nil
         )
     }
+
+    /// Long ago, so that the relative times do not count up on the screen.
+    static let events: [SyncEventItem] = ([
+        (.fileSynced, "File synced", "Daily/2026-10-05.md"),
+        (.syncCompleted, "Sync completed", "Notes"),
+        (.scanCompleted, "Scan completed", ""),
+        (.deviceConnected, "Device connected", "Home Server"),
+        (.deviceDisconnected, "Device disconnected", "iPad"),
+        (.fileError, "Failed to sync file", "Projects/Research Archive and Reading Notes for the Autumn Term.md"),
+    ] as [(SyncEventItem.Kind, String, String)]).enumerated().map { index, event in
+        SyncEventItem(
+            id: index, kind: event.0, date: Date(timeIntervalSinceNow: -86_400 * 400), title: event.1, detail: event.2,
+            folderID: nil, deviceID: nil, filePath: nil
+        )
+    }
 }
 
 /// The views of the home screen that take their state as parameters, in every
@@ -73,6 +89,8 @@ struct DesignPreviewStates: View {
 
     var body: some View {
         switch screen {
+        case .activity: SyncActivityView(events: DesignPreviewFixture.events)
+        case .activityEmpty: SyncActivityView(events: [])
         case .syncIssues: page { issues }
         case .ignoredShares: page { shares([], ignored: ["Old Archive", "Photos"], unreadable: true) }
         default: page { shares(["Letters", "Recipes", "Travel", "Garden"], ignored: []) }

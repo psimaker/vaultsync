@@ -99,6 +99,8 @@ enum DesignPreviewFixture {
         case pendingShares = "pending-shares"
         case ignoredShares = "ignored-shares"
         case syncIssues = "sync-issues"
+        case activity
+        case activityEmpty = "activity-empty"
     }
 
     /// The Add Hub step a design-preview run shows. Besides the steps named
