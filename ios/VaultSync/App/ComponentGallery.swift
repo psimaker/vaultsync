@@ -95,7 +95,7 @@ enum GalleryText {
 }
 
 extension VaultTone {
-    static let galleryCases: [VaultTone] = [.neutral, .accent, .success, .starting, .attention, .error, .info]
+    static let galleryCases: [VaultTone] = [.neutral, .accent, .success, .starting, .attention, .error, .info, .inactive]
 
     /// A switch, so a new tone does not compile until it has a name here; it
     /// then belongs in `galleryCases` too.
@@ -108,6 +108,7 @@ extension VaultTone {
         case .attention: "Attention"
         case .error: "Error"
         case .info: "Info"
+        case .inactive: "Inactive"
         }
     }
 }

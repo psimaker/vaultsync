@@ -277,6 +277,8 @@ struct VaultPalette: Sendable {
     )
     /// Paused / offline / inactive.
     var statusInactive = Color.secondary
+    /// The tone of "Paused", offline and inactive.
+    var pausedTone = VaultTone.neutral
 
     // MARK: Status washes and text on washes (#187)
     //
@@ -386,6 +388,7 @@ extension VaultPalette {
             statusError: error.color(increasedContrast: errorText),
             statusInfo: info.color(increasedContrast: infoText),
             statusInactive: inactive.color(increasedContrast: inactiveText),
+            pausedTone: .inactive,
             statusSuccessFill: successWash.color(),
             statusStartingFill: inactiveWash.color(),
             statusAttentionFill: attentionWash.color(),
@@ -483,6 +486,8 @@ enum VaultTone: Sendable {
     case attention
     case error
     case info
+    /// Only the redesign uses it.
+    case inactive
 
     /// Glyphs and dots.
     var tint: Color { tint(in: .current) }
@@ -502,6 +507,7 @@ enum VaultTone: Sendable {
         case .attention: return palette.statusAttention
         case .error: return palette.statusError
         case .info: return palette.statusInfo
+        case .inactive: return palette.statusInactive
         }
     }
 
@@ -514,6 +520,7 @@ enum VaultTone: Sendable {
         case .attention: return palette.statusAttentionFill
         case .error: return palette.statusErrorFill
         case .info: return palette.statusInfoFill
+        case .inactive: return palette.vaultNeutralFill
         }
     }
 
@@ -526,6 +533,7 @@ enum VaultTone: Sendable {
         case .attention: return palette.statusAttentionText
         case .error: return palette.statusErrorText
         case .info: return palette.statusInfoText
+        case .inactive: return palette.statusInactiveText
         }
     }
 }
@@ -648,7 +656,7 @@ enum SyncStatus: String, Sendable, CaseIterable {
         case .starting: return .starting
         case .attention: return .attention
         case .error: return .error
-        case .paused: return .neutral
+        case .paused: return palette.pausedTone
         }
     }
 

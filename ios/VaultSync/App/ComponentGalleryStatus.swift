@@ -31,6 +31,16 @@ struct StatusSamples: View {
         }
         GalleryCaption("Chip: long text")
         StatusChip(text: GalleryText.longTitle, tone: .accent, systemImage: "folder")
+        GalleryCaption("Chip: on a wash")
+        ForEach([VaultTone.info, .attention], id: \.self) { tone in
+            VStack(alignment: .leading, spacing: VaultSpacing.xs) {
+                StatusChip(text: tone.galleryName, tone: tone)
+                StatusChip(text: "2 vaults", systemImage: "folder")
+            }
+            .padding(VaultSpacing.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .vaultCard(tone: tone)
+        }
     }
 }
 
