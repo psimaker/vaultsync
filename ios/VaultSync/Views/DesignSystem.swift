@@ -180,21 +180,10 @@ struct MonoField: View {
                 withAnimation(.snappy) { copied = false }
             }
         } label: {
-            HStack(alignment: .top, spacing: VaultSpacing.s) {
-                Text(text)
-                    .font(.vaultMono(.footnote))
-                    .lineLimit(3)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    .foregroundStyle(copied ? Color.statusSuccess : Color.vaultAccent)
-                    .accessibilityHidden(true)
+            switch DesignRevision.current {
+            case .classic: classic
+            case .next: next
             }
-            .padding(VaultSpacing.m)
-            .background(
-                Color.vaultNeutralFill,
-                in: RoundedRectangle(cornerRadius: VaultRadius.control, style: .continuous)
-            )
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -202,6 +191,48 @@ struct MonoField: View {
         .accessibilityValue(copied ? L10n.tr("Copied") : "")
         .accessibilityHint(L10n.tr("Double tap to copy"))
         .accessibilityAddTraits(.isButton)
+    }
+
+    private var classic: some View {
+        HStack(alignment: .top, spacing: VaultSpacing.s) {
+            Text(text)
+                .font(.vaultMono(.footnote))
+                .lineLimit(3)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .foregroundStyle(copied ? Color.statusSuccess : Color.vaultAccent)
+                .accessibilityHidden(true)
+        }
+        .padding(VaultSpacing.m)
+        .background(
+            Color.vaultNeutralFill,
+            in: RoundedRectangle(cornerRadius: VaultRadius.control, style: .continuous)
+        )
+    }
+
+    /// A row on the page with the whole text: one that is cut in the middle
+    /// cannot be compared with the one on another device.
+    private var next: some View {
+        HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.m) {
+            Text(Self.breakingAtHyphens(text))
+                .font(.vaultMono(.subheadline))
+                .foregroundStyle(Color.vaultLabel)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(text)
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .foregroundStyle(copied ? Color.statusSuccess : Color.vaultAccentText)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+    }
+
+    /// Lets a line end after each hyphen, also before a digit, where the system
+    /// breaks inside a group instead. Only for showing, never for the copy.
+    static func breakingAtHyphens(_ text: String) -> String {
+        text.replacingOccurrences(of: "-", with: "-\u{200B}")
     }
 }
 

@@ -808,10 +808,22 @@ struct ContentView: View {
         case .device:
             selectedTab = .devices
             devicesPath = [.device(id: DesignPreviewFixture.serverID)]
+        case .deviceStates:
+            selectedTab = .devices
+        case .deviceConnecting, .deviceOffline, .devicePaused:
+            selectedTab = .devices
+            let id = switch DesignPreviewFixture.screen {
+            case .deviceConnecting: DesignPreviewFixture.macBookID
+            case .deviceOffline: DesignPreviewFixture.iPadID
+            default: DesignPreviewFixture.studioID
+            }
+            devicesPath = [.device(id: id)]
         case .vault:
             syncPath = [.vault(id: notes)]
-        case .vaultFolderMissing, .copyInPlacePage, .folderUncheckedPage:
+        case .vaultFolderMissing, .copyInPlacePage, .folderUncheckedPage, .vaultNoDevices:
             syncPath = [.vault(id: DesignPreviewFixture.workID)]
+        case .vaultInDirectory:
+            syncPath = [.vault(id: "\(notes)/Notes")]
         case .conflicts:
             syncPath = [.vault(id: notes), .conflicts(folderID: notes, pathPrefix: nil)]
         case .conflict:
@@ -1873,11 +1885,7 @@ struct ContentView: View {
         let state = vaultState(item, unreachableIDs: unreachableFolderIDs)
         let conflictCount = conflictFileCount(for: item)
         return VaultPage {
-            StatusChip(
-                text: state.label.text,
-                tone: state.status?.tone ?? .neutral,
-                systemImage: state.status?.symbolName ?? "questionmark.circle"
-            )
+            vaultStatus(state)
             vaultSummary(item, status: status)
             if status?.state == "error",
                let folderError = syncthingManager.folderUserError(folderID: folder.id) {
@@ -1900,8 +1908,8 @@ struct ContentView: View {
                 VaultRow(
                     locationTitle(for: item),
                     subtitle: item.vaultSubpath ?? folder.path,
-                    systemImage: "folder",
-                    iconTint: .vaultSecondaryLabel,
+                    systemImage: pageRowSymbol("folder"),
+                    iconTint: pageRowTint,
                     monospacedSubtitle: true
                 )
             }
@@ -1930,6 +1938,20 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
+    private func vaultStatus(_ state: VaultStatusModel.State) -> some View {
+        switch DesignRevision.current {
+        case .classic:
+            StatusChip(
+                text: state.label.text,
+                tone: state.status?.tone ?? .neutral,
+                systemImage: state.status?.symbolName ?? "questionmark.circle"
+            )
+        case .next:
+            StatusLine(vault: state)
+        }
+    }
+
     /// Files, size and device count for a vault with its own sync folder. A
     /// vault synced as part of the whole Obsidian directory shares those
     /// numbers with its siblings, so it says that instead of attributing the
@@ -1937,16 +1959,32 @@ struct ContentView: View {
     @ViewBuilder
     private func vaultSummary(_ item: VaultRowItem, status: SyncthingManager.FolderStatusInfo?) -> some View {
         if item.relativePrefix != nil {
-            VaultNotice(
-                systemImage: "folder",
-                text: L10n.tr("Synced as part of your Obsidian directory. Sync filters and devices apply to the whole directory.")
-            )
+            let text = L10n.tr("Synced as part of your Obsidian directory. Sync filters and devices apply to the whole directory.")
+            switch DesignRevision.current {
+            case .classic: VaultNotice(systemImage: "folder", text: text)
+            case .next: SetupHint(text, systemImage: pageRowSymbol("folder"))
+            }
         } else if let status {
             vaultStatsCard(status: status, deviceCount: sharedDeviceCount(item.folder))
         }
     }
 
+    @ViewBuilder
     private func vaultStatsCard(status: SyncthingManager.FolderStatusInfo, deviceCount: Int) -> some View {
+        let columns = vaultStatColumns(status: status, deviceCount: deviceCount)
+        switch DesignRevision.current {
+        case .classic:
+            columns
+                .padding(VaultSpacing.l)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .vaultCard()
+        case .next:
+            columns
+                .padding(.top, VaultSpacing.s)
+        }
+    }
+
+    private func vaultStatColumns(status: SyncthingManager.FolderStatusInfo, deviceCount: Int) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: VaultSpacing.m))
             : AnyLayout(HStackLayout(alignment: .top, spacing: VaultSpacing.m))
@@ -1958,20 +1996,17 @@ struct ContentView: View {
             )
             statColumn(value: deviceCount.formatted(), label: L10n.tr("Devices"))
         }
-        .padding(VaultSpacing.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .vaultCard()
     }
 
     private func statColumn(value: String, label: String) -> some View {
         VStack(alignment: .leading, spacing: VaultSpacing.xxs) {
             Text(value)
-                .font(.title.weight(.bold))
+                .font(DesignRevision.current == .classic ? .title.weight(.bold) : .title3.weight(.semibold))
                 .foregroundStyle(Color.vaultLabel)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(label)
-                .font(.footnote)
+                .font(DesignRevision.current == .classic ? .footnote : .subheadline)
                 .foregroundStyle(Color.vaultSecondaryLabel)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1989,7 +2024,7 @@ struct ContentView: View {
                 VaultRow(
                     L10n.tr("Conflicts"),
                     subtitle: VaultStatusModel.Label.conflicts(count).text,
-                    systemImage: "exclamationmark.triangle.fill",
+                    systemImage: pageRowSymbol("exclamationmark.triangle.fill"),
                     iconTint: .statusAttention
                 ) {
                     VaultChevron()
@@ -2007,8 +2042,8 @@ struct ContentView: View {
             VaultCardGroup {
                 VaultRow(
                     L10n.tr("No devices configured"),
-                    systemImage: "laptopcomputer",
-                    iconTint: .vaultSecondaryLabel
+                    systemImage: pageRowSymbol("laptopcomputer"),
+                    iconTint: pageRowTint
                 )
             }
         } else {
@@ -2034,26 +2069,32 @@ struct ContentView: View {
                 toggleDeviceSharing(folderID: folder.id, deviceID: device.deviceID, isShared: isShared)
             }
         )) {
-            HStack(spacing: VaultSpacing.m) {
-                Image(systemName: "laptopcomputer")
-                    .font(.title3)
-                    .foregroundStyle(Color.vaultSecondaryLabel)
-                    .vaultLeadingSlot()
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: VaultSpacing.xxs) {
-                    Text(name)
-                        .font(.body)
-                        .foregroundStyle(Color.vaultLabel)
-                    Text(devicePresence(device).label)
-                        .font(.footnote)
+            switch DesignRevision.current {
+            case .classic:
+                HStack(spacing: VaultSpacing.m) {
+                    Image(systemName: "laptopcomputer")
+                        .font(.title3)
                         .foregroundStyle(Color.vaultSecondaryLabel)
+                        .vaultLeadingSlot()
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: VaultSpacing.xxs) {
+                        Text(name)
+                            .font(.body)
+                            .foregroundStyle(Color.vaultLabel)
+                        Text(devicePresence(device).label)
+                            .font(.footnote)
+                            .foregroundStyle(Color.vaultSecondaryLabel)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
+            case .next:
+                VaultRow(name, subtitle: devicePresence(device).label, systemImage: pageRowSymbol("laptopcomputer"))
             }
         }
         .tint(Color.vaultAccent)
-        .padding(.horizontal, VaultSpacing.l)
-        .padding(.vertical, 10)
+        // The redesign's row brings its own padding.
+        .padding(.horizontal, DesignRevision.current == .classic ? VaultSpacing.l : 0)
+        .padding(.vertical, DesignRevision.current == .classic ? 10 : 0)
         .frame(minHeight: VaultMetrics.rowMinHeight)
         .accessibilityHint(isShared
             ? L10n.tr("Double-tap to stop sharing this vault with this device.")
@@ -2074,8 +2115,8 @@ struct ContentView: View {
             NavigationLink(value: SyncRoute.filters(folderID: folder.id)) {
                 VaultRow(
                     L10n.tr("Sync Filters"),
-                    systemImage: "line.3.horizontal.decrease.circle",
-                    iconTint: .vaultSecondaryLabel
+                    systemImage: pageRowSymbol("line.3.horizontal.decrease.circle"),
+                    iconTint: pageRowTint
                 ) {
                     VaultChevron()
                 }
@@ -2096,8 +2137,8 @@ struct ContentView: View {
             } label: {
                 VaultRow(
                     isScanning ? L10n.tr("Rescanning…") : L10n.tr("Rescan Vault"),
-                    systemImage: "arrow.clockwise",
-                    iconTint: .vaultSecondaryLabel,
+                    systemImage: pageRowSymbol("arrow.clockwise"),
+                    iconTint: pageRowTint,
                     busy: isScanning
                 )
             }
@@ -2216,17 +2257,34 @@ struct ContentView: View {
     /// after a cold start), then a neutral gray "Offline" — never a red ✕,
     /// which reads as failure although disconnected peers are a normal state
     /// for an offline-first sync tool.
+    ///
+    /// The redesign writes the state as a word at the row's end: a mark there
+    /// would name a sync status, which a connection is not.
+    @ViewBuilder
     private func deviceRow(_ device: SyncthingManager.DeviceInfo) -> some View {
         let presence = devicePresence(device)
-        return VaultRow(
-            device.name.isEmpty ? L10n.tr("Unnamed") : device.name,
-            subtitle: presence.label,
-            systemImage: "laptopcomputer",
-            iconTint: .vaultSecondaryLabel,
-            busy: presence.busy
-        ) {
-            StatusDot(status: presence.status)
-            VaultChevron()
+        let name = device.name.isEmpty ? L10n.tr("Unnamed") : device.name
+        switch DesignRevision.current {
+        case .classic:
+            VaultRow(
+                name,
+                subtitle: presence.label,
+                systemImage: "laptopcomputer",
+                iconTint: .vaultSecondaryLabel,
+                busy: presence.busy
+            ) {
+                StatusDot(status: presence.status)
+                VaultChevron()
+            }
+        case .next:
+            VaultRow(
+                name,
+                value: presence.label,
+                systemImage: pageRowSymbol("laptopcomputer"),
+                busy: presence.busy && !vaultRowsAreNarrow
+            ) {
+                VaultChevron()
+            }
         }
     }
 
@@ -2250,6 +2308,19 @@ struct ContentView: View {
     }
 
     // MARK: - Helpers
+
+    /// The glyph of a row or hint on the vault's page and in the devices list.
+    /// In the redesign it gives way to the text at the accessibility sizes, like the
+    /// folder of the vault rows.
+    private func pageRowSymbol(_ name: String) -> String? {
+        vaultRowsAreNarrow ? nil : name.symbolName(in: .current)
+    }
+
+    /// The released rows name the muted color; the redesign leaves the glyph
+    /// to `VaultRowRules`.
+    private var pageRowTint: Color? {
+        DesignRevision.current == .classic ? .vaultSecondaryLabel : nil
+    }
 
     /// Message + remediation as one card body, skipping empty parts.
     private func joinedErrorMessage(_ message: String, _ remediation: String) -> String {

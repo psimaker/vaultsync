@@ -1,10 +1,10 @@
 import SwiftUI
 
 #if DEBUG
-/// States of the home screen and the activity log that no other preview
-/// screen reaches, for `DesignPreviewFixture`.
+/// States of the home screen, the activity log and the vault and device pages
+/// that no other preview screen reaches, for `DesignPreviewFixture`.
 extension DesignPreviewFixture {
-    /// Changes the seeded state for the screens that show the real home screen.
+    /// Changes the seeded state for the screens that show the app's own pages.
     @MainActor
     static func seedHomeState(of screen: Screen, syncthingManager: SyncthingManager, vaultManager: VaultManager) {
         switch screen {
@@ -21,9 +21,36 @@ extension DesignPreviewFixture {
             )
             syncthingManager._testSetConflictFiles([workID: [conflict]])
             syncthingManager._testRaise(error: nil, userError: engineError)
+        case .vaultInDirectory:
+            syncthingManager._testSetFolders([SyncthingManager.FolderInfo(
+                id: notesID, label: "Obsidian", path: vaultManager.obsidianDirectoryURL?.path ?? "",
+                type: "sendreceive", paused: false, deviceIDs: [serverID, macBookID]
+            )])
+        case .vaultNoDevices:
+            syncthingManager._testSetFolderStatuses([:])
+            syncthingManager._testApplyDeviceList([])
+        case .deviceStates, .deviceConnecting, .deviceOffline, .devicePaused:
+            // Offline is what a device is after the time to reconnect.
+            syncthingManager._testApplyDeviceList([])
+            syncthingManager.now = { Date(timeIntervalSinceNow: -3_600) }
+            syncthingManager._testApplyDeviceList(device(iPadID, "iPad"))
+            syncthingManager.now = { Date() }
+            syncthingManager._testApplyDeviceList(
+                device(serverID, "Home Server", connected: true) + device(macBookID, "MacBook")
+                    + device(iPadID, "iPad") + device(studioID, "Studio Computer", paused: true)
+            )
         default:
             break
         }
+    }
+
+    static let studioID = "N8VKQ4T-5HXDR2W-Y7CMZ6P-J3LBG9S-T4WFQ8K-6RDXN2V-PC7YHM5-Z9KTLQ3"
+
+    private static func device(
+        _ id: String, _ name: String, connected: Bool = false, paused: Bool = false
+    ) -> [SyncthingManager.DeviceInfo] {
+        let json = #"[{"deviceID": "\#(id)", "name": "\#(name)", "connected": \#(connected), "paused": \#(paused)}]"#
+        return (try? JSONDecoder().decode([SyncthingManager.DeviceInfo].self, from: Data(json.utf8))) ?? []
     }
 
     static let engineError = SyncUserError(
