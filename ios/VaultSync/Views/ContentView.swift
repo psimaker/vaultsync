@@ -378,6 +378,8 @@ struct ContentView: View {
                     RelayServerSetupView()
                 case .components:
                     ComponentGallery(opensAt: DesignPreviewFixture.componentsSection)
+                case .states:
+                    DesignPreviewStates(screen: DesignPreviewFixture.screen, syncthingManager: syncthingManager)
                 }
             }
         }
@@ -729,6 +731,7 @@ struct ContentView: View {
         case conflictResolve
         case serverSetup
         case components
+        case states
         var id: String { rawValue }
     }
 
@@ -798,7 +801,7 @@ struct ContentView: View {
         let notes = DesignPreviewFixture.notesID
         switch DesignPreviewFixture.screen {
         case .home, .attention, .outsideObsidian, .earlierCopy, .overlappingVault, .vaultGoneOthersSync, .syncing, .onboarding, .onboardingShare,
-             .copyInPlace, .folderUnchecked, .sharedFolder, .nestedVault:
+             .copyInPlace, .folderUnchecked, .sharedFolder, .nestedVault, .noAccess, .trouble:
             break
         case .devices:
             selectedTab = .devices
@@ -829,6 +832,8 @@ struct ContentView: View {
             addHubRequest = AddHubRequest(previewModel: DesignPreviewFixture.hubPairingModel(syncthingManager: syncthingManager))
         case .components:
             uiAuditDetailFixture = .components
+        case .pendingShares, .ignoredShares, .syncIssues:
+            uiAuditDetailFixture = .states
         }
     }
 
@@ -867,7 +872,10 @@ struct ContentView: View {
             busy: shouldShowReconnectingUI,
             showsDisclosure: opensChecklist
         ) {
+            // Outlines only in the redesign: a symbol with an automatic mode
+            // fills some of its layers.
             heroChips
+                .symbolRenderingMode(DesignRevision.current == .classic ? nil : .monochrome)
         }
         if opensChecklist {
             Button {
@@ -1026,6 +1034,34 @@ struct ContentView: View {
         return nil
     }
 
+    // MARK: - Filled Button
+
+    /// The one action the redesign draws filled. The order here is the order
+    /// on the screen, which decides between actions of the same kind.
+    private var filledAction: HomeAction? {
+        guard DesignRevision.current == .next else { return nil }
+        var offered: [HomeAction] = []
+        if showRelayUpsellCard { offered.append(.answerAsk("plus")) }
+        if showNotificationPrimerCard { offered.append(.answerAsk("notifications")) }
+        if !vaultManager.isAccessible { offered.append(.chooseFolder(for: "access")) }
+        offered += syncthingManager.unreachableFolders(selectedFolderReadable: vaultManager.isAccessible)
+            .filter(\.offersReconnect)
+            .map { .chooseFolder(for: $0.id) }
+        offered += syncthingManager.unresolvedIssues
+            .compactMap { SyncIssuesView.mainAction(for: $0, syncthingManager: syncthingManager) }
+        offered += PendingSharesView.acceptActions(
+            for: syncthingManager.actionablePendingFolders,
+            awaiting: Set(syncthingManager.acceptsAwaitingConfirmation.keys)
+        )
+        return HomeAction.filled(of: offered)
+    }
+
+    /// The released rows name the accent; the redesign leaves the glyph of a
+    /// row that opens something to `VaultRowRules`.
+    private var rowGlyphTint: Color? {
+        DesignRevision.current == .classic ? .vaultAccent : nil
+    }
+
     // MARK: - One-Time Asks
 
     @ViewBuilder
@@ -1044,6 +1080,7 @@ struct ContentView: View {
     /// of whatever they were doing mid-celebration.
     private var relayUpsellCard: some View {
         askCard(
+            .answerAsk("plus"),
             systemImage: "antenna.radiowaves.left.and.right",
             title: L10n.tr("Get faster updates"),
             message: L10n.tr("Your first sync is done. When your server has changes, VaultSync Plus sends this iPhone a wake-up, and VaultSync syncs in the background once iOS delivers it — usually within moments. iOS decides when a wake-up arrives, and after you force-quit the app, wake-ups resume once you open it again."),
@@ -1060,6 +1097,7 @@ struct ContentView: View {
     /// the system prompt.
     private var notificationPrimerCard: some View {
         askCard(
+            .answerAsk("notifications"),
             systemImage: "bell.badge",
             title: L10n.tr("Get notified about conflicts"),
             message: L10n.tr("If a note changes on two devices at the same time, VaultSync can alert you so you can choose which version to keep."),
@@ -1071,7 +1109,9 @@ struct ContentView: View {
 
     /// One dismissable ask. `.contain`, not `.combine`: the card holds two
     /// buttons that must stay independently focusable for VoiceOver.
+    @ViewBuilder
     private func askCard(
+        _ action: HomeAction,
         systemImage: String,
         title: String,
         message: String,
@@ -1079,34 +1119,49 @@ struct ContentView: View {
         onConfirm: @escaping () -> Void,
         onDecline: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: VaultSpacing.m) {
-            HStack(spacing: VaultSpacing.m) {
-                Image(systemName: systemImage)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.vaultAccent)
-                    .frame(width: 36, height: 36)
-                    .background(Color.vaultAccentFill, in: Circle())
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(Color.vaultLabel)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(Color.vaultSecondaryLabel)
-                .fixedSize(horizontal: false, vertical: true)
-            VaultButtonRow {
-                Button(confirmTitle, action: onConfirm)
-                    .buttonStyle(.vault(.primary, compact: true))
-                Button(L10n.tr("Not now"), action: onDecline)
-                    .buttonStyle(.vault(.neutral, compact: true))
-            }
+        let buttons = VaultButtonRow {
+            Button(confirmTitle, action: onConfirm)
+                .buttonStyle(.vault(action.buttonKind(filled: filledAction), compact: true))
+            Button(L10n.tr("Not now"), action: onDecline)
+                .buttonStyle(.vault(.neutral, compact: true))
         }
-        .padding(VaultSpacing.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .vaultCard()
-        .accessibilityElement(children: .contain)
+        switch DesignRevision.current {
+        case .classic:
+            VStack(alignment: .leading, spacing: VaultSpacing.m) {
+                HStack(spacing: VaultSpacing.m) {
+                    Image(systemName: systemImage)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.vaultAccent)
+                        .frame(width: 36, height: 36)
+                        .background(Color.vaultAccentFill, in: Circle())
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(Color.vaultLabel)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.vaultSecondaryLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+                buttons
+            }
+            .padding(VaultSpacing.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .vaultCard()
+            .accessibilityElement(children: .contain)
+        case .next:
+            NoticeBlock(glyph: .symbol(systemImage), title: title) {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(Color.vaultSecondaryLabel)
+            } actions: {
+                buttons
+                    .padding(.top, VaultSpacing.s)
+            }
+            .padding(.top, VaultSpacing.l)
+            .accessibilityElement(children: .contain)
+        }
     }
 
     // MARK: - Obsidian Access
@@ -1144,11 +1199,11 @@ struct ContentView: View {
             if vaultManager.accessIssue != nil,
                let url = SyncUserError.troubleshootingURL(anchor: vaultManager.needsReconnect ? "bookmark-access-expired" : "obsidian-folder-not-found") {
                 ExternalLinkButton(titleKey: "Learn how to fix", url: url)
-                    .font(.footnote)
+                    .font(.noticeLink)
             }
 
             Text(L10n.tr("In the picker, tap Browse at the bottom, then \"On My iPhone\" → \"Obsidian\", and tap Open there."))
-                .font(.footnote)
+                .font(.noticeHint)
                 .foregroundStyle(Color.vaultSecondaryLabel)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -1165,14 +1220,20 @@ struct ContentView: View {
     /// Where Obsidian's folder comes from, and how to tell it from one made
     /// by hand (#317).
     private var firstSetupFolderHelp: some View {
-        DisclosureGroup(L10n.tr("Can't find the Obsidian folder?")) {
+        DisclosureGroup {
             Text(L10n.tr("Open Obsidian and create a vault with \"Store in iCloud\" turned off — any name will do. The Obsidian folder appears under \"On My iPhone\" as soon as it holds a vault. Do not create a folder named \"Obsidian\" yourself: Obsidian cannot open vaults from it. If you already made one, \"On My iPhone\" then shows two folders named \"Obsidian\": Obsidian's own is the one that holds the vault you created in Obsidian on this iPhone, and it may carry Obsidian's icon."))
-                .font(.footnote)
+                .font(.noticeHint)
                 .foregroundStyle(Color.vaultSecondaryLabel)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, VaultSpacing.xs)
+        } label: {
+            let label = Text(L10n.tr("Can't find the Obsidian folder?"))
+            switch DesignRevision.current {
+            case .classic: label
+            case .next: label.multilineTextAlignment(.leading)
+            }
         }
-        .font(.footnote)
+        .font(.noticeHint)
         .tint(Color.vaultAccentText)
         // The sole path to first-install help — a footnote-sized label is
         // far under the 44pt minimum tap target (#69).
@@ -1220,6 +1281,7 @@ struct ContentView: View {
             SyncIssuesView(
                 issues: issues,
                 syncthingManager: syncthingManager,
+                filledAction: filledAction,
                 onRescanFailedFolders: rescanFailedVaults,
                 onOpenAddDevice: { showAddDevice = true },
                 onRescanAllVaults: rescanAllVaults,
@@ -1253,7 +1315,23 @@ struct ContentView: View {
     /// A folder the launch-time path reconcile could not heal (a stale
     /// app-container path, issue #25), with a guided way out — reconnect to
     /// the Obsidian directory if the folder maps to it, or remove it outright.
+    @ViewBuilder
     private func unreachableVaultCard(_ folder: SyncthingManager.UnreachableFolder) -> some View {
+        switch DesignRevision.current {
+        case .classic:
+            releasedUnreachableVaultCard(folder)
+        case .next:
+            NoticeBlock(glyph: .mark(.triangle), title: folder.label, tone: .attention, hasWash: true) {
+                Text(folder.explanation)
+                    .font(.callout)
+                    .foregroundStyle(Color.vaultSecondaryLabel)
+            } actions: {
+                unreachableVaultActions(folder)
+            }
+        }
+    }
+
+    private func releasedUnreachableVaultCard(_ folder: SyncthingManager.UnreachableFolder) -> some View {
         VStack(alignment: .leading, spacing: VaultSpacing.m) {
             // Texts read as ONE VoiceOver element (name + what is wrong
             // together); the buttons stay independently focusable (#71).
@@ -1275,28 +1353,33 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
-            if let url = folder.troubleshootingURL {
-                ExternalLinkButton(titleKey: "Learn how to fix", url: url)
-                    .font(.footnote)
-            }
-            VaultButtonRow {
-                if folder.offersReconnect {
-                    Button(L10n.tr("Reconnect to Obsidian")) {
-                        showObsidianPicker = true
-                    }
-                    .buttonStyle(.vault(.primary, compact: true))
-                }
-                Button(role: .destructive) {
-                    vaultPendingRemoval = VaultRemovalTarget(id: folder.id, label: folder.label)
-                } label: {
-                    Text(L10n.tr("Remove This Vault"))
-                }
-                .buttonStyle(.vault(.destructive, compact: true))
-            }
+            unreachableVaultActions(folder)
         }
         .padding(VaultSpacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .vaultCard(tone: .attention)
+    }
+
+    @ViewBuilder
+    private func unreachableVaultActions(_ folder: SyncthingManager.UnreachableFolder) -> some View {
+        if let url = folder.troubleshootingURL {
+            ExternalLinkButton(titleKey: "Learn how to fix", url: url)
+                .font(.noticeLink)
+        }
+        VaultButtonRow {
+            if folder.offersReconnect {
+                Button(L10n.tr("Reconnect to Obsidian")) {
+                    showObsidianPicker = true
+                }
+                .buttonStyle(.vault(HomeAction.chooseFolder(for: folder.id).buttonKind(filled: filledAction), compact: true))
+            }
+            Button(role: .destructive) {
+                vaultPendingRemoval = VaultRemovalTarget(id: folder.id, label: folder.label)
+            } label: {
+                Text(L10n.tr("Remove This Vault"))
+            }
+            .buttonStyle(.vault(.destructive, compact: true))
+        }
     }
 
     private func rescanFailedVaults() {
@@ -1425,7 +1508,7 @@ struct ContentView: View {
             Button {
                 selectedTab = .relay
             } label: {
-                VaultRow(title, subtitle: subtitle, systemImage: systemImage, iconTint: tone?.tint ?? .vaultAccent) {
+                VaultRow(title, subtitle: subtitle, systemImage: systemImage, iconTint: tone?.tint ?? rowGlyphTint) {
                     VaultChevron()
                 }
             }
@@ -1451,6 +1534,7 @@ struct ContentView: View {
                 awaitingFolderIDs: Set(syncthingManager.acceptsAwaitingConfirmation.keys),
                 obsidianAccessible: vaultManager.isAccessible,
                 listUnreadable: syncthingManager.pendingFoldersUnreadable,
+                filledAction: filledAction,
                 onAccept: { folder in
                     shareAccept.accept(folder, source: .manual)
                 },
@@ -1574,7 +1658,7 @@ struct ContentView: View {
         VaultRow(
             name,
             subtitle: L10n.tr("Not syncing yet — share this vault from your computer to start."),
-            systemImage: "folder",
+            systemImage: vaultRowsAreNarrow ? nil : "folder",
             iconTint: .vaultSecondaryLabel
         ) {
             StatusDot(status: nil)
@@ -1695,24 +1779,38 @@ struct ContentView: View {
         ))
     }
 
+    /// In the redesign the vault rows give up the folder at the accessibility
+    /// sizes, and the conflict count moves below the text: beside them the
+    /// text would break inside its words.
+    private var vaultRowsAreNarrow: Bool {
+        VaultRowRules.stacksValue(in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+    }
+
     /// A vault row: name, file count and the vault's own status, with the
     /// status dot and — when a transfer or failure outranks the conflict
     /// label — the conflict count.
     private func vaultRow(_ item: VaultRowItem, unreachableIDs: Set<String>) -> some View {
         let state = vaultState(item, unreachableIDs: unreachableIDs)
         let conflictCount = conflictFileCount(for: item)
-        return VaultRow(
-            item.name,
-            subtitle: vaultRowSubtitle(item, state: state),
-            systemImage: "folder",
-            iconTint: state.status == nil ? .vaultSecondaryLabel : .vaultAccent
-        ) {
-            if conflictCount > 0, state.label != .conflicts(conflictCount) {
-                StatusChip(text: "\(conflictCount)", tone: .attention, systemImage: "exclamationmark.triangle.fill")
-                    .accessibilityLabel(VaultStatusModel.Label.conflicts(conflictCount).text)
+        let showsConflicts = conflictCount > 0 && state.label != .conflicts(conflictCount)
+        let conflicts = StatusChip(
+            text: "\(conflictCount)", tone: .attention, systemImage: "exclamationmark.triangle.fill".symbolName(in: .current)
+        )
+        .accessibilityLabel(VaultStatusModel.Label.conflicts(conflictCount).text)
+        return VStack(alignment: .leading, spacing: 0) {
+            VaultRow(
+                item.name,
+                subtitle: vaultRowSubtitle(item, state: state),
+                systemImage: vaultRowsAreNarrow ? nil : "folder",
+                iconTint: state.status == nil ? .vaultSecondaryLabel : rowGlyphTint
+            ) {
+                if showsConflicts, !vaultRowsAreNarrow { conflicts }
+                StatusDot(status: state.status)
+                VaultChevron()
             }
-            StatusDot(status: state.status)
-            VaultChevron()
+            if showsConflicts, vaultRowsAreNarrow {
+                conflicts.padding(.bottom, 14)
+            }
         }
     }
 
@@ -2165,17 +2263,17 @@ struct ContentView: View {
         return {
             AnyView(
                 ExternalLinkButton(titleKey: "Learn how to fix", url: url)
-                    .font(.footnote)
+                    .font(.noticeLink)
             )
         }
     }
 
     private func sectionFootnote(_ text: String) -> some View {
         Text(text)
-            .font(.footnote)
+            .font(.noticeHint)
             .foregroundStyle(Color.vaultSecondaryLabel)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, VaultSpacing.xs)
+            .padding(.horizontal, DesignRevision.current == .classic ? VaultSpacing.xs : 0)
     }
 
     private func mappedError(_ error: String, fallbackTitle: String = L10n.tr("Sync Error")) -> SyncUserError {

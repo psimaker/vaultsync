@@ -117,8 +117,7 @@ struct ActionCard: View {
     private var next: some View {
         if Self.ground(for: status, in: .next) == .wash {
             notice
-                .padding(14)
-                .vaultCard(tone: status.tone, radius: VaultRadius.button)
+                .modifier(NoticeWash(tone: status.tone))
         } else {
             notice
         }
@@ -126,7 +125,7 @@ struct ActionCard: View {
 
     private var notice: some View {
         VStack(alignment: .leading, spacing: VaultSpacing.m) {
-            HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.s) {
+            GlyphBesideText {
                 VaultMarkView(status.mark)
                     .foregroundStyle(status.tone.text)
                     .centeredOnFirstLine()
@@ -267,6 +266,7 @@ struct VaultPage<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color.vaultBackground.ignoresSafeArea())
+        .background { NavigationBarMargin.margin(in: .current).map(NavigationBarMargin.init) }
     }
 }
 

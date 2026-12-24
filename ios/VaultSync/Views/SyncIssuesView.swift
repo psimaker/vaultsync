@@ -3,6 +3,8 @@ import SwiftUI
 struct SyncIssuesView: View {
     let issues: [SyncthingManager.SyncIssueItem]
     let syncthingManager: SyncthingManager
+    /// The home screen's one filled button in the redesign.
+    var filledAction: HomeAction?
     let onRescanFailedFolders: () -> Void
     let onOpenAddDevice: () -> Void
     let onRescanAllVaults: () -> Void
@@ -32,7 +34,7 @@ struct SyncIssuesView: View {
                     VaultRow(
                         folder.name,
                         subtitle: VaultStatusModel.Label.conflicts(folder.fileCount).text,
-                        systemImage: "exclamationmark.triangle.fill",
+                        systemImage: "exclamationmark.triangle.fill".symbolName(in: .current),
                         iconTint: .statusAttention
                     ) {
                         VaultChevron()
@@ -59,7 +61,44 @@ struct SyncIssuesView: View {
             }
     }
 
+    @ViewBuilder
     private func issueCard(_ issue: SyncthingManager.SyncIssueItem) -> some View {
+        switch DesignRevision.current {
+        case .classic: releasedIssueCard(issue)
+        case .next: issueNotice(issue)
+        }
+    }
+
+    private func issueNotice(_ issue: SyncthingManager.SyncIssueItem) -> some View {
+        NoticeBlock(
+            glyph: Self.glyph(of: symbol(for: issue), severity: issue.severity),
+            title: issue.title,
+            tone: issue.severity == .critical ? .error : .attention,
+            hasWash: true
+        ) {
+            Text(issue.message)
+                .font(.callout)
+                .foregroundStyle(Color.vaultLabel)
+            Text(issue.remediation)
+                .font(.callout)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+        } actions: {
+            if let url = troubleshootingURL(for: issue.kind) {
+                ExternalLinkButton(titleKey: "Learn how to fix", url: url)
+                    .font(.noticeLink)
+            }
+            actionView(for: issue)
+        }
+    }
+
+    /// In the redesign the mark of the severity stands where the released
+    /// card draws the triangle; a symbol about something else stays.
+    static func glyph(of symbol: String, severity: SyncthingManager.SyncIssueSeverity) -> StatusLine.Glyph {
+        guard symbol == "exclamationmark.triangle.fill" else { return .symbol(symbol.symbolName(in: .next)) }
+        return .mark(severity == .critical ? .octagon : .triangle)
+    }
+
+    private func releasedIssueCard(_ issue: SyncthingManager.SyncIssueItem) -> some View {
         VStack(alignment: .leading, spacing: VaultSpacing.m) {
             HStack(alignment: .top, spacing: VaultSpacing.m) {
                 Image(systemName: symbol(for: issue))
@@ -122,11 +161,35 @@ struct SyncIssuesView: View {
         }
     }
 
+    /// What the first button on an issue's card does, for the choice of the
+    /// filled one. `nil` when the card has none.
+    static func mainAction(
+        for issue: SyncthingManager.SyncIssueItem, syncthingManager: SyncthingManager
+    ) -> HomeAction? {
+        switch issue.kind {
+        case .pathCollision, .nestedFolders, .pendingShares, .conflicts:
+            return nil
+        case .folderErrors:
+            return syncthingManager.hasRescanableFolderErrors ? .resolveIssue(id: issue.id) : nil
+        case .vaultInSelectedFolderItself, .selectedFolderNotObsidiansOwn:
+            let offersPicker = SyncthingManager.noticeOffersFolderPicker(
+                issue, selectedFolderVaults: syncthingManager.selectedFolderVaults
+            )
+            return offersPicker ? .chooseFolder(for: issue.id) : nil
+        case .disconnectedPeers:
+            return .resolveIssue(id: issue.id)
+        case .staleSync, .backgroundSync:
+            return syncthingManager.folders.isEmpty ? nil : .resolveIssue(id: issue.id)
+        }
+    }
+
     // Buttons keep the 44pt minimum touch target (`.small` violated it), and a
     // button that could do nothing is hidden instead of disabled with no
     // explanation: the prose remediation above it remains the guidance.
     @ViewBuilder
     private func actionView(for issue: SyncthingManager.SyncIssueItem) -> some View {
+        let mainAction = Self.mainAction(for: issue, syncthingManager: syncthingManager)
+        let mainStyle = VaultButtonStyle(kind: mainAction?.buttonKind(filled: filledAction) ?? .tinted, compact: true)
         switch issue.kind {
         case .pathCollision, .nestedFolders:
             // No safe automated fix: removing, renaming, or re-accepting an
@@ -141,11 +204,11 @@ struct SyncIssuesView: View {
             // loss is the only error, hide the button and let the prose
             // remediation guide the manual recovery (#65, same stance as
             // .pathCollision).
-            if syncthingManager.hasRescanableFolderErrors {
+            if mainAction != nil {
                 Button("Rescan Failed Vaults") {
                     onRescanFailedFolders()
                 }
-                .buttonStyle(.vault(.primary, compact: true))
+                .buttonStyle(mainStyle)
             }
 
         case .vaultInSelectedFolderItself, .selectedFolderNotObsidiansOwn:
@@ -156,14 +219,13 @@ struct SyncIssuesView: View {
             // folder (decision 060) — it is otherwise offered only once access
             // is lost, so that step needs its button here — and "keep" only
             // while there is a vault to keep, by the same rule (#310).
-            let selectedFolderVaults = syncthingManager.selectedFolderVaults
-            if SyncthingManager.noticeOffersFolderPicker(issue, selectedFolderVaults: selectedFolderVaults) {
+            if mainAction != nil {
                 Button(L10n.tr("Select Obsidian's Folder")) {
                     onSelectObsidianFolder()
                 }
-                .buttonStyle(.vault(.primary, compact: true))
+                .buttonStyle(mainStyle)
             }
-            if SyncthingManager.noticeOffersKeeping(issue, selectedFolderVaults: selectedFolderVaults) {
+            if SyncthingManager.noticeOffersKeeping(issue, selectedFolderVaults: syncthingManager.selectedFolderVaults) {
                 Button(L10n.tr("Keep It This Way")) {
                     syncthingManager.keepSetupDespiteObsidianVisibility(
                         kind: issue.kind == .vaultInSelectedFolderItself
@@ -178,7 +240,7 @@ struct SyncIssuesView: View {
             Button("Add or Reconnect Device") {
                 onOpenAddDevice()
             }
-            .buttonStyle(.vault(.primary, compact: true))
+            .buttonStyle(mainStyle)
 
         case .pendingShares, .conflicts:
             // No action on a card: a pending share is presented with its
@@ -187,19 +249,19 @@ struct SyncIssuesView: View {
             EmptyView()
 
         case .staleSync:
-            if !syncthingManager.folders.isEmpty {
+            if mainAction != nil {
                 Button("Rescan All Vaults") {
                     onRescanAllVaults()
                 }
-                .buttonStyle(.vault(.primary, compact: true))
+                .buttonStyle(mainStyle)
             }
 
         case .backgroundSync:
-            if !syncthingManager.folders.isEmpty {
+            if mainAction != nil {
                 Button("Run Foreground Rescan") {
                     onRescanAllVaults()
                 }
-                .buttonStyle(.vault(.primary, compact: true))
+                .buttonStyle(mainStyle)
             }
         }
     }

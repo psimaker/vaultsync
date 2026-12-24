@@ -18,6 +18,7 @@ struct ComponentGallery: View {
         case heroes
         case actionCards = "action-cards"
         case notices
+        case noticeBlocks = "notice-blocks"
         case emptyStates = "empty-states"
         case text
         case layout
@@ -63,6 +64,7 @@ struct ComponentGallery: View {
         case .heroes: HeroSamples()
         case .actionCards: ActionCardSamples()
         case .notices: NoticeSamples()
+        case .noticeBlocks: NoticeBlockSamples()
         case .emptyStates: EmptyStateSamples()
         case .text: TextSamples()
         case .layout: LayoutSamples()
