@@ -122,6 +122,7 @@ struct OnboardingView: View {
             // manages the engine — see UIAuditFixture.
             if UIAuditFixture.active == UIAuditFixture.designPreview {
                 DesignPreviewFixture.seed(syncthingManager: syncthingManager, vaultManager: vaultManager)
+                DesignPreviewFixture.seedOnboarding(syncthingManager: syncthingManager, vaultManager: vaultManager)
             }
             guard !UIAuditFixture.isActive else { return }
             #endif
@@ -192,6 +193,12 @@ struct OnboardingView: View {
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }
+        #if DEBUG
+        .modifier(DesignPreviewSetupSheets(
+            syncthingManager: syncthingManager, vaultManager: vaultManager,
+            subscriptionManager: subscriptionManager, shareAccept: shareAccept
+        ))
+        #endif
     }
 
     private var canPresentHubLink: Bool {
