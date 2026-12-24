@@ -227,6 +227,14 @@ struct IgnorePatternsView: View {
     // MARK: - Loading
 
     private func initialLoad() async {
+        #if DEBUG
+        if let preview = DesignPreviewFixture.syncFilters {
+            ignoredPatterns = Set(preview.patterns ?? [])
+            filtersUnavailable = preview.patterns == nil
+            detected = preview.detected
+            return
+        }
+        #endif
         reloadPatterns()
         if !hasLoadedScan {
             hasLoadedScan = true

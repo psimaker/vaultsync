@@ -127,8 +127,13 @@ struct SyncFilterRecommendationSheet: View {
         let result = await Task.detached {
             SyncthingManager.scanFolderForKnownPatterns(folderID: id)
         }.value
-        detected = result
-        for item in result {
+        #if DEBUG
+        let found = DesignPreviewFixture.syncFilters?.detected ?? result
+        #else
+        let found = result
+        #endif
+        detected = found
+        for item in found {
             if let preset = IgnorePreset.preset(forDetectedPattern: item.pattern) {
                 enabledPresetIDs.insert(preset.id)
             } else {

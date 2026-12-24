@@ -72,6 +72,9 @@ struct SettingsView: View {
             } message: {
                 Text(L10n.tr("Your contribution means a lot and directly supports VaultSync development. Thank you!"))
             }
+            #if DEBUG
+            .modifier(DesignPreviewSettingsPages(syncthingManager: syncthingManager))
+            #endif
         }
     }
 
