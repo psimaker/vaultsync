@@ -41,26 +41,32 @@ struct RelayServerSetupView: View {
         VaultList {
             if isDelivering {
                 Section {
-                    Label(L10n.tr("Your server helper is running — wake-ups are being delivered."), systemImage: "checkmark.seal.fill")
-                        .foregroundStyle(Color.statusSuccess)
-                        .font(.subheadline)
+                    VaultListStatus(
+                        text: L10n.tr("Your server helper is running — wake-ups are being delivered."),
+                        systemImage: "checkmark.seal.fill",
+                        tone: .success,
+                        releasedFont: .subheadline
+                    )
                 }
             }
 
             Section {
                 Text(L10n.tr("Background Sync needs a small helper on your server. It watches Syncthing for changes and sends VaultSync a wake-up signal — it never sees your notes. Without it, the subscription has nothing to wake the app with."))
-                    .font(.subheadline)
+                    .font(DesignRevision.current == .classic ? .subheadline : .body)
+                    .vaultListLabel()
             } header: {
-                Text(L10n.tr("Why this step"))
+                VaultListHeader(L10n.tr("Why this step"))
             }
 
             Section {
                 commandBox(Self.installerCommand, accessibilityLabelKey: "Installer command")
                 copyButton(for: Self.installerCommand, copied: $installerCopied)
+                    .vaultListButton(Self.installerButton(isDelivering: isDelivering))
             } header: {
-                Text(L10n.tr("One step — run this on your server"))
+                VaultListHeader(L10n.tr("One step — run this on your server"))
             } footer: {
                 Text(L10n.tr("That’s the whole setup — nothing to edit, no API key to copy. The installer finds your Syncthing config, sets the right permissions, and starts the helper. The helper then wakes this iPhone once on its own, and VaultSync flips to “Background Sync active” as soon as that first wake-up arrives. Keep it running on a machine that stays on (server or NAS)."))
+                    .vaultListNote()
             }
 
             // The manual path stays collapsed by default: the one-liner above is
@@ -68,20 +74,31 @@ struct RelayServerSetupView: View {
             Section {
                 DisclosureGroup(isExpanded: $manualSetupExpanded) {
                     Text(L10n.tr("To see first what the installer would do, run this preview. It changes nothing and prints every step for your server, including where it found your Syncthing config, the user the helper runs as, and the helper version it installs."))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .vaultListNote(released: .footnote)
                     commandBox(Self.previewCommand, accessibilityLabelKey: "Preview command")
                     copyButton(for: Self.previewCommand, copied: $previewCopied)
+                        .vaultListButton()
                     Text(L10n.tr("To run the helper yourself, follow the setup guide. Its docker run command uses the current helper version and runs it as the user that owns config.xml."))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .vaultListNote(released: .footnote)
                     ExternalLinkButton(titleKey: "Full setup guide (Docker Compose, prebuilt binaries, NAS notes)", url: DocURL.serverSetupGuide)
-                        .font(.subheadline)
+                        .font(DesignRevision.current == .classic ? .subheadline : .body)
                 } label: {
-                    Label(L10n.tr("Manual & advanced setup"), systemImage: "wrench.and.screwdriver")
+                    switch DesignRevision.current {
+                    case .classic:
+                        Label(L10n.tr("Manual & advanced setup"), systemImage: "wrench.and.screwdriver")
+                    case .next:
+                        Label {
+                            Text(L10n.tr("Manual & advanced setup"))
+                                .font(.body.weight(.medium))
+                                .vaultListLabel()
+                        } icon: {
+                            Image(systemName: "wrench.and.screwdriver")
+                        }
+                    }
                 }
             } footer: {
                 Text(L10n.tr("Prefer Docker Compose, a NAS package, or a plain binary? The full guide covers them all."))
+                    .vaultListNote()
             }
 
             // Escalation path (#91): the installer footer above only tells the
@@ -91,18 +108,19 @@ struct RelayServerSetupView: View {
             if !isDelivering {
                 Section {
                     Text(L10n.tr("On your server, run the helper’s built-in self-check. It tests every link in the chain — config, Syncthing access, relay connection, wake-up trigger — and prints exactly which step fails:"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .vaultListNote(released: .footnote)
                     commandBox(Self.doctorCommand, accessibilityLabelKey: "Self-check command")
                     copyButton(for: Self.doctorCommand, copied: $doctorCopied)
+                        .vaultListButton()
                     if let url = SyncUserError.troubleshootingURL(anchor: "relay-quick-triage") {
                         ExternalLinkButton(titleKey: "Open full relay troubleshooting", url: url)
-                            .font(.subheadline)
+                            .font(DesignRevision.current == .classic ? .subheadline : .body)
                     }
                 } header: {
-                    Text(L10n.tr("Already ran it and nothing happened?"))
+                    VaultListHeader(L10n.tr("Already ran it and nothing happened?"))
                 } footer: {
                     Text(L10n.tr("Installed without Docker, or not sure which flavor you have? Just run the installer again — it is safe to repeat and finishes with the same self-check. The troubleshooting guide has the exact --doctor command for every install flavor."))
+                        .vaultListNote()
                 }
             }
         }
@@ -123,12 +141,19 @@ struct RelayServerSetupView: View {
         ScrollView(.horizontal, showsIndicators: true) {
             Text(command)
                 .font(.vaultMono(.caption))
+                .vaultListLabel()
                 .textSelection(.enabled)
                 .padding(VaultSpacing.m)
         }
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: VaultRadius.control, style: .continuous))
+        .modifier(CommandGround())
         .accessibilityLabel(L10n.tr(accessibilityLabelKey))
         .accessibilityValue(command)
+    }
+
+    /// The redesign fills one button: copying the command, until the helper
+    /// it installs is known to run.
+    nonisolated static func installerButton(isDelivering: Bool) -> VaultButtonStyle.Kind {
+        isDelivering ? .neutral : .primary
     }
 
     private func copyButton(for command: String, copied: Binding<Bool>) -> some View {
@@ -145,6 +170,19 @@ struct RelayServerSetupView: View {
                 copied.wrappedValue ? L10n.tr("Copied") : L10n.tr("Copy Command"),
                 systemImage: copied.wrappedValue ? "checkmark.circle" : "doc.on.doc"
             )
+        }
+    }
+}
+
+/// What a command lies on: a gray panel, or the frame of the redesign.
+private struct CommandGround: ViewModifier {
+    func body(content: Content) -> some View {
+        switch DesignRevision.current {
+        case .classic:
+            content.background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: VaultRadius.control, style: .continuous))
+        case .next:
+            content.vaultFieldFrame(isActive: false)
+                .listRowSeparator(.hidden)
         }
     }
 }

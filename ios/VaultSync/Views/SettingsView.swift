@@ -17,6 +17,7 @@ struct SettingsView: View {
     @State private var deviceIDCopied = false
     @AppStorage(BackgroundSyncService.conflictNotificationsEnabledKey) private var conflictNotificationsEnabled = true
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     // Cloud Relay now lives entirely in its own tab (RelayHomeView) — subscribe,
     // server setup, diagnostics, and manage-subscription. Settings no longer
@@ -156,8 +157,8 @@ struct SettingsView: View {
         VaultCardGroup {
             VaultRow(
                 L10n.tr("Review Conflicts Manually"),
-                systemImage: "exclamationmark.triangle",
-                iconTint: .vaultSecondaryLabel
+                systemImage: symbol("exclamationmark.triangle"),
+                iconTint: Self.tint(.vaultSecondaryLabel)
             )
         }
         footnote(L10n.tr("VaultSync does not automatically choose between conflicting copies in your notes, Obsidian settings, or plugin state. Review each conflict and decide what to keep."))
@@ -169,18 +170,27 @@ struct SettingsView: View {
     private var notificationsSection: some View {
         VaultSectionHeader(L10n.tr("Notifications"))
         VaultCardGroup {
-            Toggle(isOn: $conflictNotificationsEnabled) {
-                Label {
-                    Text(L10n.tr("Conflict Notifications"))
-                        .foregroundStyle(Color.vaultLabel)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle")
-                        .foregroundStyle(Color.vaultSecondaryLabel)
+            switch DesignRevision.current {
+            case .classic:
+                Toggle(isOn: $conflictNotificationsEnabled) {
+                    Label {
+                        Text(L10n.tr("Conflict Notifications"))
+                            .foregroundStyle(Color.vaultLabel)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(Color.vaultSecondaryLabel)
+                    }
                 }
+                .tint(Color.vaultAccent)
+                .padding(.horizontal, VaultSpacing.l)
+                .frame(minHeight: VaultMetrics.rowMinHeight)
+            case .next:
+                Toggle(isOn: $conflictNotificationsEnabled) {
+                    VaultRow(L10n.tr("Conflict Notifications"), systemImage: symbol("exclamationmark.triangle"))
+                }
+                .tint(Color.vaultAccent)
+                .modifier(VaultToggleLayout())
             }
-            .tint(Color.vaultAccent)
-            .padding(.horizontal, VaultSpacing.l)
-            .frame(minHeight: VaultMetrics.rowMinHeight)
         }
         footnote(L10n.tr("Show a banner when sync conflicts are detected. Turning this off does not affect syncing in the background — your vault keeps syncing."))
     }
@@ -193,14 +203,14 @@ struct SettingsView: View {
         VaultCardGroup {
             externalLinkRow(L10n.tr("Privacy Policy"), systemImage: "hand.raised", url: DocURL.privacyPolicy)
             externalLinkRow(L10n.tr("Terms of Use"), systemImage: "doc.text", url: DocURL.termsOfUse)
-            VaultRow("VaultSync", subtitle: appVersion, systemImage: "info.circle", iconTint: .vaultSecondaryLabel)
+            VaultRow("VaultSync", subtitle: appVersion, systemImage: symbol("info.circle"), iconTint: Self.tint(.vaultSecondaryLabel))
                 .accessibilityElement(children: .combine)
         }
     }
 
     private func externalLinkRow(_ title: String, systemImage: String, url: URL) -> some View {
         Link(destination: url) {
-            VaultRow(title, systemImage: systemImage, iconTint: .vaultSecondaryLabel) {
+            VaultRow(title, systemImage: symbol(systemImage), iconTint: Self.tint(.vaultSecondaryLabel)) {
                 Image(systemName: "arrow.up.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.vaultSecondaryLabel)
@@ -228,8 +238,8 @@ struct SettingsView: View {
                 VaultRow(
                     L10n.tr("Device ID"),
                     subtitle: L10n.tr("Not available"),
-                    systemImage: "doc.on.doc",
-                    iconTint: .vaultSecondaryLabel
+                    systemImage: symbol("doc.on.doc"),
+                    iconTint: Self.tint(.vaultSecondaryLabel)
                 )
             } else {
                 Button {
@@ -243,8 +253,8 @@ struct SettingsView: View {
                 } label: {
                     VaultRow(
                         deviceIDCopied ? L10n.tr("Copied") : L10n.tr("Copy Device ID"),
-                        systemImage: deviceIDCopied ? "checkmark.circle" : "doc.on.doc",
-                        iconTint: deviceIDCopied ? .statusSuccess : .vaultAccent
+                        systemImage: symbol(deviceIDCopied ? "checkmark.circle" : "doc.on.doc"),
+                        iconTint: deviceIDCopied ? .statusSuccess : Self.tint(.vaultAccent)
                     )
                 }
                 .buttonStyle(.vaultRow)
@@ -253,7 +263,7 @@ struct SettingsView: View {
             NavigationLink {
                 SyncActivityView(events: Array(syncthingManager.syncActivity.prefix(50)))
             } label: {
-                VaultRow(L10n.tr("Log"), systemImage: "text.append", iconTint: .vaultSecondaryLabel) {
+                VaultRow(L10n.tr("Log"), systemImage: symbol("text.append"), iconTint: Self.tint(.vaultSecondaryLabel)) {
                     VaultChevron()
                 }
             }
@@ -269,7 +279,7 @@ struct SettingsView: View {
             Button {
                 showSetupStatus = true
             } label: {
-                VaultRow(L10n.tr("Setup Status"), systemImage: "checklist") {
+                VaultRow(L10n.tr("Setup Status"), systemImage: symbol("checklist")) {
                     VaultChevron()
                 }
             }
@@ -285,7 +295,7 @@ struct SettingsView: View {
             NavigationLink {
                 ControlledDiagnosticsView(syncthingManager: syncthingManager)
             } label: {
-                VaultRow(L10n.tr("Controlled Diagnostics"), systemImage: "stethoscope", iconTint: .vaultSecondaryLabel) {
+                VaultRow(L10n.tr("Controlled Diagnostics"), systemImage: symbol("stethoscope"), iconTint: Self.tint(.vaultSecondaryLabel)) {
                     VaultChevron()
                 }
             }
@@ -295,12 +305,22 @@ struct SettingsView: View {
         footnote(L10n.tr("Optional, explicit helper pairing and namespace authorization. Nothing is created on upgrade or without your action."))
     }
 
-    /// Section footer text below a card.
+    /// Section footer text below a card, or on the margin of the redesign.
     private func footnote(_ text: String, color: Color = .vaultSecondaryLabel) -> some View {
         Text(text)
-            .font(.footnote)
+            .font(.noticeHint)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, VaultSpacing.xs)
+            .padding(.horizontal, DesignRevision.current == .classic ? VaultSpacing.xs : 0)
+    }
+
+    private func symbol(_ name: String) -> String? {
+        SetupRowGlyph.symbol(name, in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+    }
+
+    /// The released look tints each row's glyph itself. The redesign leaves it
+    /// to the row, which shows in the glyph whether a tap does something.
+    nonisolated static func tint(_ released: Color, in revision: DesignRevision = .current) -> Color? {
+        revision == .classic ? released : nil
     }
 }
