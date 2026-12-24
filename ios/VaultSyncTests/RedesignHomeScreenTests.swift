@@ -117,6 +117,19 @@ struct RedesignHomeScreenTests {
         #expect("folder".symbolName(in: .next) == "folder")
     }
 
+    @Test("Every event has a symbol in both revisions", arguments: [
+        SyncEventItem.Kind.scanStarted, .scanCompleted, .syncStarted, .syncCompleted, .fileSynced,
+        .deviceConnected, .deviceDisconnected, .folderError, .fileError, .summary,
+    ])
+    func eventSymbols(kind: SyncEventItem.Kind) {
+        let event = SyncEventItem(
+            id: 0, kind: kind, date: .now, title: "", detail: "", folderID: nil, deviceID: nil, filePath: nil
+        )
+        for revision in [DesignRevision.classic, .next] {
+            #expect(UIImage(systemName: event.symbolName.symbolName(in: revision)) != nil)
+        }
+    }
+
     @Test("An issue shows the mark of its severity, or the outline of a symbol of its own")
     func issueGlyphs() {
         let triangle = "exclamationmark.triangle.fill"
