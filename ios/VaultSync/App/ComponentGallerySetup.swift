@@ -15,6 +15,15 @@ struct SetupSamples: View {
             SetupRing(number: 1)
             SetupRing(number: 3)
         }
+        GalleryCaption("A mark with its text")
+        SetupMarkedText {
+            SetupRing(number: 1)
+        } content: {
+            Text(GalleryText.longTitle)
+                .font(.body.weight(.semibold))
+            Text(GalleryText.longMessage)
+                .font(.subheadline)
+        }
         GalleryCaption("Text fields: empty and filled")
         TextField("Folder name", text: $empty, prompt: Text("Folder name").foregroundStyle(Color.vaultSecondaryLabel))
             .vaultField()

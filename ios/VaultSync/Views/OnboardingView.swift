@@ -226,24 +226,22 @@ struct OnboardingView: View {
     /// as they complete.
     @ViewBuilder
     private var setupScreen: some View {
-        VStack(alignment: .leading, spacing: VaultSpacing.s) {
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(Color.vaultAccent)
-                .frame(width: 56, height: 56)
-                .background(Color.vaultAccentFill, in: Circle())
-                .accessibilityHidden(true)
-                .padding(.bottom, VaultSpacing.xs)
+        VStack(alignment: .leading, spacing: DesignRevision.current == .classic ? VaultSpacing.s : VaultSpacing.l) {
+            if DesignRevision.current == .classic {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Color.vaultAccent)
+                    .frame(width: 56, height: 56)
+                    .background(Color.vaultAccentFill, in: Circle())
+                    .accessibilityHidden(true)
+                    .padding(.bottom, VaultSpacing.xs)
+            }
 
-            Text(L10n.tr("Let’s get your vault synced"))
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Color.vaultLabel)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+            SetupTitle(text: L10n.tr("Let’s get your vault synced"), released: .largeTitle)
 
             Text(L10n.tr("Three steps. They turn green as you go; you can finish later from the home screen."))
                 .font(.body)
-                .foregroundStyle(Color.vaultSecondaryLabel)
+                .foregroundStyle(DesignRevision.current == .classic ? Color.vaultSecondaryLabel : .vaultLabel)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, VaultSpacing.xl)
@@ -257,6 +255,33 @@ struct OnboardingView: View {
             )
         }
 
+        switch DesignRevision.current {
+        case .classic: steps
+        case .next: VaultCardGroup { steps }
+        }
+
+        if !vaultSyncing {
+            // Nothing is accepted from the rows the last read left while the
+            // offers cannot be read (#464): the notice alone, not a row that
+            // says it is being accepted.
+            if syncthingManager.pendingFoldersUnreadable {
+                PendingSharesUnreadableNotice()
+            } else {
+                ForEach(syncthingManager.actionablePendingFolders) { folder in
+                    offerStatusRow(folder)
+                }
+            }
+        }
+
+        SetupNotice(
+            systemImage: "antenna.radiowaves.left.and.right",
+            text: L10n.tr("Optional: get VaultSync Plus later for faster updates — you’ll find it on the Plus tab."),
+            tone: .neutral
+        )
+    }
+
+    @ViewBuilder
+    private var steps: some View {
         stepCard(
             number: 1,
             isComplete: obsidianConnected,
@@ -289,27 +314,9 @@ struct OnboardingView: View {
             linkTitleKey: "How to share from your computer",
             linkURL: DocURL.desktopShareHelp
         )
-
-        if !vaultSyncing {
-            // Nothing is accepted from the rows the last read left while the
-            // offers cannot be read (#464): the notice alone, not a row that
-            // says it is being accepted.
-            if syncthingManager.pendingFoldersUnreadable {
-                PendingSharesUnreadableNotice()
-            } else {
-                ForEach(syncthingManager.actionablePendingFolders) { folder in
-                    offerStatusRow(folder)
-                }
-            }
-        }
-
-        VaultNotice(
-            systemImage: "antenna.radiowaves.left.and.right",
-            text: L10n.tr("Optional: get VaultSync Plus later for faster updates — you’ll find it on the Plus tab."),
-            tone: .neutral
-        )
     }
 
+    @ViewBuilder
     private func stepCard(
         number: Int,
         isComplete: Bool,
@@ -322,83 +329,134 @@ struct OnboardingView: View {
         linkTitleKey: LocalizedStringKey? = nil,
         linkURL: URL? = nil
     ) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            stepIndicator(number: number, isComplete: isComplete)
+        let text = stepText(title: title, description: description, isComplete: isComplete)
+        let actions = stepActions(
+            number: number, isComplete: isComplete, actionTitle: actionTitle, action: action,
+            secondaryActionTitle: secondaryActionTitle, secondaryAction: secondaryAction,
+            linkTitleKey: linkTitleKey, linkURL: linkURL
+        )
+        switch DesignRevision.current {
+        case .classic:
+            HStack(alignment: .top, spacing: 14) {
+                stepIndicator(number: number, isComplete: isComplete)
 
-            VStack(alignment: .leading, spacing: 6) {
-                // Group only the text into one VoiceOver element (so title +
-                // description are read together with the completion status) while
-                // leaving the action as its own focusable, activatable element —
-                // combining the whole card would swallow it.
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(title)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(isComplete ? Color.vaultSecondaryLabel : Color.vaultLabel)
-                    // A finished step needs no explanation any more: the
-                    // check and the title say it, and the open steps move up
-                    // (#187 review).
-                    if !isComplete {
-                        Text(description)
-                            .font(.subheadline)
-                            .foregroundStyle(Color.vaultSecondaryLabel)
+                    text
+                    actions
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(VaultSpacing.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .vaultCard()
+        case .next:
+            // The next step's buttons are as wide as the page's other buttons,
+            // and any other step's links stay in the column of its text.
+            VStack(alignment: .leading, spacing: VaultSpacing.m) {
+                SetupMarkedText {
+                    stepMark(number: number, isComplete: isComplete)
+                } content: {
+                    text
+                    if number != nextStep { actions }
+                }
+                if number == nextStep { actions }
+            }
+            .padding(.vertical, VaultSpacing.l)
+        }
+    }
+
+    private func stepText(title: String, description: String, isComplete: Bool) -> some View {
+        // Group only the text into one VoiceOver element (so title +
+        // description are read together with the completion status) while
+        // leaving the action as its own focusable, activatable element —
+        // combining the whole card would swallow it.
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(isComplete ? Color.vaultSecondaryLabel : Color.vaultLabel)
+            // A finished step needs no explanation any more: the check and
+            // the title say it, and the open steps move up (#187).
+            if !isComplete {
+                Text(description)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.vaultSecondaryLabel)
+            }
+        }
+        // Without this the title truncates ("Deinen Obsidian-O…")
+        // instead of wrapping at accessibility Dynamic Type (#67).
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(isComplete ? L10n.tr("Done") : "")
+    }
+
+    @ViewBuilder
+    private func stepActions(
+        number: Int,
+        isComplete: Bool,
+        actionTitle: String?,
+        action: (() -> Void)?,
+        secondaryActionTitle: String?,
+        secondaryAction: (() -> Void)?,
+        linkTitleKey: LocalizedStringKey?,
+        linkURL: URL?
+    ) -> some View {
+        let isCompact = DesignRevision.current == .classic
+        if !isComplete, let linkTitleKey, let linkURL {
+            if number == nextStep {
+                // The step that happens on the other machine: its guide is
+                // the main action while it is next.
+                Button {
+                    openURL(linkURL)
+                } label: {
+                    HStack(spacing: VaultSpacing.xs) {
+                        Text(linkTitleKey)
+                        Image(systemName: "arrow.up.right")
+                            .imageScale(.small)
+                            .accessibilityHidden(true)
                     }
                 }
-                // Without this the title truncates ("Deinen Obsidian-O…")
-                // instead of wrapping at accessibility Dynamic Type (#67).
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(isComplete ? L10n.tr("Done") : "")
+                .buttonStyle(.vault(.primary, compact: isCompact))
+                .padding(.top, VaultSpacing.xs)
+            } else {
+                ExternalLinkButton(titleKey: linkTitleKey, url: linkURL)
+                    .font(isCompact ? .subheadline.weight(.semibold) : .body.weight(.medium))
+            }
+        }
 
-                if !isComplete, let linkTitleKey, let linkURL {
-                    if number == nextStep {
-                        // The step that happens on the other machine: its
-                        // guide is the main action while it is next.
-                        Button {
-                            openURL(linkURL)
-                        } label: {
-                            HStack(spacing: VaultSpacing.xs) {
-                                Text(linkTitleKey)
-                                Image(systemName: "arrow.up.right")
-                                    .imageScale(.small)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .buttonStyle(.vault(.primary, compact: true))
-                        .padding(.top, VaultSpacing.xs)
-                    } else {
-                        ExternalLinkButton(titleKey: linkTitleKey, url: linkURL)
-                            .font(.subheadline.weight(.semibold))
+        if !isComplete, let actionTitle, let action {
+            if number == nextStep {
+                // The next unfinished step carries the screen's main action;
+                // leaving setup is the quieter choice below.
+                VaultButtonRow {
+                    Button(actionTitle, action: action)
+                        .buttonStyle(.vault(.primary, compact: isCompact))
+                    if let secondaryActionTitle, let secondaryAction {
+                        Button(secondaryActionTitle, action: secondaryAction)
+                            .buttonStyle(.vault(.neutral, compact: isCompact))
                     }
                 }
-
-                if !isComplete, let actionTitle, let action {
-                    if number == nextStep {
-                        // The next unfinished step carries the screen's main
-                        // action; leaving setup is the quieter choice below.
-                        VaultButtonRow {
-                            Button(actionTitle, action: action)
-                                .buttonStyle(.vault(.primary, compact: true))
-                            if let secondaryActionTitle, let secondaryAction {
-                                Button(secondaryActionTitle, action: secondaryAction)
-                                    .buttonStyle(.vault(.neutral, compact: true))
-                            }
-                        }
-                        .padding(.top, VaultSpacing.xs)
-                    } else {
-                        VaultFlowLayout(spacing: VaultSpacing.l) {
-                            stepLink(actionTitle, action: action)
-                            if let secondaryActionTitle, let secondaryAction {
-                                stepLink(secondaryActionTitle, action: secondaryAction)
-                            }
-                        }
+                .padding(.top, VaultSpacing.xs)
+            } else {
+                VaultFlowLayout(spacing: VaultSpacing.l) {
+                    stepLink(actionTitle, action: action)
+                    if let secondaryActionTitle, let secondaryAction {
+                        stepLink(secondaryActionTitle, action: secondaryAction)
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(VaultSpacing.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .vaultCard()
+    }
+
+    /// The step marker of the redesign: the number in a ring, the check mark
+    /// once done. Decorative like the released one.
+    @ViewBuilder
+    private func stepMark(number: Int, isComplete: Bool) -> some View {
+        if isComplete {
+            VaultMarkView(.check)
+                .foregroundStyle(Color.statusSuccess)
+        } else {
+            SetupRing(number: number)
+        }
     }
 
     private func stepLink(_ title: String, action: @escaping () -> Void) -> some View {
@@ -441,6 +499,7 @@ struct OnboardingView: View {
     /// row keeps step 3 honest while it does — including the cases the pass
     /// deliberately parks (no Obsidian access yet; a decision only the full
     /// pending-shares UI can take, e.g. a non-empty target — #54).
+    @ViewBuilder
     private func offerStatusRow(_ folder: SyncthingManager.PendingFolderInfo) -> some View {
         let name = folder.label.isEmpty ? folder.id : folder.label
         // An accept already queued in the engine is on its way, not a
@@ -448,13 +507,31 @@ struct OnboardingView: View {
         let awaiting = syncthingManager.acceptsAwaitingConfirmation[folder.id] != nil
         let needsAttention = !awaiting && (shareAccept.pendingShareFailures[folder.id] != nil
             || !syncthingManager.autoAcceptEligiblePendingFolders.contains(where: { $0.id == folder.id }))
-        return HStack(alignment: .top, spacing: VaultSpacing.m) {
+        let text = needsAttention
+            ? L10n.fmt("Offer “%@” needs your attention. Tap “Finish Setup Later” below to review it on the home screen.", name)
+            : !obsidianConnected && !awaiting
+                ? L10n.fmt("Offer “%@” received — connect your Obsidian folder first.", name)
+                : L10n.fmt("Offer “%@” received — accepting…", name)
+        switch DesignRevision.current {
+        case .classic:
+            offerCard(text: text, needsAttention: needsAttention, awaiting: awaiting)
+        case .next where needsAttention:
+            VaultNotice(systemImage: "exclamationmark.triangle", text: text, tone: .attention)
+        case .next where !obsidianConnected && !awaiting:
+            VaultNotice(systemImage: "folder.badge.questionmark", text: text, tone: .attention)
+        case .next:
+            StatusLine(glyph: .spinner, text: text, tone: .info)
+        }
+    }
+
+    private func offerCard(text: String, needsAttention: Bool, awaiting: Bool) -> some View {
+        HStack(alignment: .top, spacing: VaultSpacing.m) {
             if needsAttention {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.statusAttention)
                     .accessibilityHidden(true)
-                Text(L10n.fmt("Offer “%@” needs your attention. Tap “Finish Setup Later” below to review it on the home screen.", name))
+                Text(text)
                     .font(.subheadline)
                     .foregroundStyle(Color.vaultLabel)
                     .fixedSize(horizontal: false, vertical: true)
@@ -463,7 +540,7 @@ struct OnboardingView: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.statusAttention)
                     .accessibilityHidden(true)
-                Text(L10n.fmt("Offer “%@” received — connect your Obsidian folder first.", name))
+                Text(text)
                     .font(.subheadline)
                     .foregroundStyle(Color.vaultLabel)
                     .fixedSize(horizontal: false, vertical: true)
@@ -471,7 +548,7 @@ struct OnboardingView: View {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityHidden(true)
-                Text(L10n.fmt("Offer “%@” received — accepting…", name))
+                Text(text)
                     .font(.subheadline)
                     .foregroundStyle(Color.vaultLabel)
                     .fixedSize(horizontal: false, vertical: true)
@@ -521,6 +598,7 @@ struct OnboardingView: View {
             Text(L10n.tr("onboarding.welcome.benefit.noCloud"))
                 .font(.footnote)
                 .foregroundStyle(Color.vaultSecondaryLabel)
+                .multilineTextAlignment(DesignRevision.current == .classic ? .leading : .center)
         }
         .padding(.horizontal, VaultSpacing.gutter)
         .padding(.top, VaultSpacing.m)
