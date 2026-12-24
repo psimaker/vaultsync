@@ -155,12 +155,13 @@ struct StatusLine: View {
         case spinner
     }
 
-    let glyph: Glyph
+    /// Nil where the line gives its width to the word.
+    let glyph: Glyph?
     let text: String
     let tone: VaultTone
     let detail: String?
 
-    init(glyph: Glyph, text: String, tone: VaultTone, detail: String? = nil) {
+    init(glyph: Glyph?, text: String, tone: VaultTone, detail: String? = nil) {
         self.glyph = glyph
         self.text = text
         self.tone = tone
@@ -182,9 +183,11 @@ struct StatusLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            StatusLineGlyph(glyph: glyph)
-                .tint(tone.tint)
-                .centeredOnFirstLine()
+            if let glyph {
+                StatusLineGlyph(glyph: glyph)
+                    .tint(tone.tint)
+                    .centeredOnFirstLine()
+            }
             VStack(alignment: .leading, spacing: VaultSpacing.s) {
                 Text(text)
                     .font(.body.weight(.semibold))

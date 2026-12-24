@@ -101,6 +101,16 @@ enum DesignPreviewFixture {
         case syncIssues = "sync-issues"
         case activity
         case activityEmpty = "activity-empty"
+        /// The page of a vault synced as part of the whole Obsidian directory,
+        /// and one without a status and without a device.
+        case vaultInDirectory = "vault-in-directory"
+        case vaultNoDevices = "vault-no-devices"
+        /// The devices list with a device in every state, and the pages of
+        /// those that are not connected.
+        case deviceStates = "device-states"
+        case deviceConnecting = "device-connecting"
+        case deviceOffline = "device-offline"
+        case devicePaused = "device-paused"
     }
 
     /// The Add Hub step a design-preview run shows. Besides the steps named
