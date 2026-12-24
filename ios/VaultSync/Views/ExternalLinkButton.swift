@@ -26,7 +26,7 @@ struct ExternalLinkButton: View {
             openURL(url)
         } label: {
             HStack(spacing: 3) {
-                Text(titleKey)
+                title
                 Image(systemName: "arrow.up.right")
                     .imageScale(.small)
                     .accessibilityHidden(true)
@@ -40,5 +40,15 @@ struct ExternalLinkButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+    }
+
+    /// A button centers the lines of its label. In the redesign the link
+    /// stands at the margin, so a long title that wraps starts there too.
+    @ViewBuilder
+    private var title: some View {
+        switch DesignRevision.current {
+        case .classic: Text(titleKey)
+        case .next: Text(titleKey).multilineTextAlignment(.leading)
+        }
     }
 }

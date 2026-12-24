@@ -16,18 +16,17 @@ struct SyncFilterRecommendationSheet: View {
             VaultList {
                 Section {
                     Text(L10n.tr("Skip these on this iPhone? You can change this anytime in Sync Filters."))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .vaultListNote(released: .callout)
                 }
 
-                Section(header: Text(L10n.tr("Recommended"))) {
+                Section(header: VaultListHeader(L10n.tr("Recommended"))) {
                     ForEach(IgnorePreset.recommended) { preset in
                         presetToggle(preset)
                     }
                 }
 
                 if !detected.isEmpty {
-                    Section(header: Text(L10n.tr("Found in this vault"))) {
+                    Section(header: VaultListHeader(L10n.tr("Found in this vault"))) {
                         ForEach(detected) { item in
                             detectedToggle(item)
                         }
@@ -79,13 +78,7 @@ struct SyncFilterRecommendationSheet: View {
                 }
             }
         )
-        return Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.tr(preset.label)).font(.body)
-                Text(L10n.tr(preset.description)).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .tint(Color.vaultAccent)
+        return VaultListToggle(title: L10n.tr(preset.label), detail: L10n.tr(preset.description), isOn: isOn)
     }
 
     private func detectedToggle(_ item: DetectedPattern) -> some View {
@@ -111,13 +104,7 @@ struct SyncFilterRecommendationSheet: View {
                 }
             }
         )
-        return Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.tr(item.label)).font(.body)
-                Text(formattedSize(item)).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .tint(Color.vaultAccent)
+        return VaultListToggle(title: L10n.tr(item.label), detail: formattedSize(item), isOn: isOn)
     }
 
     private func scan() async {
@@ -127,8 +114,13 @@ struct SyncFilterRecommendationSheet: View {
         let result = await Task.detached {
             SyncthingManager.scanFolderForKnownPatterns(folderID: id)
         }.value
-        detected = result
-        for item in result {
+        #if DEBUG
+        let found = DesignPreviewFixture.syncFilters?.detected ?? result
+        #else
+        let found = result
+        #endif
+        detected = found
+        for item in found {
             if let preset = IgnorePreset.preset(forDetectedPattern: item.pattern) {
                 enabledPresetIDs.insert(preset.id)
             } else {

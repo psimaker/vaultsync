@@ -1283,12 +1283,18 @@ struct VaultList<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        List {
-            Group {
-                content
+        switch DesignRevision.current {
+        case .classic:
+            List {
+                Group {
+                    content
+                }
+                .vaultListRows()
             }
-            .vaultListRows()
+            .vaultListBackground()
+        case .next:
+            VaultFlatList { content }
+                .vaultListBackground()
         }
-        .vaultListBackground()
     }
 }

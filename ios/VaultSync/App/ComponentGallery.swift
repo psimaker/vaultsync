@@ -69,7 +69,9 @@ struct ComponentGallery: View {
         case .emptyStates: EmptyStateSamples()
         case .text: TextSamples()
         case .layout: LayoutSamples()
-        case .lists: ListSamples()
+        case .lists:
+            ListSamples()
+            ListRowSamples()
         case .setup: SetupSamples()
         }
     }

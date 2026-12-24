@@ -4,6 +4,7 @@ struct IgnorePatternsView: View {
     let folderID: String
     let syncthingManager: SyncthingManager
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var ignoredPatterns: Set<String> = []
     @State private var detected: [DetectedPattern] = []
     @State private var newPattern: String = ""
@@ -43,17 +44,16 @@ struct IgnorePatternsView: View {
     /// toggles stay hidden until a read succeeds.
     private var unavailableSection: some View {
         Section {
-            Label(L10n.tr("Sync filters are unavailable"), systemImage: "exclamationmark.triangle")
-                .foregroundStyle(Color.statusAttention)
+            VaultListStatus(text: L10n.tr("Sync filters are unavailable"), systemImage: "exclamationmark.triangle", tone: .attention)
             Text(L10n.tr("The filter file for this vault could not be read. Make sure the vault is still accessible, then try again."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .vaultListNote(released: .caption)
             Button(L10n.tr("Try Again")) { reloadPatterns() }
+                .vaultListButton(.primary)
         }
     }
 
     private var recommendedSection: some View {
-        Section(header: Text(L10n.tr("Recommended"))) {
+        Section(header: VaultListHeader(L10n.tr("Recommended"))) {
             ForEach(IgnorePreset.recommended) { preset in
                 presetRow(preset)
             }
@@ -61,20 +61,14 @@ struct IgnorePatternsView: View {
     }
 
     private var foundSection: some View {
-        Section(header: Text(L10n.tr("Found in this vault"))) {
+        Section(header: VaultListHeader(L10n.tr("Found in this vault"))) {
             ForEach(detected) { item in
                 if let preset = IgnorePreset.preset(forDetectedPattern: item.pattern) {
                     presetRow(preset, sizeOverride: item)
                 } else {
-                    Toggle(isOn: detectedToggleBinding(for: item)) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.tr(item.label)).font(.body)
-                            Text(formattedSize(item))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .tint(Color.vaultAccent)
+                    VaultListToggle(
+                        title: L10n.tr(item.label), detail: formattedSize(item), isOn: detectedToggleBinding(for: item)
+                    )
                 }
             }
         }
@@ -88,7 +82,7 @@ struct IgnorePatternsView: View {
         let others = IgnorePreset.all.filter {
             !recommendedIDs.contains($0.id) && !detectedIDs.contains($0.id)
         }
-        return Section(header: Text(L10n.tr("Other presets"))) {
+        return Section(header: VaultListHeader(L10n.tr("Other presets"))) {
             ForEach(others) { preset in
                 presetRow(preset)
             }
@@ -96,30 +90,48 @@ struct IgnorePatternsView: View {
     }
 
     private var customSection: some View {
-        Section(header: Text(L10n.tr("Custom patterns"))) {
+        Section(header: VaultListHeader(L10n.tr("Custom patterns"))) {
             ForEach(customEntries, id: \.self) { entry in
-                VStack(alignment: .leading, spacing: VaultSpacing.xxs) {
-                    Text(entry.original)
-                        .font(.vaultMono(.body))
-                    if entry.hasConflictGlob {
-                        Text(L10n.tr("+ conflict copies"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                VaultListText(
+                    title: entry.original,
+                    detail: entry.hasConflictGlob ? L10n.tr("+ conflict copies") : nil,
+                    isMonospaced: true
+                )
             }
             .onDelete(perform: deleteCustom)
 
-            HStack(alignment: .top) {
-                TextField(L10n.tr("Add pattern (e.g. *.tmp)"), text: $newPattern, axis: .vertical)
-                    .font(.vaultMono(.body))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .lineLimit(1...6)
-                Button(L10n.tr("Add")) { addCustom() }
-                    .disabled(IgnorePatternInput.parse(newPattern).isEmpty)
+            switch DesignRevision.current {
+            case .classic:
+                HStack(alignment: .top) {
+                    patternField
+                    addButton
+                }
+            case .next:
+                VStack(spacing: VaultSpacing.s) {
+                    patternField
+                        .vaultField()
+                    addButton
+                        .buttonStyle(.vault(.neutral, compact: true))
+                }
+                .listRowSeparator(.hidden)
             }
         }
+    }
+
+    private var patternField: some View {
+        let placeholder = L10n.tr("Add pattern (e.g. *.tmp)")
+        return TextField(placeholder, text: $newPattern, prompt: .vaultListPrompt(placeholder)?.font(.body), axis: .vertical)
+            .font(.vaultMono(.body))
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            // An empty field is as tall as its lowest line count: the example
+            // in it needs more than one line at the largest text sizes.
+            .lineLimit((VaultRowRules.stacksValue(in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) ? 3 : 1)...6)
+    }
+
+    private var addButton: some View {
+        Button(L10n.tr("Add")) { addCustom() }
+            .disabled(IgnorePatternInput.parse(newPattern).isEmpty)
     }
 
     private var footerSection: some View {
@@ -145,21 +157,11 @@ struct IgnorePatternsView: View {
     // MARK: - Rows
 
     private func presetRow(_ preset: IgnorePreset, sizeOverride: DetectedPattern? = nil) -> some View {
-        Toggle(isOn: bindingFor(preset)) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.tr(preset.label)).font(.body)
-                if let sizeOverride {
-                    Text(formattedSize(sizeOverride))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(L10n.tr(preset.description))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .tint(Color.vaultAccent)
+        VaultListToggle(
+            title: L10n.tr(preset.label),
+            detail: sizeOverride.map(formattedSize) ?? L10n.tr(preset.description),
+            isOn: bindingFor(preset)
+        )
     }
 
     private func bindingFor(_ preset: IgnorePreset) -> Binding<Bool> {
@@ -227,6 +229,14 @@ struct IgnorePatternsView: View {
     // MARK: - Loading
 
     private func initialLoad() async {
+        #if DEBUG
+        if let preview = DesignPreviewFixture.syncFilters {
+            ignoredPatterns = Set(preview.patterns ?? [])
+            filtersUnavailable = preview.patterns == nil
+            detected = preview.detected
+            return
+        }
+        #endif
         reloadPatterns()
         if !hasLoadedScan {
             hasLoadedScan = true
