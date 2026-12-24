@@ -49,36 +49,28 @@ struct LineDiffView: View {
         }
     }
 
-    @ViewBuilder
     private var linesColumn: some View {
-        switch DesignRevision.current {
-        case .classic: lines.padding()
-        case .next: lines
-        }
-    }
-
-    private var lines: some View {
-        let isReleased = DesignRevision.current == .classic
-        let style: Font.TextStyle = isReleased ? .caption : .subheadline
+        let values = ConflictText.values(in: .current)
         return VStack(alignment: .leading, spacing: 2) {
             ForEach(diffLines) { line in
-                HStack(alignment: .top, spacing: isReleased ? 6 : VaultSpacing.m) {
+                HStack(alignment: .top, spacing: values.signSpacing) {
                     Text(linePrefix(for: line.type))
-                        .font(.vaultMono(style, weight: .semibold))
+                        .font(.vaultMono(values.line, weight: .semibold))
                         .foregroundStyle(foregroundColor(for: line.type))
                         .accessibilityHidden(true)
                     Text(line.text.isEmpty ? " " : line.text)
-                        .font(.vaultMono(style))
+                        .font(.vaultMono(values.line))
                         .foregroundStyle(foregroundColor(for: line.type))
                 }
-                .padding(.horizontal, isReleased ? VaultSpacing.xs : VaultSpacing.s)
-                .padding(.vertical, isReleased ? VaultSpacing.xxs : VaultSpacing.xs)
+                .padding(.horizontal, values.lineHorizontalPadding)
+                .padding(.vertical, values.lineVerticalPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(backgroundColor(for: line.type))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilityDescription(for: line))
             }
         }
+        .padding(.all, values.linesPadding)
     }
 
     private func computeDiff() async {

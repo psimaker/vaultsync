@@ -40,7 +40,9 @@ struct ConflictListView: View {
                                 conflict.originalPath,
                                 subtitle: ConflictLabels(conflict: conflict, devices: syncthingManager.devices)
                                     .listSubtitle(date: conflict.formattedConflictDate),
-                                systemImage: rowSymbol,
+                                systemImage: SetupRowGlyph.symbol(
+                                    "doc.text", in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+                                ),
                                 iconTint: DesignRevision.current == .classic ? .statusAttention : nil
                             ) {
                                 VaultChevron()
@@ -81,12 +83,6 @@ struct ConflictListView: View {
         case .next:
             SetupHint(text)
         }
-    }
-
-    /// In the redesign the glyph gives its width to the path at the
-    /// accessibility sizes, like the glyphs of the vault rows.
-    private var rowSymbol: String? {
-        DesignRevision.current == .next && dynamicTypeSize.isAccessibilitySize ? nil : "doc.text"
     }
 }
 

@@ -191,8 +191,9 @@ enum DesignPreviewFixture {
 
     /// `-design-preview-conflict this-iphone|id|long` opens the resolve screen
     /// on the copy named after this iPhone, after an unknown ID, or on one
-    /// with a long name; by default on the one named after the MacBook.
-    /// `none` leaves the list without a conflict.
+    /// with a long name, which then also leads the list; by default on the one
+    /// named after the MacBook. `none` leaves the list without a conflict; the
+    /// resolve screen, opened directly, then still shows the MacBook's.
     static var openedConflict: SyncthingManager.ConflictInfo {
         switch UserDefaults.standard.string(forKey: "design-preview-conflict") {
         case "this-iphone": conflictFromThisIPhone

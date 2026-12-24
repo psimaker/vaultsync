@@ -195,7 +195,7 @@ struct ConflictDiffView: View {
                 versions {
                     pane(.note) {
                         Text(ConflictLabels.noteMissing)
-                            .font(DesignRevision.current == .classic ? .subheadline : .body)
+                            .font(ConflictText.values(in: .current).missingNote)
                             .foregroundStyle(Color.vaultSecondaryLabel)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -403,16 +403,14 @@ struct ConflictDiffView: View {
     /// only signal — the +/- symbols carry the same meaning for colourblind and
     /// VoiceOver users).
     private var diffLegend: some View {
-        let layout = DesignRevision.current == .classic
-            ? AnyLayout(HStackLayout(spacing: 12))
-            : AnyLayout(VaultFlowLayout(spacing: VaultSpacing.l, lineSpacing: VaultSpacing.xs))
+        let layout = AnyLayout(ConflictText.legendLayout(in: .current))
         return layout {
             Label(ConflictLabels.title(.copy), systemImage: "plus")
                 .foregroundStyle(Color.statusSuccessText)
             Label(ConflictLabels.title(.note), systemImage: "minus")
                 .foregroundStyle(Color.statusErrorText)
         }
-        .font(DesignRevision.current == .classic ? .caption2 : .subheadline)
+        .font(ConflictText.values(in: .current).legend)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ConflictLabels.legendAccessibilityLabel)
     }
@@ -450,7 +448,7 @@ struct ConflictDiffView: View {
     /// a sideways scroller would show only a sliver of each line.
     private func fileSection(_ side: ConflictLabels.Side, content: String) -> some View {
         let text = Text(content.isEmpty ? L10n.tr("(empty or unreadable)") : content)
-            .font(DesignRevision.current == .classic ? .vaultMono(.caption) : .body)
+            .font(ConflictText.values(in: .current).version)
             .foregroundStyle(Color.vaultLabel)
         return pane(side) {
             if ConflictText.wraps(in: .current, isAccessibilitySize: actionsInline) {

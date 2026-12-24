@@ -55,8 +55,12 @@ extension DesignPreviewFixture {
     }
 
     static var listedConflicts: [String: [SyncthingManager.ConflictInfo]] {
-        UserDefaults.standard.string(forKey: "design-preview-conflict") == "none"
-            ? [:] : [notesID: [conflict, conflictFromThisIPhone, conflictWithUnknownID]]
+        let listed = [conflict, conflictFromThisIPhone, conflictWithUnknownID]
+        return switch UserDefaults.standard.string(forKey: "design-preview-conflict") {
+        case "none": [:]
+        case "long": [notesID: [conflictWithLongName] + listed]
+        default: [notesID: listed]
+        }
     }
 
     static let conflictWithLongName = SyncthingManager.ConflictInfo(

@@ -87,7 +87,8 @@ struct ConflictBarGround: ViewModifier {
 }
 
 /// The note of a conflict as the heading of its page in the redesign, with its
-/// folder, the time and whose change won. One VoiceOver element.
+/// folder, the time and whose change won. One VoiceOver element, a header by
+/// its title's trait: one added to the combined element has no effect.
 struct ConflictHeading: View {
     let fileName: String
     let folder: String
@@ -102,9 +103,7 @@ struct ConflictHeading: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: VaultSpacing.s) {
-            Text(fileName)
-                .font(.system(isNarrow ? .title : .largeTitle, weight: .bold))
-                .foregroundStyle(Color.vaultLabel)
+            SetupTitle(text: fileName, released: .headline)
             VaultFlowLayout(spacing: VaultSpacing.l, lineSpacing: VaultSpacing.s) {
                 if !folder.isEmpty {
                     fact(folder, systemImage: "folder")
@@ -153,8 +152,42 @@ struct ConflictPartTitle: View {
     }
 }
 
-/// How the text of a version and the lines of the diff are set.
-enum ConflictText {
+/// How the texts of a conflict's page are set: the versions, the lines that
+/// differ and their legend. The defaults are the released values.
+struct ConflictText {
+    var version: Font = .vaultMono(.caption)
+    /// The sentence that stands where the note is missing.
+    var missingNote: Font = .subheadline
+    var legend: Font = .caption2
+    /// A line of the diff and its sign, with the space between the two.
+    var line: Font.TextStyle = .caption
+    var signSpacing: CGFloat = 6
+    var lineHorizontalPadding = VaultSpacing.xs
+    var lineVerticalPadding = VaultSpacing.xxs
+    /// Around all lines; nil is the system's default.
+    var linesPadding: CGFloat?
+
+    static func values(in revision: DesignRevision) -> ConflictText {
+        switch revision {
+        case .classic:
+            ConflictText()
+        case .next:
+            ConflictText(
+                version: .body, missingNote: .body, legend: .subheadline,
+                line: .subheadline, signSpacing: VaultSpacing.m,
+                lineHorizontalPadding: VaultSpacing.s, lineVerticalPadding: VaultSpacing.xs, linesPadding: 0
+            )
+        }
+    }
+
+    /// The released legend is one row, the redesign's wraps label by label.
+    static func legendLayout(in revision: DesignRevision) -> any Layout {
+        switch revision {
+        case .classic: HStackLayout(spacing: 12)
+        case .next: VaultFlowLayout(spacing: VaultSpacing.l, lineSpacing: VaultSpacing.xs)
+        }
+    }
+
     /// The released look scrolls long lines sideways below the accessibility
     /// sizes. The redesign wraps them, so that no part of a version is hidden.
     static func wraps(in revision: DesignRevision, isAccessibilitySize: Bool) -> Bool {

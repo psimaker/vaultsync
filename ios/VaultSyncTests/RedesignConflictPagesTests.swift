@@ -56,6 +56,20 @@ struct RedesignConflictPagesTests {
             == ConflictButtons.kind(of: .keepCopy, among: page.choices, in: revision))
     }
 
+    /// Without "Keep Both" the released page would have drawn the other two as
+    /// destructive; `ConflictButtons.kind` draws them neutral. No page offers
+    /// that, and one that does needs a decision of its own.
+    @Test("A page offers to keep one version only beside Keep Both")
+    func singleVersionChoices() {
+        let reads: [SyncBridgeService.ConflictFileRead] = [.content("a"), .tooLarge(bytes: 2), .missing, .failed("x")]
+        let readPages = reads.flatMap { note in reads.map { ConflictPage.from(note: note, copy: $0) } }
+        let offered = Set((Self.pages + readPages).map(\.choices))
+        for choices in offered where choices.contains(.keepNote) || choices.contains(.keepCopy) {
+            #expect(choices.contains(.keepBoth), "\(choices)")
+        }
+        #expect(offered == [[], [.keepBoth, .keepNote, .keepCopy], [.restoreNote, .deleteCopy], [.restoreNote]])
+    }
+
     @Test("The two versions' buttons stand side by side only where the redesign has little height")
     func pairArrangement() {
         typealias Pair = ConflictVersionChoices<EmptyView>
@@ -72,6 +86,22 @@ struct RedesignConflictPagesTests {
     func barWidth() {
         #expect(ConflictBarGround.maxWidth(in: .classic) == 640)
         #expect(ConflictBarGround.maxWidth(in: .next) - 2 * VaultLayoutValues.next.gutter == VaultLayoutValues.next.readableWidth)
+    }
+
+    @Test("The released texts of a conflict keep their styles and spacings")
+    func releasedTexts() throws {
+        let released = ConflictText.values(in: .classic)
+        #expect(released.version == .vaultMono(.caption))
+        #expect(released.missingNote == .subheadline)
+        #expect(released.legend == .caption2)
+        #expect(released.line == .caption)
+        #expect(released.signSpacing == 6)
+        #expect(released.lineHorizontalPadding == 4)
+        #expect(released.lineVerticalPadding == 2)
+        #expect(released.linesPadding == nil)
+        let legend = try #require(ConflictText.legendLayout(in: .classic) as? HStackLayout)
+        #expect(legend.spacing == 12)
+        #expect(legend.alignment == .center)
     }
 
     @Test("The redesign wraps the lines of a version at every text size")
