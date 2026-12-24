@@ -19,6 +19,7 @@ struct ShareTargetPickerView: View {
     var onConfirm: (String) -> String?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedVault: String?
     @State private var newFolderName: String
     @State private var errorMessage: String?
@@ -43,6 +44,32 @@ struct ShareTargetPickerView: View {
 
     var body: some View {
         NavigationStack {
+            choices
+            .navigationTitle(L10n.tr("Choose Vault"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(L10n.tr("Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L10n.tr("Link Share")) {
+                        if let err = onConfirm(effectiveTarget) {
+                            errorMessage = err
+                            return
+                        }
+                        dismiss()
+                    }
+                    .bold()
+                    .disabled(effectiveTarget.isEmpty)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var choices: some View {
+        switch DesignRevision.current {
+        case .classic:
             VaultList {
                 Section {
                     Text(L10n.fmt("Choose where \"%@\" syncs on this iPhone. The share keeps its name on your other devices.", shareLabel))
@@ -102,24 +129,64 @@ struct ShareTargetPickerView: View {
                     }
                 }
             }
-            .navigationTitle(L10n.tr("Choose Vault"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(L10n.tr("Cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.tr("Link Share")) {
-                        if let err = onConfirm(effectiveTarget) {
-                            errorMessage = err
-                            return
+        case .next:
+            nextChoices
+        }
+    }
+
+    private var nextChoices: some View {
+        VaultPage {
+            SetupHint(L10n.fmt("Choose where \"%@\" syncs on this iPhone. The share keeps its name on your other devices.", shareLabel))
+
+            VaultSectionHeader(L10n.tr("Existing Empty Vaults"))
+            if eligibleVaults.isEmpty {
+                SetupHint(L10n.tr("No empty vaults found. Create the vault in Obsidian first, or use a new folder below."))
+            } else {
+                VaultCardGroup {
+                    ForEach(eligibleVaults, id: \.self) { vault in
+                        Button {
+                            selectedVault = selectedVault == vault ? nil : vault
+                        } label: {
+                            VaultRow(
+                                vault,
+                                systemImage: SetupRowGlyph.symbol(
+                                    "folder", in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+                                )
+                            ) {
+                                if selectedVault == vault {
+                                    Image(systemName: "checkmark")
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(Color.vaultAccentText)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                         }
-                        dismiss()
+                        .buttonStyle(.vaultRow)
+                        .accessibilityAddTraits(selectedVault == vault ? .isSelected : [])
                     }
-                    .bold()
-                    .disabled(effectiveTarget.isEmpty)
                 }
             }
+            SetupHint(L10n.tr("Only vaults without any notes yet can be linked to a share."))
+
+            VaultSectionHeader(L10n.tr("New Folder"))
+            TextField(
+                L10n.tr("Folder name"), text: $newFolderName,
+                prompt: Text(L10n.tr("Folder name")).foregroundStyle(Color.vaultSecondaryLabel)
+            )
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .vaultField()
+            .onChange(of: newFolderName) { _, _ in
+                // Typing a name is choosing the new-folder option.
+                selectedVault = nil
+            }
+            .padding(.top, VaultSpacing.s)
+            SetupHint(L10n.tr("Creates a folder with this name in your Obsidian directory and syncs the share into it."))
+
+            if let errorMessage {
+                VaultNotice(systemImage: "xmark.octagon", text: errorMessage, tone: .error)
+            }
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 }
