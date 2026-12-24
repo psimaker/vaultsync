@@ -109,6 +109,25 @@ struct SetupRing: View {
     }
 }
 
+/// A mark with the text it stands for beside it; above it at the accessibility
+/// sizes, where a column beside the mark is too narrow for long words.
+struct SetupMarkedText<Mark: View, Content: View>: View {
+    @ViewBuilder var mark: Mark
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GlyphBesideText(spacing: VaultSpacing.m) {
+            mark
+                .centeredOnFirstLine()
+            VStack(alignment: .leading, spacing: VaultSpacing.s) {
+                content
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// The glyph of a row that also shows whether it is chosen.
 enum SetupRowGlyph {
     /// At the accessibility sizes the redesign leaves the glyph out: beside it

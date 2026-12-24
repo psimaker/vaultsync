@@ -102,6 +102,7 @@ struct NoticeWash: ViewModifier {
 /// A glyph with its texts beside it, or below it at the accessibility sizes:
 /// there the glyph takes so much of the line that longer words would break.
 struct GlyphBesideText<Content: View>: View {
+    var spacing: CGFloat = VaultSpacing.s
     @ViewBuilder var content: Content
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -109,7 +110,7 @@ struct GlyphBesideText<Content: View>: View {
     var body: some View {
         let layout = Self.stacks(at: dynamicTypeSize)
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: VaultSpacing.s))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: VaultSpacing.s))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: spacing))
         layout {
             content
         }

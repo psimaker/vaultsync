@@ -8,9 +8,16 @@ struct SetupChecklistView: View {
     var onAction: ((SetupChecklistViewModel.ChecklistAction) -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    var body: some View {
+        switch DesignRevision.current {
+        case .classic: classic
+        case .next: next
+        }
+    }
+
     /// #187: the summary and every item are their own cards on the page,
     /// instead of bordered boxes nested inside one big card.
-    var body: some View {
+    private var classic: some View {
         VStack(alignment: .leading, spacing: VaultSpacing.m) {
             VStack(alignment: .leading, spacing: VaultSpacing.l) {
                 headerSection
@@ -28,6 +35,90 @@ struct SetupChecklistView: View {
                 checklistRow(item)
             }
         }
+    }
+
+    /// The redesign has no cards: the summary lies on the page, and hairlines
+    /// part the items.
+    private var next: some View {
+        VStack(alignment: .leading, spacing: VaultSpacing.m) {
+            Text(L10n.tr("Check the essentials for syncing. You can complete setup actions from the VaultSync home screen."))
+                .font(.callout)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+                .fixedSize(horizontal: false, vertical: true)
+            progressChip
+            ProgressView(value: viewModel.completionProgress)
+                .tint(viewModel.isReadyToFinish ? Color.statusSuccess : Color.vaultAccent)
+                .accessibilityLabel(L10n.tr("Setup status progress"))
+                .accessibilityValue(L10n.fmt("%d of %d essentials ready", viewModel.completedRequiredCount, viewModel.totalRequiredCount))
+            VaultCardGroup {
+                ForEach(viewModel.items) { item in
+                    flatRow(item)
+                }
+            }
+        }
+    }
+
+    private func flatRow(_ item: SetupChecklistViewModel.ChecklistItem) -> some View {
+        let isMain = item.id == Self.mainItem(of: viewModel.items)
+        // The filled button is as wide as the page's other buttons, and a link
+        // stays in the column of the item's text.
+        return VStack(alignment: .leading, spacing: VaultSpacing.m) {
+            SetupMarkedText {
+                statusMark(for: item)
+            } content: {
+                flatRowTitle(item)
+                Text(item.description)
+                    .font(.subheadline)
+                    .foregroundStyle(item.isComplete ? Color.vaultSecondaryLabel : Color.vaultLabel)
+                if !item.remediation.isEmpty && !item.isComplete {
+                    Text(item.remediation)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.vaultSecondaryLabel)
+                }
+                if !item.isComplete, !isMain, let action = item.action, let onAction {
+                    Button(actionTitle(for: action)) { onAction(action) }
+                        .buttonStyle(.vaultLink)
+                }
+            }
+            if isMain, let action = item.action, let onAction {
+                Button(actionTitle(for: action)) { onAction(action) }
+                    .buttonStyle(.vault(.primary))
+            }
+        }
+        .padding(.vertical, VaultSpacing.l)
+    }
+
+    private func flatRowTitle(_ item: SetupChecklistViewModel.ChecklistItem) -> some View {
+        GlyphBesideText {
+            Text(item.title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.vaultLabel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            optionalBadge(for: item)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(statusAccessibilityValue(for: item))
+    }
+
+    @ViewBuilder
+    private func statusMark(for item: SetupChecklistViewModel.ChecklistItem) -> some View {
+        if item.isComplete {
+            VaultMarkView(.check)
+                .foregroundStyle(Color.statusSuccess)
+        } else if item.isOptional {
+            SetupRing()
+        } else {
+            VaultMarkView(.triangle)
+                .foregroundStyle(Color.statusAttention)
+        }
+    }
+
+    /// The item whose button the redesign fills: the first missing essential
+    /// that has one. An optional item never asks that loudly.
+    nonisolated static func mainItem(
+        of items: [SetupChecklistViewModel.ChecklistItem]
+    ) -> SetupChecklistViewModel.Requirement? {
+        items.first { !$0.isComplete && !$0.isOptional && $0.action != nil }?.id
     }
 
     @ViewBuilder
