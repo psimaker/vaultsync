@@ -89,6 +89,16 @@ enum DesignPreviewFixture {
         /// Every shared component in each of its variants and states, over
         /// the home screen.
         case components
+        /// Obsidian not connected yet, and a pending share.
+        case noAccess = "no-access"
+        /// An error of Syncthing's, conflicts in a vault that syncs, and a
+        /// vault nobody shares.
+        case trouble
+        /// Every state of a pending share, of the ignored ones and of a
+        /// notice under Sync Issues, over the home screen.
+        case pendingShares = "pending-shares"
+        case ignoredShares = "ignored-shares"
+        case syncIssues = "sync-issues"
     }
 
     /// The Add Hub step a design-preview run shows. Besides the steps named
@@ -252,7 +262,7 @@ enum DesignPreviewFixture {
         }
         let workStatus: SyncthingManager.FolderStatusInfo
         switch screen {
-        case .syncing:
+        case .syncing, .trouble:
             workStatus = status(state: "syncing", pct: 63, files: 307, bytes: 9_437_184, need: 3)
         case .earlierCopy, .overlappingVault, .vaultGoneOthersSync:
             workStatus = status(state: "error", pct: 100, files: 310, bytes: 9_437_184, need: 0, errorReason: "folder_path_missing")
@@ -362,6 +372,7 @@ enum DesignPreviewFixture {
                 ]
             ),
         ] : [])
+        seedHomeState(of: screen, syncthingManager: syncthingManager, vaultManager: vaultManager)
     }
 
     /// The Add Hub flow at the requested step, without a network: a Hub
