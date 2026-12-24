@@ -8,6 +8,8 @@ struct ConflictListView: View {
     var pathPrefix: String? = nil
     let syncthingManager: SyncthingManager
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     /// Read live from the manager so a conflict resolved in the detail view
     /// disappears immediately. The view previously held a by-value snapshot
     /// captured at push time, which left resolved files as tappable dead rows.
@@ -20,20 +22,9 @@ struct ConflictListView: View {
     var body: some View {
         VaultPage {
             if !conflicts.isEmpty {
-                StatusChip(
-                    text: VaultStatusModel.Label.conflicts(Set(conflicts.map(\.originalPath)).count).text,
-                    tone: .attention,
-                    systemImage: "exclamationmark.triangle.fill"
-                )
+                count
             }
-
-            // The doctrine in one sentence (decisions 027/028): no automatic
-            // choice, and Keep Both never replaces a file.
-            Text(L10n.tr("Each of these notes was changed in two places that were out of sync. Nothing is deleted until you choose, and “Keep Both” never overwrites a copy."))
-                .font(.subheadline)
-                .foregroundStyle(Color.vaultSecondaryLabel)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, VaultSpacing.xs)
+            doctrine
 
             if conflicts.isEmpty {
                 VaultEmptyState(
@@ -49,8 +40,8 @@ struct ConflictListView: View {
                                 conflict.originalPath,
                                 subtitle: ConflictLabels(conflict: conflict, devices: syncthingManager.devices)
                                     .listSubtitle(date: conflict.formattedConflictDate),
-                                systemImage: "doc.text",
-                                iconTint: .statusAttention
+                                systemImage: rowSymbol,
+                                iconTint: DesignRevision.current == .classic ? .statusAttention : nil
                             ) {
                                 VaultChevron()
                             }
@@ -64,6 +55,39 @@ struct ConflictListView: View {
         .navigationBarTitleDisplayMode(.large)
     }
 
+    @ViewBuilder
+    private var count: some View {
+        let text = VaultStatusModel.Label.conflicts(Set(conflicts.map(\.originalPath)).count).text
+        switch DesignRevision.current {
+        case .classic:
+            StatusChip(text: text, tone: .attention, systemImage: "exclamationmark.triangle.fill")
+        case .next:
+            StatusLine(mark: SyncStatus.attention.mark, text: text, tone: .attention)
+        }
+    }
+
+    /// The doctrine in one sentence (decisions 027/028): no automatic choice,
+    /// and Keep Both never replaces a file.
+    @ViewBuilder
+    private var doctrine: some View {
+        let text = L10n.tr("Each of these notes was changed in two places that were out of sync. Nothing is deleted until you choose, and “Keep Both” never overwrites a copy.")
+        switch DesignRevision.current {
+        case .classic:
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, VaultSpacing.xs)
+        case .next:
+            SetupHint(text)
+        }
+    }
+
+    /// In the redesign the glyph gives its width to the path at the
+    /// accessibility sizes, like the glyphs of the vault rows.
+    private var rowSymbol: String? {
+        DesignRevision.current == .next && dynamicTypeSize.isAccessibilitySize ? nil : "doc.text"
+    }
 }
 
 extension SyncthingManager.ConflictInfo {

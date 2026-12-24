@@ -23,12 +23,14 @@ struct LineDiffView: View {
     var body: some View {
         Group {
             if isComputing {
-                ProgressView("Computing diff…")
-                    .padding()
-            } else if dynamicTypeSize.isAccessibilitySize {
-                // At the accessibility sizes the lines wrap: a sideways
-                // scroller would show only a sliver of each line (#187
-                // review).
+                switch DesignRevision.current {
+                case .classic: ProgressView("Computing diff…").padding()
+                case .next: ConflictProgress(text: L10n.tr("Computing diff…"))
+                }
+            } else if ConflictText.wraps(in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
+                // At the accessibility sizes the lines wrap in both looks: a
+                // sideways scroller would show only a sliver of each line
+                // (#187 review).
                 linesColumn
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
@@ -47,27 +49,36 @@ struct LineDiffView: View {
         }
     }
 
+    @ViewBuilder
     private var linesColumn: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        switch DesignRevision.current {
+        case .classic: lines.padding()
+        case .next: lines
+        }
+    }
+
+    private var lines: some View {
+        let isReleased = DesignRevision.current == .classic
+        let style: Font.TextStyle = isReleased ? .caption : .subheadline
+        return VStack(alignment: .leading, spacing: 2) {
             ForEach(diffLines) { line in
-                HStack(alignment: .top, spacing: 6) {
+                HStack(alignment: .top, spacing: isReleased ? 6 : VaultSpacing.m) {
                     Text(linePrefix(for: line.type))
-                        .font(.vaultMono(.caption, weight: .semibold))
+                        .font(.vaultMono(style, weight: .semibold))
                         .foregroundStyle(foregroundColor(for: line.type))
                         .accessibilityHidden(true)
                     Text(line.text.isEmpty ? " " : line.text)
-                        .font(.vaultMono(.caption))
+                        .font(.vaultMono(style))
                         .foregroundStyle(foregroundColor(for: line.type))
                 }
-                .padding(.horizontal, VaultSpacing.xs)
-                .padding(.vertical, VaultSpacing.xxs)
+                .padding(.horizontal, isReleased ? VaultSpacing.xs : VaultSpacing.s)
+                .padding(.vertical, isReleased ? VaultSpacing.xxs : VaultSpacing.xs)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(backgroundColor(for: line.type))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilityDescription(for: line))
             }
         }
-        .padding()
     }
 
     private func computeDiff() async {
