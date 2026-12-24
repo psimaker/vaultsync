@@ -4,7 +4,8 @@ struct ControlledDiagnosticsView: View {
     let syncthingManager: SyncthingManager
 
     @Environment(\.scenePhase) private var scenePhase
-    @State private var controller = DiagnosticsPairingController()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var controller = Self.makeController()
     @State private var selectedDeviceID = ""
     @State private var selectedFolderID = ""
     @State private var pastedInvitation = ""
@@ -97,30 +98,28 @@ struct ControlledDiagnosticsView: View {
 
     private var explanationSection: some View {
         Section {
-            Label(L10n.tr("Explicit local or VPN pairing only"), systemImage: "lock.shield")
-            Label(L10n.tr("TLS 1.3 with an exact QR-pinned key"), systemImage: "checkmark.seal")
-            Label(L10n.tr("No discovery, trust adoption, Relay tunnel, or automatic namespace"), systemImage: "hand.raised")
+            VaultListFact(L10n.tr("Explicit local or VPN pairing only"), systemImage: "lock.shield")
+            VaultListFact(L10n.tr("TLS 1.3 with an exact QR-pinned key"), systemImage: "checkmark.seal")
+            VaultListFact(L10n.tr("No discovery, trust adoption, Relay tunnel, or automatic namespace"), systemImage: "hand.raised")
             Text(L10n.tr("Pairing and capability checks create no upload, download, or roundtrip evidence. Only a separate explicit check may mark upload observed, then download observed, and derive the causal roundtrip from that one operation alone. The diagnostics namespace is visible to synchronized peers and may remain in backups, versions, conflict copies, and tombstones."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .vaultListNote(released: .caption)
         } header: {
-            Text(L10n.tr("Security boundary"))
+            VaultListHeader(L10n.tr("Security boundary"))
         }
     }
 
     @ViewBuilder
     private var recoverySection: some View {
         Section {
-            Label(L10n.tr("Re-pair required"), systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.statusAttention)
+            VaultListStatus(text: L10n.tr("Re-pair required"), systemImage: "exclamationmark.triangle.fill", tone: .attention)
             Text(L10n.tr("Protected app storage and the diagnostics Keychain no longer match. VaultSync will not reuse the surviving key automatically."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .vaultListNote(released: .caption)
             Button(L10n.tr("Reset Local Credentials"), role: .destructive) {
                 showRecoveryConfirmation = true
             }
+            .vaultListButton(.destructive)
         } header: {
-            Text(L10n.tr("Recovery"))
+            VaultListHeader(L10n.tr("Recovery"))
         }
     }
 
@@ -129,45 +128,67 @@ struct ControlledDiagnosticsView: View {
         Section {
             if controller.records.isEmpty {
                 Text(L10n.tr("No diagnostics helper is paired."))
-                    .foregroundStyle(.secondary)
+                    .vaultListNote(released: .body)
             } else {
                 ForEach(controller.records) { record in
                     pairingRow(record)
                 }
             }
         } header: {
-            Text(L10n.tr("Paired targets"))
+            VaultListHeader(L10n.tr("Paired targets"))
         }
     }
 
     private func pairingRow(_ record: DiagnosticsPairingRecord) -> some View {
         VStack(alignment: .leading, spacing: VaultSpacing.s) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: VaultSpacing.xxs) {
-                    Text(deviceName(record.homeserverDeviceID))
-                        .font(.headline)
-                    Text(folderName(record.folderID))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            switch DesignRevision.current {
+            case .classic:
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: VaultSpacing.xxs) {
+                        Text(deviceName(record.homeserverDeviceID))
+                            .font(.headline)
+                        Text(folderName(record.folderID))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(stateLabel(record.state))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(releasedColor(of: Self.tone(of: record.state)))
                 }
-                Spacer()
-                Text(stateLabel(record.state))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(stateColor(record.state))
+            case .next:
+                Text(deviceName(record.homeserverDeviceID))
+                    .font(.headline)
+                    .foregroundStyle(Color.vaultLabel)
+                Text(folderName(record.folderID))
+                    .font(.subheadline)
+                    .foregroundStyle(Color.vaultSecondaryLabel)
+                VaultListStatusLine(
+                    glyph: Self.glyph(of: record.state), text: stateLabel(record.state), tone: Self.tone(of: record.state)
+                )
             }
 
             if record.state == .acceptanceReceived, let fingerprint = record.transcriptFingerprint {
                 Text(L10n.tr("Compare this fingerprint with the helper operator:"))
-                    .font(.caption)
+                    .font(DesignRevision.current == .classic ? .caption : .callout)
+                    .vaultListLabel()
+                // It has no place to break, so the redesign keeps it on one line.
                 Text(fingerprint)
                     .font(.system(.title3, design: .monospaced).weight(.bold))
+                    .vaultListLabel()
+                    .lineLimit(DesignRevision.current == .classic ? nil : 1)
+                    .minimumScaleFactor(DesignRevision.current == .classic ? 1 : 0.4)
                     .accessibilityLabel(L10n.fmt("Pairing fingerprint %@", fingerprint))
                 // The kit's primary pair (#353): the system's prominent
                 // style draws white on the lifted dark-mode teal, 2.2:1.
-                Button(L10n.tr("Fingerprint Matches — Activate")) {
+                let activate = Button(L10n.tr("Fingerprint Matches — Activate")) {
                     Task { await controller.confirmFingerprintAndActivate(recordID: record.id) }
                 }
-                .buttonStyle(.vault(.primary, compact: true))
+                if isFilled(record) {
+                    activate.buttonStyle(.vault(.primary, compact: true))
+                } else {
+                    activate.vaultListButton()
+                }
             }
 
             preparedPairingAction(record)
@@ -175,20 +196,25 @@ struct ControlledDiagnosticsView: View {
             activeActions(record)
 
             if missingFolderRecordID == record.id, folderPath(record.folderID) == nil {
-                Label(
-                    L10n.tr("The selected folder was renamed or removed. Restore it in Syncthing before retrying."),
-                    systemImage: "exclamationmark.folder"
+                VaultListStatus(
+                    text: L10n.tr("The selected folder was renamed or removed. Restore it in Syncthing before retrying."),
+                    systemImage: "exclamationmark.folder",
+                    tone: .attention,
+                    releasedFont: .caption
                 )
-                .font(.caption)
-                .foregroundStyle(Color.statusAttention)
             }
 
             if let error = controller.lastError {
-                Label(errorLabel(error), systemImage: "exclamationmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(error == .unavailable ? Color.statusAttention : Color.statusError)
+                VaultListStatus(
+                    text: errorLabel(error),
+                    systemImage: "exclamationmark.circle",
+                    tone: error == .unavailable ? .attention : .error,
+                    releasedFont: .caption
+                )
             }
         }
+        // In a list row the longest button would be cut to one line.
+        .fixedSize(horizontal: false, vertical: DesignRevision.current == .next)
         .padding(.vertical, VaultSpacing.xs)
     }
 
@@ -199,30 +225,37 @@ struct ControlledDiagnosticsView: View {
             Button(L10n.tr("Retry Exact Pairing Step")) {
                 Task { await controller.retryPreparedPairing(recordID: record.id) }
             }
+            .vaultListButton()
         case .finalizeAcknowledged, .readyAcknowledged:
             Button(L10n.tr("Continue Verified Pairing")) {
                 Task { await controller.confirmFingerprintAndActivate(recordID: record.id) }
             }
+            .vaultListButton()
         case .lifecyclePending:
             Button(L10n.tr("Continue Credential Rotation")) {
                 Task { await controller.continueLifecycle(recordID: record.id) }
             }
+            .vaultListButton()
             Button(L10n.tr("Abort Pending Credential Rotation"), role: .destructive) {
                 Task { await controller.abortLifecycle(recordID: record.id) }
             }
+            .vaultListButton(.destructive)
             if controller.canDiscardExpiredLifecycle(record) {
                 Button(L10n.tr("Discard Expired Credential Rotation"), role: .destructive) {
                     controller.discardExpiredLifecycle(recordID: record.id)
                 }
+                .vaultListButton(.destructive)
             }
         case .revocationPrepared:
             Button(L10n.tr("Retry Exact Revocation")) {
                 Task { await controller.retryRevocation(recordID: record.id) }
             }
+            .vaultListButton()
         case .abortPrepared:
             Button(L10n.tr("Retry Exact Pairing Cancellation")) {
                 Task { await controller.cancelPendingPairing(recordID: record.id) }
             }
+            .vaultListButton()
         default:
             EmptyView()
         }
@@ -238,30 +271,43 @@ struct ControlledDiagnosticsView: View {
             Button(L10n.tr("Cancel Pending Pairing"), role: .destructive) {
                 Task { await controller.cancelPendingPairing(recordID: record.id) }
             }
+            .vaultListButton(.destructive)
         }
         if controller.canDiscardExpiredPairing(record) {
             Button(L10n.tr("Discard Expired Pairing"), role: .destructive) {
                 controller.discardExpiredPendingPairing(recordID: record.id)
             }
+            .vaultListButton(.destructive)
         }
     }
 
     @ViewBuilder
     private func activeActions(_ record: DiagnosticsPairingRecord) -> some View {
         if isOperational(record.state) {
-            let capability = controller.capabilityStates[record.id] ?? .notChecked
+            let capability = capabilityState(of: record)
             if isStableAuthorization(record.state) {
-                HStack {
+                switch DesignRevision.current {
+                case .classic:
+                    HStack {
+                        Text(L10n.tr("Capability"))
+                            .font(.caption)
+                        Spacer()
+                        Text(capabilityLabel(capability))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(releasedColor(of: Self.tone(of: capability)))
+                    }
+                case .next:
                     Text(L10n.tr("Capability"))
-                        .font(.caption)
-                    Spacer()
-                    Text(capabilityLabel(capability))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(capabilityColor(capability))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Color.vaultLabel)
+                    VaultListStatusLine(
+                        glyph: Self.glyph(of: capability), text: capabilityLabel(capability), tone: Self.tone(of: capability)
+                    )
                 }
                 Button(L10n.tr("Check Authenticated Capability")) {
                     Task { await controller.checkCapability(recordID: record.id) }
                 }
+                .vaultListButton()
             }
 
             namespaceAction(record, capability: capability)
@@ -273,7 +319,18 @@ struct ControlledDiagnosticsView: View {
                         recordID: record.id
                     )
                 } label: {
-                    Label(L10n.tr("Rotation, Revocation & Recovery"), systemImage: "key.horizontal")
+                    switch DesignRevision.current {
+                    case .classic:
+                        Label(L10n.tr("Rotation, Revocation & Recovery"), systemImage: "key.horizontal")
+                    case .next:
+                        VaultRow(
+                            L10n.tr("Rotation, Revocation & Recovery"),
+                            systemImage: SetupRowGlyph.symbol(
+                                "key.horizontal", in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+                            ),
+                            iconTint: .vaultAccentText
+                        )
+                    }
                 }
             }
         }
@@ -289,10 +346,10 @@ struct ControlledDiagnosticsView: View {
             Button(L10n.tr("Request Diagnostics Namespace")) {
                 Task { await controller.requestNamespaceEnablement(recordID: record.id) }
             }
+            .vaultListButton()
         case .namespaceEnablementPrepared, .namespaceAwaitingOperator, .namespaceAuthorizationPrepared:
             Text(L10n.tr("The helper operator must explicitly create the exact “VaultSync Diagnostics” namespace for this folder. VaultSync never creates or adopts it automatically."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .vaultListNote(released: .caption)
             Button(L10n.tr("Check Explicit Operator Step")) {
                 guard let path = folderPath(record.folderID) else {
                     missingFolderRecordID = record.id
@@ -301,10 +358,11 @@ struct ControlledDiagnosticsView: View {
                 missingFolderRecordID = nil
                 Task { await controller.continueNamespace(recordID: record.id, currentFolderPath: path) }
             }
+            .vaultListButton()
         case .namespaceAuthorizationRefreshRequired, .namespaceAuthorizationRefreshPrepared:
             Text(L10n.tr("The credential changed. The existing namespace remains unavailable until its next immutable authorization epoch is explicitly completed."))
-                .font(.caption)
-                .foregroundStyle(Color.statusAttention)
+                .font(DesignRevision.current == .classic ? .caption : .callout)
+                .foregroundStyle(DesignRevision.current == .classic ? Color.statusAttention : Color.statusAttentionText)
             Button(L10n.tr("Authorize Next Namespace Epoch")) {
                 guard let path = folderPath(record.folderID) else {
                     missingFolderRecordID = record.id
@@ -318,40 +376,46 @@ struct ControlledDiagnosticsView: View {
                     )
                 }
             }
+            .vaultListButton()
         case .namespaceActive:
-            Label(L10n.tr("Namespace authorized"), systemImage: "checkmark.shield")
-                .font(.caption)
-                .foregroundStyle(Color.statusSuccess)
+            VaultListStatus(
+                text: L10n.tr("Namespace authorized"), systemImage: "checkmark.shield", tone: .success, releasedFont: .caption
+            )
             Text(L10n.fmt(
                 "Upload target: %@ · designated peer: %@",
                 folderName(record.folderID),
                 deviceName(record.homeserverDeviceID)
             ))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            if let status = controller.uploadStatuses[record.id] {
-                Label(uploadStatusLabel(status), systemImage: uploadStatusSymbol(status.phase))
-                    .font(.caption)
-                    .foregroundStyle(uploadStatusColor(status.phase))
+            .vaultListNote(released: .caption)
+            if let status = uploadStatus(of: record) {
+                VaultListStatus(
+                    text: uploadStatusLabel(status),
+                    systemImage: uploadStatusSymbol(status.phase),
+                    tone: Self.tone(of: status.phase),
+                    releasedFont: .caption,
+                    mark: Self.isRunning(status.phase) ? .hourglass : nil
+                )
                 Text(L10n.tr("Upload, download, and roundtrip are separate evidence fields. Cleanup never upgrades any field."))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .vaultListNote(released: .caption2)
             }
-            if let status = controller.uploadStatuses[record.id],
-               [.preflighting, .checking, .uploadObserved].contains(status.phase) {
+            if let status = uploadStatus(of: record), Self.isRunning(status.phase) {
                 Button(L10n.tr("Cancel Controlled Check"), role: .cancel) {
                     controller.cancelForegroundUpload(recordID: record.id)
                 }
+                .vaultListButton()
             } else if capability == .available {
-                Button(L10n.tr("Start Foreground Upload and Download Check")) {
+                let start = Button(L10n.tr("Start Foreground Upload and Download Check")) {
                     pendingUploadRecordID = record.id
                     showUploadConsent = true
                 }
-                .buttonStyle(.vault(.primary, compact: true))
+                if isFilled(record) {
+                    start.buttonStyle(.vault(.primary, compact: true))
+                } else {
+                    start.vaultListButton()
+                }
             } else {
                 Text(L10n.tr("Check authenticated capability immediately before starting an upload check."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .vaultListNote(released: .caption)
             }
         default:
             EmptyView()
@@ -362,19 +426,23 @@ struct ControlledDiagnosticsView: View {
         Section {
             if syncthingManager.devices.isEmpty || syncthingManager.folders.isEmpty {
                 Text(L10n.tr("Add the existing homeserver device and folder in Syncthing first."))
-                    .foregroundStyle(.secondary)
+                    .vaultListNote(released: .body)
             } else {
-                Picker(L10n.tr("Homeserver"), selection: $selectedDeviceID) {
+                Picker(selection: $selectedDeviceID) {
                     ForEach(syncthingManager.devices) { device in
                         Text(device.name.isEmpty ? device.deviceID : device.name)
                             .tag(device.deviceID)
                     }
+                } label: {
+                    Text(L10n.tr("Homeserver")).vaultListLabel()
                 }
-                Picker(L10n.tr("Folder"), selection: $selectedFolderID) {
+                Picker(selection: $selectedFolderID) {
                     ForEach(eligibleFolders) { folder in
                         Text(folder.label.isEmpty ? folder.id : folder.label)
                             .tag(folder.id)
                     }
+                } label: {
+                    Text(L10n.tr("Folder")).vaultListLabel()
                 }
 
                 Button {
@@ -383,24 +451,28 @@ struct ControlledDiagnosticsView: View {
                 } label: {
                     Label(L10n.tr("Scan Helper Pairing QR"), systemImage: "qrcode.viewfinder")
                 }
+                .vaultListButton(filledButton == .newPairing ? .primary : .neutral)
                 .disabled(selectedDeviceID.isEmpty || selectedFolderID.isEmpty)
 
-                SecureField(L10n.tr("Paste pairing invitation"), text: $pastedInvitation)
+                SecureField(L10n.tr("Paste pairing invitation"), text: $pastedInvitation, prompt: .vaultListPrompt(L10n.tr("Paste pairing invitation")))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .privacySensitive()
+                    .vaultListField()
                 Button(L10n.tr("Use Pasted Invitation")) {
                     consentAction = .paste
                     showConsent = true
                 }
+                .vaultListButton()
                 .disabled(
                     selectedDeviceID.isEmpty || selectedFolderID.isEmpty || pastedInvitation.isEmpty
                 )
             }
         } header: {
-            Text(L10n.tr("New explicit pairing"))
+            VaultListHeader(L10n.tr("New explicit pairing"))
         } footer: {
             Text(L10n.tr("The helper must first be configured by its operator for a private local, LAN, or VPN endpoint and an exact existing folder. Public defaults and automatic discovery are not supported."))
+                .vaultListNote()
         }
     }
 
@@ -410,10 +482,53 @@ struct ControlledDiagnosticsView: View {
             Text(L10n.tr("New helper with an old app: diagnostics stays dormant."))
             Text(L10n.tr("Cloud Relay is not used for pairing, capability, namespace, or evidence."))
         } header: {
-            Text(L10n.tr("Compatibility"))
+            VaultListHeader(L10n.tr("Compatibility"))
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .vaultListNotes(released: .caption)
+    }
+
+    private static func makeController() -> DiagnosticsPairingController {
+        #if DEBUG
+        if let preview = DesignPreviewFixture.diagnosticsController { return preview }
+        #endif
+        return DiagnosticsPairingController()
+    }
+
+    private func capabilityState(of record: DiagnosticsPairingRecord) -> DiagnosticsPairingController.CapabilityState {
+        #if DEBUG
+        if let state = controller.capabilityStates[record.id] ?? DesignPreviewFixture.capability(of: record) { return state }
+        #endif
+        return controller.capabilityStates[record.id] ?? .notChecked
+    }
+
+    private func uploadStatus(of record: DiagnosticsPairingRecord) -> DiagnosticsPairingController.UploadStatus? {
+        #if DEBUG
+        if let status = DesignPreviewFixture.uploadStatus(of: record) { return status }
+        #endif
+        return controller.uploadStatuses[record.id]
+    }
+
+    /// Both of a pairing's main actions are filled in the released look.
+    private func isFilled(_ record: DiagnosticsPairingRecord) -> Bool {
+        DesignRevision.current == .classic || filledButton == .pairing(record.id)
+    }
+
+    private var filledButton: DiagnosticsFilledButton? {
+        DiagnosticsFilledButton.button(
+            needsReset: controller.notice == .recoveryRequired,
+            hasPairings: !controller.records.isEmpty,
+            waitingPairings: controller.records.filter(hasMainAction).map(\.id)
+        )
+    }
+
+    private func hasMainAction(_ record: DiagnosticsPairingRecord) -> Bool {
+        switch record.state {
+        case .acceptanceReceived: record.transcriptFingerprint != nil
+        case .namespaceActive:
+            capabilityState(of: record) == .available
+                && !(uploadStatus(of: record).map { Self.isRunning($0.phase) } ?? false)
+        default: false
+        }
     }
 
     private var eligibleFolders: [SyncthingManager.FolderInfo] {
@@ -487,15 +602,31 @@ struct ControlledDiagnosticsView: View {
         }
     }
 
-    private func stateColor(_ state: DiagnosticsPairingRecord.State) -> Color {
+    nonisolated static func tone(of state: DiagnosticsPairingRecord.State) -> VaultTone {
         switch state {
-        case .active, .namespaceActive: return Color.statusSuccess
-        case .revoked: return .secondary
+        case .active, .namespaceActive: .success
+        case .revoked: .inactive
         case .requestPrepared, .finalizePrepared, .receiptPrepared, .activatePrepared,
-             .abortPrepared, .lifecyclePending, .revocationPrepared:
-            return Color.statusError
-        default: return Color.statusAttention
+             .abortPrepared, .lifecyclePending, .revocationPrepared: .error
+        default: .attention
         }
+    }
+
+    /// The redesign's mark: whether someone has to act or a step is pending
+    /// can be told without the color.
+    nonisolated static func glyph(of state: DiagnosticsPairingRecord.State) -> StatusLine.Glyph {
+        switch state {
+        case .active, .namespaceActive: .mark(.check)
+        case .revoked: .symbol("nosign")
+        case .acceptanceReceived, .namespaceEnablementPrepared, .namespaceAwaitingOperator,
+             .namespaceAuthorizationRefreshRequired: .mark(.triangle)
+        default: .mark(.hourglass)
+        }
+    }
+
+    /// What the released look colors a state's word with.
+    private func releasedColor(of tone: VaultTone) -> Color {
+        tone == .inactive ? .secondary : tone.tint
     }
 
     private func capabilityLabel(_ state: DiagnosticsPairingController.CapabilityState) -> String {
@@ -508,12 +639,22 @@ struct ControlledDiagnosticsView: View {
         }
     }
 
-    private func capabilityColor(_ state: DiagnosticsPairingController.CapabilityState) -> Color {
+    nonisolated static func tone(of state: DiagnosticsPairingController.CapabilityState) -> VaultTone {
         switch state {
-        case .available: return Color.statusSuccess
-        case .unsupported: return Color.statusError
-        case .unavailable: return Color.statusAttention
-        default: return .secondary
+        case .available: .success
+        case .unsupported: .error
+        case .unavailable: .attention
+        case .notChecked, .checking: .inactive
+        }
+    }
+
+    nonisolated static func glyph(of state: DiagnosticsPairingController.CapabilityState) -> StatusLine.Glyph {
+        switch state {
+        case .notChecked: .symbol("circle")
+        case .checking: .mark(.hourglass)
+        case .available: .mark(.check)
+        case .unavailable: .mark(.triangle)
+        case .unsupported: .mark(.octagon)
         }
     }
 
@@ -606,13 +747,16 @@ struct ControlledDiagnosticsView: View {
         }
     }
 
-    private func uploadStatusColor(_ phase: DiagnosticsPairingController.UploadPhase) -> Color {
+    nonisolated static func tone(of phase: DiagnosticsPairingController.UploadPhase) -> VaultTone {
         switch phase {
-        case .uploadObserved, .downloadObserved, .roundtripConfirmed: return Color.statusSuccess
-        case .preflighting, .checking: return Color.statusAttention
-        case .cancelled, .timedOut, .interrupted, .unavailable: return Color.statusAttention
-        case .conflict, .rateLimited, .unsupported: return Color.statusError
+        case .uploadObserved, .downloadObserved, .roundtripConfirmed: .success
+        case .preflighting, .checking, .cancelled, .timedOut, .interrupted, .unavailable: .attention
+        case .conflict, .rateLimited, .unsupported: .error
         }
+    }
+
+    nonisolated static func isRunning(_ phase: DiagnosticsPairingController.UploadPhase) -> Bool {
+        [.preflighting, .checking, .uploadObserved].contains(phase)
     }
 
     private func errorLabel(_ error: DiagnosticsProtocolError) -> String {
@@ -626,6 +770,20 @@ struct ControlledDiagnosticsView: View {
         case .protectedDataUnavailable: return L10n.tr("Unlock this device to use protected diagnostics credentials.")
         case .recoveryRequired: return L10n.tr("Re-pair required. Surviving credentials are never trusted automatically.")
         }
+    }
+}
+
+/// The one button the redesign fills on the diagnostics page.
+enum DiagnosticsFilledButton: Equatable {
+    case pairing(String)
+    case newPairing
+
+    /// The first pairing that waits for its main action; without a pairing,
+    /// making one. A reset comes before both and is never filled.
+    static func button(needsReset: Bool, hasPairings: Bool, waitingPairings: [String]) -> Self? {
+        if needsReset { return nil }
+        if let first = waitingPairings.first { return .pairing(first) }
+        return hasPairings ? nil : .newPairing
     }
 }
 
@@ -645,25 +803,26 @@ private struct DiagnosticsCredentialMaintenanceView: View {
                 Button(L10n.tr("Rotate App Signing Key")) {
                     showAppRotationConfirmation = true
                 }
+                .vaultListButton()
                 Text(L10n.tr("The current app key authorizes the next key. The old key is not retired until the helper acknowledgement and a capability query under the new key both succeed."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .vaultListNote(released: .caption)
                 Text(L10n.tr("App-key rotations reuse one staged installation key across folder authorizations. Each folder advances separately, and another key generation stays blocked until all non-revoked authorizations catch up."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .vaultListNote(released: .caption)
             } header: {
-                Text(L10n.tr("App key"))
+                VaultListHeader(L10n.tr("App key"))
             }
 
             Section {
-                SecureField(L10n.tr("Helper rotation proposal"), text: $helperProposal)
+                SecureField(L10n.tr("Helper rotation proposal"), text: $helperProposal, prompt: .vaultListPrompt(L10n.tr("Helper rotation proposal")))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .privacySensitive()
-                SecureField(L10n.tr("Helper new-key proof"), text: $helperProof)
+                    .vaultListField()
+                SecureField(L10n.tr("Helper new-key proof"), text: $helperProof, prompt: .vaultListPrompt(L10n.tr("Helper new-key proof")))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .privacySensitive()
+                    .vaultListField()
                 Button(L10n.tr("Validate and Confirm Helper Key")) {
                     let proposal = helperProposal
                     let proof = helperProof
@@ -677,18 +836,21 @@ private struct DiagnosticsCredentialMaintenanceView: View {
                         )
                     }
                 }
+                .vaultListButton()
                 .disabled(helperProposal.isEmpty || helperProof.isEmpty)
             } header: {
-                Text(L10n.tr("Helper key"))
+                VaultListHeader(L10n.tr("Helper key"))
             } footer: {
                 Text(L10n.tr("Paste the two values from the explicit local helper-admin rotation. Both old- and new-key signatures must validate."))
+                    .vaultListNote()
             }
 
             Section {
-                SecureField(L10n.tr("TLS pin rotation proposal"), text: $tlsProposal)
+                SecureField(L10n.tr("TLS pin rotation proposal"), text: $tlsProposal, prompt: .vaultListPrompt(L10n.tr("TLS pin rotation proposal")))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .privacySensitive()
+                    .vaultListField()
                 Button(L10n.tr("Validate and Confirm TLS Pin")) {
                     let proposal = tlsProposal
                     tlsProposal = ""
@@ -696,22 +858,24 @@ private struct DiagnosticsCredentialMaintenanceView: View {
                         await controller.startTLSPinRotation(recordID: recordID, proposal: proposal)
                     }
                 }
+                .vaultListButton()
                 .disabled(tlsProposal.isEmpty)
             } header: {
-                Text(L10n.tr("TLS pin"))
+                VaultListHeader(L10n.tr("TLS pin"))
             } footer: {
                 Text(L10n.tr("A certificate renewal with the same pinned key needs no change. A new TLS key requires this signed transition."))
+                    .vaultListNote()
             }
 
             Section {
                 Button(L10n.tr("Revoke This App Authorization"), role: .destructive) {
                     showRevocationConfirmation = true
                 }
+                .vaultListButton(.destructive)
                 Text(L10n.tr("If this app key is lost, pair the replacement as a new installation and revoke the old fingerprint locally on the helper. There is no cloud escrow or trust recovery."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .vaultListNote(released: .caption)
             } header: {
-                Text(L10n.tr("Revocation and recovery"))
+                VaultListHeader(L10n.tr("Revocation and recovery"))
             }
         }
         .navigationTitle(L10n.tr("Credential Maintenance"))

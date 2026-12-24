@@ -26,9 +26,12 @@ struct ListRowSamples: View {
                 VaultListStatus(text: "The helper runs", systemImage: "checkmark.seal.fill", tone: .success)
                 VaultListStatus(text: "Filters are unavailable", systemImage: "exclamationmark.triangle", tone: .attention)
                 VaultListStatus(text: "The check found a conflict", systemImage: "xmark.shield", tone: .error)
+                VaultListStatus(text: "Checking", systemImage: "hourglass", tone: .attention, mark: .hourglass)
                 VaultListStatusLine(glyph: .symbol("circle"), text: "Not checked", tone: .inactive)
+                VaultListFact("Local or VPN pairing only", systemImage: "lock.shield")
+                VaultListFact(GalleryText.longMessage, systemImage: "hand.raised")
             } header: {
-                VaultListHeader("States")
+                VaultListHeader("States and facts")
             } footer: {
                 Text(GalleryText.longMessage)
                     .vaultListNote()
@@ -70,7 +73,7 @@ struct ListRowSamples: View {
 
     private func field(_ title: String, text: Binding<String>) -> some View {
         SecureField(title, text: text, prompt: .vaultListPrompt(title))
-            .vaultField()
+            .vaultListField()
     }
 }
 #endif
