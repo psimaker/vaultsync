@@ -23,6 +23,7 @@ struct ComponentGallery: View {
         case text
         case layout
         case lists
+        case setup
 
         var title: String {
             rawValue.replacingOccurrences(of: "-", with: " ").capitalized
@@ -69,6 +70,7 @@ struct ComponentGallery: View {
         case .text: TextSamples()
         case .layout: LayoutSamples()
         case .lists: ListSamples()
+        case .setup: SetupSamples()
         }
     }
 }

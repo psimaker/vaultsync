@@ -27,25 +27,7 @@ struct AddDeviceSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Device ID") {
-                    TextField("XXXXXXX-XXXXXXX-...", text: $deviceID)
-                        .font(.system(.body, design: .monospaced))
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-
-                    Button {
-                        showQRScanner = true
-                    } label: {
-                        Label("Scan QR Code", systemImage: "qrcode.viewfinder")
-                    }
-                }
-                .vaultListRows()
-                Section("Name (optional)") {
-                    TextField("e.g. My Laptop", text: $name)
-                }
-                .vaultListRows()
-            }
+            fields
             .sheet(isPresented: $showQRScanner, onDismiss: {
                 // From onDismiss: an alert raised while the scanner sheet is
                 // still going away would be dropped.
@@ -91,6 +73,74 @@ struct AddDeviceSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder
+    private var fields: some View {
+        switch DesignRevision.current {
+        case .classic:
+            Form {
+                Section("Device ID") {
+                    TextField("XXXXXXX-XXXXXXX-...", text: $deviceID)
+                        .font(.system(.body, design: .monospaced))
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+
+                    Button {
+                        showQRScanner = true
+                    } label: {
+                        Label("Scan QR Code", systemImage: "qrcode.viewfinder")
+                    }
+                }
+                .vaultListRows()
+                Section("Name (optional)") {
+                    TextField("e.g. My Laptop", text: $name)
+                }
+                .vaultListRows()
+            }
+        case .next:
+            nextFields
+        }
+    }
+
+    private var nextFields: some View {
+        VaultPage {
+            VStack(alignment: .leading, spacing: VaultSpacing.s) {
+                fieldLabel("Device ID")
+                TextField("XXXXXXX-XXXXXXX-...", text: $deviceID, prompt: prompt("XXXXXXX-XXXXXXX-..."))
+                    .font(.system(.body, design: .monospaced))
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .vaultField()
+                Button {
+                    showQRScanner = true
+                } label: {
+                    Label("Scan QR Code", systemImage: "qrcode.viewfinder")
+                }
+                .buttonStyle(.vaultLink)
+            }
+            .padding(.top, VaultSpacing.s)
+
+            VStack(alignment: .leading, spacing: VaultSpacing.s) {
+                fieldLabel("Name (optional)")
+                TextField("e.g. My Laptop", text: $name, prompt: prompt("e.g. My Laptop"))
+                    .vaultField()
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func fieldLabel(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color.vaultLabel)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The system's placeholder color is short of 4.8:1.
+    private func prompt(_ title: LocalizedStringKey) -> Text {
+        Text(title).foregroundStyle(Color.vaultSecondaryLabel)
     }
 
     private func addDevice() {

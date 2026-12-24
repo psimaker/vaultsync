@@ -52,7 +52,7 @@ struct QRScannerView: View {
                 case .denied, .restricted:
                     permissionDeniedView
                 default:
-                    ProgressView("Requesting camera access…")
+                    requestingAccessView
                 }
             }
             .navigationTitle(title)
@@ -70,7 +70,66 @@ struct QRScannerView: View {
         }
     }
 
+    @ViewBuilder
+    private var requestingAccessView: some View {
+        switch DesignRevision.current {
+        case .classic:
+            ProgressView("Requesting camera access…")
+        case .next:
+            ProgressView {
+                Text("Requesting camera access…")
+                    .foregroundStyle(Color.vaultSecondaryLabel)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.vaultBackground.ignoresSafeArea())
+        }
+    }
+
+    @ViewBuilder
     private var permissionDeniedView: some View {
+        switch DesignRevision.current {
+        case .classic:
+            classicPermissionDeniedView
+        case .next:
+            fallback(
+                systemImage: "camera", title: Text("Camera Access Required"), message: deniedMessage,
+                button: openSettingsButton
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var cameraUnavailableView: some View {
+        switch DesignRevision.current {
+        case .classic:
+            classicCameraUnavailableView
+        case .next:
+            fallback(
+                systemImage: "video.slash", title: Text(L10n.tr("Camera Unavailable")), message: unavailableMessage,
+                button: manualButton
+            )
+        }
+    }
+
+    // Both looks show these two. The kit's primary pair (#353): the system's
+    // prominent style draws white on the lifted dark-mode teal, 2.2:1.
+    private var openSettingsButton: some View {
+        Button("Open Settings") {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+        }
+        .buttonStyle(.vault(.primary))
+    }
+
+    private var manualButton: some View {
+        Button(manualButtonTitle) {
+            dismiss()
+        }
+        .buttonStyle(.vault(.primary))
+    }
+
+    private var classicPermissionDeniedView: some View {
         VStack(spacing: VaultSpacing.l) {
             Image(systemName: "camera.fill")
                 .font(.largeTitle)
@@ -87,20 +146,13 @@ struct QRScannerView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, VaultSpacing.xl)
 
-            // The kit's primary pair (#353): the system's prominent style
-            // draws white on the lifted dark-mode teal, 2.2:1.
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
-                }
-            }
-            .buttonStyle(.vault(.primary))
-            .padding(.horizontal, VaultSpacing.xl)
+            openSettingsButton
+                .padding(.horizontal, VaultSpacing.xl)
         }
         .accessibilityElement(children: .contain)
     }
 
-    private var cameraUnavailableView: some View {
+    private var classicCameraUnavailableView: some View {
         VStack(spacing: VaultSpacing.l) {
             Image(systemName: "video.slash.fill")
                 .font(.largeTitle)
@@ -117,11 +169,33 @@ struct QRScannerView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, VaultSpacing.xl)
 
-            Button(manualButtonTitle) {
-                dismiss()
-            }
-            .buttonStyle(.vault(.primary))
-            .padding(.horizontal, VaultSpacing.xl)
+            manualButton
+                .padding(.horizontal, VaultSpacing.xl)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// The redesign's page for a scanner without a picture: like the other
+    /// steps on the page's margin, with its one action below.
+    private func fallback(
+        systemImage: String, title: Text, message: String, button: some View
+    ) -> some View {
+        VaultPage {
+            Image(systemName: systemImage)
+                .font(.title2)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+                .accessibilityHidden(true)
+                .padding(.top, VaultSpacing.l)
+            title
+                .font(.vaultSectionHeader)
+                .foregroundStyle(Color.vaultLabel)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+                .fixedSize(horizontal: false, vertical: true)
+            button
+                .padding(.top, VaultSpacing.s)
         }
         .accessibilityElement(children: .contain)
     }

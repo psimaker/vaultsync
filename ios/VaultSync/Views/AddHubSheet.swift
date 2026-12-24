@@ -155,14 +155,10 @@ private struct HubCodeStep: View {
 
     var body: some View {
         VaultPage {
-            VStack(alignment: .leading, spacing: VaultSpacing.s) {
-                Text(L10n.tr("Enter the code from your Hub"))
-                    .font(.title.weight(.bold))
-                    .foregroundStyle(Color.vaultLabel)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: DesignRevision.current == .classic ? VaultSpacing.s : VaultSpacing.l) {
+                SetupTitle(text: L10n.tr("Enter the code from your Hub"), released: .title)
                 Text(L10n.tr("Your Hub printed it when you set it up. Codes last 24 hours and work only on the Hub’s local network."))
-                    .font(.body)
+                    .font(DesignRevision.current == .classic ? .body : .callout)
                     .foregroundStyle(Color.vaultSecondaryLabel)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -226,19 +222,7 @@ private struct HubCodeStep: View {
             .buttonStyle(.vault(.tinted))
             .disabled(model.isWorking)
 
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "lock")
-                    .foregroundStyle(Color.vaultSecondaryLabel)
-                    .accessibilityHidden(true)
-                Text(L10n.tr("The code turns into a key only your iPhone and your Hub share. Nobody on the network can listen in or pretend to be your Hub."))
-                    .font(.footnote)
-                    .foregroundStyle(Color.vaultSecondaryLabel)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, VaultSpacing.xs)
-            .padding(.vertical, VaultSpacing.s)
-            .accessibilityElement(children: .combine)
+            keyNote
         }
         // A drag on the page puts the keyboard away too.
         .scrollDismissesKeyboard(.interactively)
@@ -254,6 +238,30 @@ private struct HubCodeStep: View {
             focus.wrappedValue = .number
         }
         #endif
+    }
+
+    @ViewBuilder
+    private var keyNote: some View {
+        let text = L10n.tr("The code turns into a key only your iPhone and your Hub share. Nobody on the network can listen in or pretend to be your Hub.")
+        switch DesignRevision.current {
+        case .classic:
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "lock")
+                    .foregroundStyle(Color.vaultSecondaryLabel)
+                    .accessibilityHidden(true)
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(Color.vaultSecondaryLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, VaultSpacing.xs)
+            .padding(.vertical, VaultSpacing.s)
+            .accessibilityElement(children: .combine)
+        case .next:
+            SetupHint(text, systemImage: "lock")
+                .padding(.vertical, VaultSpacing.s)
+        }
     }
 }
 
@@ -323,12 +331,7 @@ private struct HubCodeEntry: View {
         }
         .padding(.horizontal, VaultSpacing.s)
         .frame(maxWidth: .infinity, minHeight: 56)
-        .background(Color.vaultSurface, in: RoundedRectangle(cornerRadius: VaultRadius.button, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: VaultRadius.button, style: .continuous)
-                .strokeBorder(active ? Color.vaultAccent : Color.vaultHairline, lineWidth: 1.5)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: VaultRadius.button, style: .continuous))
+        .vaultFieldFrame(isActive: active)
         .onTapGesture { focus.wrappedValue = which }
         .accessibilityLabel(label)
     }
@@ -373,7 +376,7 @@ private struct HubDiscoveryLine: View {
                 if model.linkAddressUnreachable {
                     Button(L10n.tr("Search the Network Instead"), action: model.search)
                         .buttonStyle(.vaultLink)
-                        .padding(.horizontal, VaultSpacing.xs)
+                        .padding(.horizontal, linkInset)
                 }
             }
         }
@@ -382,11 +385,31 @@ private struct HubDiscoveryLine: View {
     private var searchAgain: some View {
         Button(L10n.tr("Search Again"), action: model.search)
             .buttonStyle(.vaultLink)
-            .padding(.horizontal, VaultSpacing.xs)
+            .padding(.horizontal, linkInset)
             .disabled(model.isWorking)
     }
 
+    /// The redesign keeps every text on the page's margin.
+    private var linkInset: CGFloat { DesignRevision.current == .classic ? VaultSpacing.xs : 0 }
+
+    @ViewBuilder
     private func line(tone: VaultTone, busy: Bool, symbol: String?, text: String) -> some View {
+        switch DesignRevision.current {
+        case .classic:
+            releasedLine(tone: tone, busy: busy, symbol: symbol, text: text)
+        case .next where tone == .attention || tone == .error:
+            VaultNotice(systemImage: symbol ?? "", text: text, tone: tone)
+        case .next:
+            // Accent text is what can be tapped, so a mere note is neutral.
+            StatusLine(
+                glyph: busy ? .spinner : tone == .success ? .mark(.check) : .symbol(symbol ?? ""), text: text,
+                tone: !busy && tone == .accent ? .neutral : tone
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func releasedLine(tone: VaultTone, busy: Bool, symbol: String?, text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Group {
                 if busy {
@@ -417,6 +440,8 @@ private struct HubChooser: View {
     let model: HubPairingModel
     let hubs: [HubCandidate]
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         VaultCardGroup {
             ForEach(hubs, id: \.self) { hub in
@@ -426,7 +451,9 @@ private struct HubChooser: View {
                     VaultRow(
                         HubPairingCopy.hubName(hub.name),
                         subtitle: hub.address,
-                        systemImage: "server.rack",
+                        systemImage: SetupRowGlyph.symbol(
+                            "server.rack", in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+                        ),
                         monospacedSubtitle: true
                     ) {
                         HubRadioMark(selected: model.chosenHub == hub)
@@ -447,6 +474,7 @@ private struct HubVaultStep: View {
     let syncthingManager: SyncthingManager
 
     @AccessibilityFocusState private var failureFocused: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VaultPage {
@@ -460,7 +488,19 @@ private struct HubVaultStep: View {
         }
     }
 
+    @ViewBuilder
     private func connectedLine(_ hubName: String) -> some View {
+        switch DesignRevision.current {
+        case .classic:
+            releasedConnectedLine(hubName)
+        case .next:
+            StatusLine(mark: .check, text: L10n.fmt("Connected to %@", HubPairingCopy.hubName(hubName)), tone: .success)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, VaultSpacing.s)
+        }
+    }
+
+    private func releasedConnectedLine(_ hubName: String) -> some View {
         let name = HubPairingCopy.hubName(hubName)
         var text = AttributedString(L10n.fmt("Connected to %@", name))
         if let range = text.range(of: name, options: .backwards) {
@@ -518,7 +558,7 @@ private struct HubVaultStep: View {
             }
 
             if model.everyVaultIsHere {
-                VaultNotice(
+                SetupNotice(
                     systemImage: "checkmark.circle",
                     text: L10n.tr("Every vault on your Hub is already on this iPhone. Reconnect so your Hub and this iPhone know each other again."),
                     tone: .info
@@ -573,8 +613,11 @@ private struct HubVaultStep: View {
             VaultRow(
                 vault.label,
                 subtitle: here ? L10n.tr("Already on this iPhone") : HubPairingCopy.vaultFacts(vault),
-                systemImage: "folder",
-                iconTint: here ? .vaultSecondaryLabel : .vaultAccent
+                systemImage: SetupRowGlyph.symbol(
+                    "folder", in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+                ),
+                // The redesign's row picks the tint itself, by whether it can be tapped.
+                iconTint: DesignRevision.current == .next ? nil : here ? .vaultSecondaryLabel : .vaultAccent
             ) {
                 if !here {
                     HubRadioMark(selected: selected)
@@ -608,7 +651,7 @@ private struct HubVaultStep: View {
             ), caution.isCaution {
                 VaultNotice(systemImage: "eye.slash", text: caution.text, tone: .attention)
             } else {
-                VaultNotice(
+                SetupNotice(
                     systemImage: "folder",
                     text: folder == vault.label
                         ? L10n.fmt("“%@” will be created inside your Obsidian folder. VaultSync never merges into a folder that already has files without asking you.", vault.label)
@@ -637,7 +680,8 @@ private struct HubVaultStep: View {
 }
 
 /// The canvas's selection mark: a filled accent disc with a check, or an
-/// empty ring.
+/// empty ring; in the redesign the check mark's circle, with or without its
+/// check.
 private struct HubRadioMark: View {
     let selected: Bool
 
@@ -645,6 +689,18 @@ private struct HubRadioMark: View {
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 24
 
     var body: some View {
+        switch DesignRevision.current {
+        case .classic:
+            classic
+        case .next where selected:
+            VaultMarkView(.check)
+                .foregroundStyle(Color.vaultAccentText)
+        case .next:
+            SetupRing()
+        }
+    }
+
+    private var classic: some View {
         ZStack {
             if selected {
                 Circle().fill(Color.vaultAccentProminent)
