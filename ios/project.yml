@@ -135,6 +135,8 @@ targets:
       # Shared brand palette (Color.vaultTeal/.vaultSlate) so the widget
       # matches the app accent without redefining the RGB.
       - path: VaultSync/Resources/Theme.swift
+      # The mark of each sync status, as the app draws it.
+      - path: VaultSync/Views/StatusMarks.swift
     info:
       path: VaultSyncWidget/Info.plist
       properties:

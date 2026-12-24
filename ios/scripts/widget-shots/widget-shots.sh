@@ -36,6 +36,9 @@
 #   --derived-data <dir>    where the builds, logs and frames go (default: a
 #                           folder under $TMPDIR)
 #   --keep                  keep a simulator this script made
+#   --redesign              build the app and the widget in the redesign's look
+#                           (the build step adds DESIGN_REVISION_NEXT; default:
+#                           the released look)
 #
 # Needs macOS with Xcode, XcodeGen, an iOS simulator runtime, and
 # go/build/SyncBridge.xcframework (`cd go && make patch && make xcframework`).
@@ -57,6 +60,7 @@ SIZES="large accessibility-medium"
 APPEARANCES="light"
 DD="${TMPDIR:-/tmp}/vaultsync-widget-shots"
 KEEP=0
+REDESIGN=0
 OUT=""
 
 fail() { echo "widget-shots: $*" >&2; exit 1; }
@@ -74,6 +78,7 @@ while [ $# -gt 0 ]; do
         --appearances) APPEARANCES=$2; shift 2 ;;
         --derived-data) DD=$2; shift 2 ;;
         --keep) KEEP=1; shift ;;
+        --redesign) REDESIGN=1; shift ;;
         -h | --help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
         -*) fail "unknown option $1" ;;
         *) [ -z "$OUT" ] || fail "one output folder only"; OUT=$1; shift ;;
@@ -82,6 +87,9 @@ done
 step() { case " $STEPS " in *" $1 "*) return 0 ;; esac; return 1; }
 if step shots; then
     [ -n "$OUT" ] || fail "usage: widget-shots.sh [options] <output folder>"
+fi
+if [ "$REDESIGN" = 1 ] && ! step build; then
+    fail "--redesign needs the build step"
 fi
 if [ "$STEPS" = shots ] && [ -z "$UDID" ]; then
     fail "--only shots needs the --udid of a simulator whose widgets are placed"
@@ -109,11 +117,15 @@ if step build; then
     [ -d "$ROOT/go/build/SyncBridge.xcframework" ] ||
         fail "go/build/SyncBridge.xcframework is missing: cd go && make patch && make xcframework"
     echo "building VaultSync (log: $LOGS/app.log)"
+    set --
+    # $(inherited) is Xcode's and keeps the DEBUG condition.
+    # shellcheck disable=SC2016
+    [ "$REDESIGN" = 0 ] || set -- 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DESIGN_REVISION_NEXT'
     # shellcheck disable=SC2086 # SIGNING is a list of build settings
     (cd "$IOS" && xcodegen generate >/dev/null &&
         xcodebuild build -project VaultSync.xcodeproj -scheme VaultSync -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$DD/app" $SIGNING -quiet) > "$LOGS/app.log" 2>&1 ||
+            -derivedDataPath "$DD/app" $SIGNING "$@" -quiet) > "$LOGS/app.log" 2>&1 ||
         fail "the app did not build; see $LOGS/app.log"
     echo "building the driver (log: $LOGS/driver.log)"
     # shellcheck disable=SC2086
