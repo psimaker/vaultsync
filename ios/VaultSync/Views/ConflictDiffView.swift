@@ -145,9 +145,9 @@ struct ConflictDiffView: View {
         resolutionButtons
             .padding(.horizontal, VaultSpacing.gutter)
             .padding(.vertical, VaultSpacing.m)
-            .frame(maxWidth: VaultMetrics.readableWidth)
+            .frame(maxWidth: ConflictBarGround.maxWidth(in: .current))
             .frame(maxWidth: .infinity)
-            .background(.bar)
+            .modifier(ConflictBarGround())
     }
 
     /// The page for what the reads gave. The two pages without a comparison
@@ -156,13 +156,23 @@ struct ConflictDiffView: View {
     private var pageContent: some View {
         switch page {
         case .loading:
-            ProgressView("Loading files…")
+            switch DesignRevision.current {
+            case .classic: ProgressView("Loading files…")
+            case .next: ConflictProgress(text: L10n.tr("Loading files…"))
+            }
         case .failed(let message):
-            ContentUnavailableView(
-                "Cannot Load Files",
-                systemImage: "exclamationmark.triangle",
-                description: Text(message)
-            )
+            switch DesignRevision.current {
+            case .classic:
+                ContentUnavailableView(
+                    "Cannot Load Files",
+                    systemImage: "exclamationmark.triangle",
+                    description: Text(message)
+                )
+            case .next:
+                VaultPage {
+                    notice(.mark(.triangle), tone: .attention, title: L10n.tr("Cannot Load Files"), message: message)
+                }
+            }
         case .tooLarge(let bytes):
             unavailablePage(tooLargeContent(bytes: bytes))
         case .noteMissingCopyTooLarge(let bytes):
@@ -170,15 +180,7 @@ struct ConflictDiffView: View {
         case .comparison(let note, let copy):
             VaultPage {
                 conflictHeader
-
-                Toggle(L10n.tr("Show Line-by-Line Diff"), isOn: $showLineDiff)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.vaultLabel)
-                    .tint(Color.vaultAccent)
-                    .padding(.horizontal, VaultSpacing.l)
-                    .frame(minHeight: VaultMetrics.compactButtonHeight)
-                    .vaultCard()
-
+                lineDiffSwitch
                 comparisonContent(note: note, copy: copy)
 
                 if actionsInline {
@@ -190,13 +192,15 @@ struct ConflictDiffView: View {
             // No line diff: there is nothing to compare the copy with.
             VaultPage {
                 conflictHeader
-                pane(.note) {
-                    Text(ConflictLabels.noteMissing)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.vaultSecondaryLabel)
-                        .fixedSize(horizontal: false, vertical: true)
+                versions {
+                    pane(.note) {
+                        Text(ConflictLabels.noteMissing)
+                            .font(ConflictText.values(in: .current).missingNote)
+                            .foregroundStyle(Color.vaultSecondaryLabel)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    fileSection(.copy, content: copy)
                 }
-                fileSection(.copy, content: copy)
 
                 if actionsInline {
                     resolutionButtons
@@ -208,13 +212,22 @@ struct ConflictDiffView: View {
 
     @ViewBuilder
     private func unavailablePage(_ content: some View) -> some View {
-        if actionsInline {
+        switch DesignRevision.current {
+        case .classic where actionsInline:
             VaultPage {
                 content
                 resolutionButtons
             }
-        } else {
+        case .classic:
             content
+        case .next:
+            VaultPage {
+                content
+                if actionsInline {
+                    resolutionButtons
+                        .padding(.top, VaultSpacing.s)
+                }
+            }
         }
     }
 
@@ -231,16 +244,16 @@ struct ConflictDiffView: View {
                 } label: {
                     Text(ConflictLabels.buttonTitle(.keepBoth))
                 }
-                .buttonStyle(.vault(.primary, compact: true))
+                .buttonStyle(.vault(ConflictButtons.kind(of: .keepBoth, among: choices), compact: true))
                 .accessibilityHint(ConflictLabels.hint(.keepBoth))
 
-                VaultButtonRow {
+                ConflictVersionChoices {
                     Button {
                         confirmAction(.keepNote)
                     } label: {
                         Label(ConflictLabels.buttonTitle(.keepNote), systemImage: ConflictLabels.systemImage(.note))
                     }
-                    .buttonStyle(.vault(.neutral, compact: true))
+                    .buttonStyle(.vault(ConflictButtons.kind(of: .keepNote, among: choices), compact: true))
                     .accessibilityHint(ConflictLabels.hint(.keepNote))
 
                     Button {
@@ -248,7 +261,7 @@ struct ConflictDiffView: View {
                     } label: {
                         Label(ConflictLabels.buttonTitle(.keepCopy), systemImage: ConflictLabels.systemImage(.copy))
                     }
-                    .buttonStyle(.vault(.neutral, compact: true))
+                    .buttonStyle(.vault(ConflictButtons.kind(of: .keepCopy, among: choices), compact: true))
                     .accessibilityHint(ConflictLabels.hint(.keepCopy))
                 }
             }
@@ -260,17 +273,32 @@ struct ConflictDiffView: View {
                     } label: {
                         Label(ConflictLabels.buttonTitle(choice), systemImage: ConflictLabels.systemImage(choice))
                     }
-                    .buttonStyle(.vault(ConflictLabels.isDestructive(choice) ? .destructive : .primary, compact: true))
+                    .buttonStyle(.vault(ConflictButtons.kind(of: choice, among: choices), compact: true))
                     .accessibilityHint(ConflictLabels.hint(choice))
                 }
             }
         }
     }
 
+    @ViewBuilder
+    private var conflictHeader: some View {
+        switch DesignRevision.current {
+        case .classic:
+            headerCard
+        case .next:
+            ConflictHeading(
+                fileName: (conflict.originalPath as NSString).lastPathComponent,
+                folder: (conflict.originalPath as NSString).deletingLastPathComponent,
+                date: conflict.formattedConflictDate,
+                attribution: labels.attribution
+            )
+        }
+    }
+
     /// File name, its folder, the conflict time and whose change won. At the
     /// accessibility sizes the glyph moves above the text, so the file name
     /// gets the card's full width instead of breaking mid-word (#187 review).
-    private var conflictHeader: some View {
+    private var headerCard: some View {
         let fileName = (conflict.originalPath as NSString).lastPathComponent
         let folder = (conflict.originalPath as NSString).deletingLastPathComponent
         let layout = actionsInline
@@ -307,25 +335,67 @@ struct ConflictDiffView: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder
+    private var lineDiffSwitch: some View {
+        switch DesignRevision.current {
+        case .classic:
+            Toggle(L10n.tr("Show Line-by-Line Diff"), isOn: $showLineDiff)
+                .font(.subheadline)
+                .foregroundStyle(Color.vaultLabel)
+                .tint(Color.vaultAccent)
+                .padding(.horizontal, VaultSpacing.l)
+                .frame(minHeight: VaultMetrics.compactButtonHeight)
+                .vaultCard()
+        case .next:
+            Toggle(isOn: $showLineDiff) {
+                VaultRow(L10n.tr("Show Line-by-Line Diff"))
+            }
+            .tint(Color.vaultAccent)
+        }
+    }
+
     /// The body of the comparison — line-by-line diff (with a colour/sign legend)
     /// or the two side-by-side file panes. Extracted from `body` to keep each
     /// view expression small enough for the Swift type-checker.
     @ViewBuilder
     private func comparisonContent(note: String, copy: String) -> some View {
         if showLineDiff {
-            VStack(alignment: .leading, spacing: VaultSpacing.s) {
-                Text("Differences")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(Color.vaultLabel)
-                diffLegend
-                LineDiffView(original: note, conflict: copy)
+            switch DesignRevision.current {
+            case .classic:
+                VStack(alignment: .leading, spacing: VaultSpacing.s) {
+                    Text("Differences")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(Color.vaultLabel)
+                    diffLegend
+                    LineDiffView(original: note, conflict: copy)
+                }
+                .padding(VaultSpacing.l)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .vaultCard()
+            case .next:
+                VStack(alignment: .leading, spacing: VaultSpacing.m) {
+                    ConflictPartTitle(text: L10n.tr("Differences"))
+                    diffLegend
+                    LineDiffView(original: note, conflict: copy)
+                }
+                .padding(.vertical, VaultSpacing.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(VaultSpacing.l)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .vaultCard()
         } else {
-            fileSection(.note, content: note)
-            fileSection(.copy, content: copy)
+            versions {
+                fileSection(.note, content: note)
+                fileSection(.copy, content: copy)
+            }
+        }
+    }
+
+    /// The two versions: each on a card of its own in the released look, on
+    /// the page with a hairline between them in the redesign.
+    @ViewBuilder
+    private func versions(@ViewBuilder _ panes: () -> some View) -> some View {
+        switch DesignRevision.current {
+        case .classic: panes()
+        case .next: VaultCardGroup(content: panes)
         }
     }
 
@@ -333,13 +403,14 @@ struct ConflictDiffView: View {
     /// only signal — the +/- symbols carry the same meaning for colourblind and
     /// VoiceOver users).
     private var diffLegend: some View {
-        HStack(spacing: 12) {
+        let layout = AnyLayout(ConflictText.legendLayout(in: .current))
+        return layout {
             Label(ConflictLabels.title(.copy), systemImage: "plus")
                 .foregroundStyle(Color.statusSuccessText)
             Label(ConflictLabels.title(.note), systemImage: "minus")
                 .foregroundStyle(Color.statusErrorText)
         }
-        .font(.caption2)
+        .font(ConflictText.values(in: .current).legend)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ConflictLabels.legendAccessibilityLabel)
     }
@@ -377,10 +448,10 @@ struct ConflictDiffView: View {
     /// a sideways scroller would show only a sliver of each line.
     private func fileSection(_ side: ConflictLabels.Side, content: String) -> some View {
         let text = Text(content.isEmpty ? L10n.tr("(empty or unreadable)") : content)
-            .font(.vaultMono(.caption))
+            .font(ConflictText.values(in: .current).version)
             .foregroundStyle(Color.vaultLabel)
         return pane(side) {
-            if actionsInline {
+            if ConflictText.wraps(in: .current, isAccessibilitySize: actionsInline) {
                 text
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -394,21 +465,44 @@ struct ConflictDiffView: View {
     }
 
     /// The frame of one side: its title over its content.
+    @ViewBuilder
     private func pane<Content: View>(_ side: ConflictLabels.Side, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: VaultSpacing.s) {
-            Label(ConflictLabels.title(side), systemImage: ConflictLabels.systemImage(side))
-                .font(.subheadline.bold())
-                .foregroundStyle(Color.vaultLabel)
+        switch DesignRevision.current {
+        case .classic:
+            VStack(alignment: .leading, spacing: VaultSpacing.s) {
+                Label(ConflictLabels.title(side), systemImage: ConflictLabels.systemImage(side))
+                    .font(.subheadline.bold())
+                    .foregroundStyle(Color.vaultLabel)
 
-            content()
+                content()
+            }
+            .padding(VaultSpacing.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.vaultSurface, in: RoundedRectangle(cornerRadius: VaultRadius.control, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: VaultRadius.control, style: .continuous)
+                    .strokeBorder(Color.vaultHairline, lineWidth: 1)
+            )
+        case .next:
+            VStack(alignment: .leading, spacing: VaultSpacing.s) {
+                ConflictPartTitle(text: ConflictLabels.title(side), systemImage: ConflictLabels.systemImage(side))
+                content()
+            }
+            .padding(.vertical, VaultSpacing.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(VaultSpacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.vaultSurface, in: RoundedRectangle(cornerRadius: VaultRadius.control, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: VaultRadius.control, style: .continuous)
-                .strokeBorder(Color.vaultHairline, lineWidth: 1)
-        )
+    }
+
+    /// Says in the redesign why the page shows no version: at the top of the
+    /// page, like every other text.
+    private func notice(_ glyph: StatusLine.Glyph, tone: VaultTone = .neutral, title: String, message: String) -> some View {
+        NoticeBlock(glyph: glyph, title: title, tone: tone) {
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(Color.vaultSecondaryLabel)
+        } actions: {
+            EmptyView()
+        }
     }
 
     /// The note exceeds the bridge's read bound (#184, decision 041): nothing
@@ -416,27 +510,39 @@ struct ConflictDiffView: View {
     /// stays — the choice remains manual (decision 028); only the comparison
     /// moves to Obsidian.
     private func tooLargeContent(bytes: Int64) -> some View {
-        ContentUnavailableView {
-            Label(L10n.tr("Too Large to Compare"), systemImage: "doc.text.magnifyingglass")
-        } description: {
-            Text(L10n.fmt(
+        unreadContent(
+            title: L10n.tr("Too Large to Compare"),
+            message: L10n.fmt(
                 "This note is %@ — above the %@ VaultSync loads for a comparison. Compare the versions in Obsidian, then choose which one to keep below.",
                 Self.formattedBytes(bytes),
                 Self.formattedBytes(SyncBridgeService.maxReadFileBytes())
-            ))
-        }
+            )
+        )
     }
 
     /// The note no longer exists and its copy is over the read bound: the
     /// copy is read in Obsidian, and only Restore Note is offered (#604).
     private func copyTooLargeToShowContent(bytes: Int64) -> some View {
-        ContentUnavailableView {
-            Label(ConflictLabels.copyTooLargeToShowTitle, systemImage: "doc.text.magnifyingglass")
-        } description: {
-            Text(ConflictLabels.copyTooLargeToShow(
+        unreadContent(
+            title: ConflictLabels.copyTooLargeToShowTitle,
+            message: ConflictLabels.copyTooLargeToShow(
                 copySize: Self.formattedBytes(bytes),
                 bound: Self.formattedBytes(SyncBridgeService.maxReadFileBytes())
-            ))
+            )
+        )
+    }
+
+    @ViewBuilder
+    private func unreadContent(title: String, message: String) -> some View {
+        switch DesignRevision.current {
+        case .classic:
+            ContentUnavailableView {
+                Label(title, systemImage: "doc.text.magnifyingglass")
+            } description: {
+                Text(message)
+            }
+        case .next:
+            notice(.symbol("doc.text.magnifyingglass"), title: title, message: message)
         }
     }
 

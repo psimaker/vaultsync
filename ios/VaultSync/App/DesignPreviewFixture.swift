@@ -189,24 +189,32 @@ enum DesignPreviewFixture {
         deviceShortID: "RV6WDLN"
     )
 
-    /// `-design-preview-conflict this-iphone|id` opens the resolve screen on
-    /// the copy named after this iPhone, or after an unknown ID; by default on
-    /// the one named after the MacBook.
+    /// `-design-preview-conflict this-iphone|id|long` opens the resolve screen
+    /// on the copy named after this iPhone, after an unknown ID, or on one
+    /// with a long name, which then also leads the list; by default on the one
+    /// named after the MacBook. `none` leaves the list without a conflict; the
+    /// resolve screen, opened directly, then still shows the MacBook's.
     static var openedConflict: SyncthingManager.ConflictInfo {
         switch UserDefaults.standard.string(forKey: "design-preview-conflict") {
         case "this-iphone": conflictFromThisIPhone
         case "id": conflictWithUnknownID
+        case "long": conflictWithLongName
         default: conflict
         }
     }
 
     /// `-design-preview-conflict-note missing|missing-large` opens the resolve
     /// screen on a copy whose note no longer exists (#604): with the copy's
-    /// text, or with the copy over the read bound.
+    /// text, or with the copy over the read bound. `too-large|failed|loading`
+    /// opens it without a comparison, `long-text` with long lines.
     static var conflictPage: ConflictPage {
         switch UserDefaults.standard.string(forKey: "design-preview-conflict-note") {
         case "missing": .noteMissing(copy: conflictRemoteText)
         case "missing-large": .noteMissingCopyTooLarge(bytes: 3_400_000)
+        case "too-large": .tooLarge(bytes: 3_400_000)
+        case "failed": .from(note: .failed("open Daily/2026-10-05.md: permission denied"), copy: .content(conflictRemoteText))
+        case "loading": .loading
+        case "long-text": .comparison(note: longLocalText, copy: longRemoteText)
         default: .comparison(note: conflictLocalText, copy: conflictRemoteText)
         }
     }
@@ -356,7 +364,7 @@ enum DesignPreviewFixture {
         case .attention, .vault:
             syncthingManager._testSetConflictFiles([notesID: [conflict]])
         case .conflicts, .conflict:
-            syncthingManager._testSetConflictFiles([notesID: [conflict, conflictFromThisIPhone, conflictWithUnknownID]])
+            syncthingManager._testSetConflictFiles(listedConflicts)
         default:
             syncthingManager._testSetConflictFiles([:])
         }

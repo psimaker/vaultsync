@@ -1,8 +1,9 @@
 import SwiftUI
 
 #if DEBUG
-/// States of the home screen, the activity log and the vault and device pages
-/// that no other preview screen reaches, for `DesignPreviewFixture`.
+/// States of the home screen, the activity log, the conflict pages and the
+/// vault and device pages that no other preview screen reaches, for
+/// `DesignPreviewFixture`.
 extension DesignPreviewFixture {
     /// Changes the seeded state for the screens that show the app's own pages.
     @MainActor
@@ -52,6 +53,39 @@ extension DesignPreviewFixture {
         let json = #"[{"deviceID": "\#(id)", "name": "\#(name)", "connected": \#(connected), "paused": \#(paused)}]"#
         return (try? JSONDecoder().decode([SyncthingManager.DeviceInfo].self, from: Data(json.utf8))) ?? []
     }
+
+    static var listedConflicts: [String: [SyncthingManager.ConflictInfo]] {
+        let listed = [conflict, conflictFromThisIPhone, conflictWithUnknownID]
+        return switch UserDefaults.standard.string(forKey: "design-preview-conflict") {
+        case "none": [:]
+        case "long": [notesID: [conflictWithLongName] + listed]
+        default: [notesID: listed]
+        }
+    }
+
+    static let conflictWithLongName = SyncthingManager.ConflictInfo(
+        originalPath: "Projects/Research Archive/Reading Notes for the Autumn Term.md",
+        conflictPath: "Projects/Research Archive/Reading Notes for the Autumn Term.sync-conflict-20261005-091012-J4QW2ZT.md",
+        conflictDate: "20261005-091012",
+        deviceShortID: "J4QW2ZT"
+    )
+
+    static let longLocalText = """
+        # Reading notes
+
+        The first chapter explains why two copies of one note can differ, and what a reader can do about it.
+
+        - [ ] Return the book to the library before the end of the month
+        - [ ] Ask Robin for the second volume
+        """
+    static let longRemoteText = """
+        # Reading notes
+
+        The first chapter explains why two copies of one note can differ, and how to compare them line by line.
+
+        - [ ] Return the book to the library before the end of the month
+        - [x] Ask Robin for the second volume
+        """
 
     static let engineError = SyncUserError(
         category: .network,
