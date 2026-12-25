@@ -332,13 +332,9 @@ struct ControlledDiagnosticsView: View {
                                 "key.horizontal", in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
                             ),
                             iconTint: .vaultAccentText
-                        ) {
-                            VaultChevron()
-                        }
+                        )
                     }
                 }
-                // The list's own chevron is the system's gray.
-                .navigationLinkIndicatorVisibility(DesignRevision.current == .classic ? .automatic : .hidden)
             }
         }
     }
