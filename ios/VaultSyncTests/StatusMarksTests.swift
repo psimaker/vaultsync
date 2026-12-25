@@ -58,6 +58,13 @@ struct StatusLineTests {
         #expect(line.detail == "9:41")
     }
 
+    @Test("The mark stands above the word at the accessibility sizes only")
+    func markAboveTheWord() {
+        #expect(!StatusLine.stacks(at: .xxxLarge))
+        #expect(StatusLine.stacks(at: .accessibility1))
+        #expect(StatusLine.stacks(at: .accessibility5))
+    }
+
     @Test("VoiceOver reads the word, then the second text")
     func spokenText() {
         #expect(StatusLine(mark: .check, text: "Synced", tone: .success).spokenText == "Synced")

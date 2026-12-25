@@ -155,13 +155,14 @@ struct StatusLine: View {
         case spinner
     }
 
-    /// Nil where the line gives its width to the word.
-    let glyph: Glyph?
+    let glyph: Glyph
     let text: String
     let tone: VaultTone
     let detail: String?
 
-    init(glyph: Glyph?, text: String, tone: VaultTone, detail: String? = nil) {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(glyph: Glyph, text: String, tone: VaultTone, detail: String? = nil) {
         self.glyph = glyph
         self.text = text
         self.tone = tone
@@ -181,13 +182,20 @@ struct StatusLine: View {
         [text, detail].compactMap(\.self).joined(separator: ", ")
     }
 
+    /// Beside the glyph a longer word would break at the accessibility sizes,
+    /// so the glyph stands above it there, like that of a notice.
+    nonisolated static func stacks(at size: DynamicTypeSize) -> Bool {
+        size.isAccessibilitySize
+    }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            if let glyph {
-                StatusLineGlyph(glyph: glyph)
-                    .tint(tone.tint)
-                    .centeredOnFirstLine()
-            }
+        let layout = Self.stacks(at: dynamicTypeSize)
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: VaultSpacing.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 9))
+        layout {
+            StatusLineGlyph(glyph: glyph)
+                .tint(tone.tint)
+                .centeredOnFirstLine()
             VStack(alignment: .leading, spacing: VaultSpacing.s) {
                 Text(text)
                     .font(.body.weight(.semibold))
@@ -218,6 +226,7 @@ private struct StatusLineGlyph: View {
             // Smaller than the symbols among the marks: they are round, and a
             // wide one has to fit the square too.
             Image(systemName: name)
+                .symbolRenderingMode(.monochrome)
                 .font(.system(size: side * 0.8))
                 .frame(minWidth: side, minHeight: side)
                 .accessibilityHidden(true)

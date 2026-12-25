@@ -153,22 +153,34 @@ struct RedesignHomeScreenTests {
         #expect(NoticeWash.margin(at: size) == (size >= .accessibility1 ? 8 : 14))
     }
 
-    @Test("The redesign puts the large title on the content's margin; the released look leaves the bar alone")
-    func titleMargin() {
-        #expect(NavigationBarMargin.margin(in: .classic) == nil)
-        #expect(NavigationBarMargin.margin(in: .next) == VaultLayoutValues.next.gutter)
+    @Test("The redesign puts the large title on the content's margin; the released look leaves the bar alone", arguments: [
+        (width: 402, margin: 24), (width: 834, margin: 77),
+    ])
+    func titleMargin(width: CGFloat, margin: CGFloat) {
+        #expect(NavigationBarMargin.margin(in: .classic, width: width) == nil)
+        #expect(NavigationBarMargin.margin(in: .next, width: width) == margin)
     }
 
-    @Test("A page that appears sets the margin on the bar of its navigation stack")
+    @Test("A large title that the content's margin would cut off keeps the system's margin")
+    func longTitleMargin() {
+        #expect(NavigationBarMargin.margin(in: .next, width: 402, titleWidth: 354) == 24)
+        #expect(NavigationBarMargin.margin(in: .next, width: 402, titleWidth: 370) == 16)
+        #expect(NavigationBarMargin.margin(in: .classic, width: 402, titleWidth: 370) == nil)
+    }
+
+    @Test("The bar of a page's navigation stack takes the margin when the page appears and when its width changes")
     func titleMarginReachesTheBar() {
         let page = UIViewController()
         let controller = NavigationBarMargin.Controller()
-        controller.margin = 24
         page.addChild(controller)
         let navigation = UINavigationController(rootViewController: page)
+        controller.view.frame.size.width = 402
         controller.viewIsAppearing(false)
+        #expect(navigation.navigationBar.directionalLayoutMargins.leading == 24)
+        controller.view.frame.size.width = 834
+        controller.viewWillLayoutSubviews()
         let margins = navigation.navigationBar.directionalLayoutMargins
-        #expect(margins.leading == 24 && margins.trailing == 24)
+        #expect(margins.leading == 77 && margins.trailing == 77)
     }
 
     @Test("The guidance on the released cards keeps its size")

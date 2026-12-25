@@ -89,6 +89,7 @@ struct VaultListText: View {
                 Text(title)
                     .font(isMonospaced ? .vaultMono(.body) : .body.weight(.medium))
                     .foregroundStyle(Color.vaultLabel)
+                    .unhyphenated(isMonospaced)
                 if let detail {
                     Text(detail)
                         .font(.subheadline)
@@ -148,6 +149,8 @@ struct VaultListFact: View {
     let text: String
     let systemImage: String
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     init(_ text: String, systemImage: String) {
         self.text = text
         self.systemImage = systemImage
@@ -158,11 +161,15 @@ struct VaultListFact: View {
         case .classic:
             Label(text, systemImage: systemImage)
         case .next:
-            GlyphBesideText {
-                Image(systemName: systemImage)
-                    .foregroundStyle(Color.vaultSecondaryLabel)
-                    .vaultLeadingSlot()
-                    .accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.s) {
+                if let symbol = SetupRowGlyph.symbol(
+                    systemImage, in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+                ) {
+                    Image(systemName: symbol)
+                        .foregroundStyle(Color.vaultSecondaryLabel)
+                        .vaultLeadingSlot()
+                        .accessibilityHidden(true)
+                }
                 Text(text)
                     .foregroundStyle(Color.vaultLabel)
             }
@@ -193,7 +200,7 @@ struct VaultListStatus: View {
                 label
             }
         case .next:
-            VaultListStatusLine(glyph: .mark(mark ?? Self.mark(of: tone)), text: text, tone: tone)
+            StatusLine(glyph: .mark(mark ?? Self.mark(of: tone)), text: text, tone: tone)
                 .listRowSeparator(.hidden)
         }
     }
@@ -209,40 +216,6 @@ struct VaultListStatus: View {
         case .attention: .triangle
         case .error: .octagon
         case .neutral, .accent, .starting, .info, .inactive: .hourglass
-        }
-    }
-}
-
-/// A `StatusLine` whose glyph stands above the words at the accessibility
-/// sizes, where longer words would break beside it.
-struct VaultListStatusLine: View {
-    let glyph: StatusLine.Glyph
-    let text: String
-    let tone: VaultTone
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: VaultSpacing.xs) {
-                switch glyph {
-                case .mark(let mark):
-                    VaultMarkView(mark)
-                case .symbol(let name):
-                    Image(systemName: name)
-                        .accessibilityHidden(true)
-                case .spinner:
-                    ProgressView()
-                        .accessibilityHidden(true)
-                }
-                Text(text)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.body.weight(.semibold))
-            .foregroundStyle(tone.text)
-            .accessibilityElement(children: .combine)
-        } else {
-            StatusLine(glyph: glyph, text: text, tone: tone)
         }
     }
 }

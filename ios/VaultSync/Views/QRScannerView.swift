@@ -190,6 +190,7 @@ struct QRScannerView: View {
                 .font(.vaultSectionHeader)
                 .foregroundStyle(Color.vaultLabel)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             Text(message)
                 .font(.callout)
                 .foregroundStyle(Color.vaultSecondaryLabel)

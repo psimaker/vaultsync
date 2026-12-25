@@ -11,7 +11,6 @@ struct DeviceDetailView: View {
     @State private var showAlert = false
     @FocusState private var nameIsFocused: Bool
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isConnecting: Bool {
         !device.connected && !device.paused
@@ -115,12 +114,7 @@ struct DeviceDetailView: View {
             StatusChip(text: presence.label, tone: presence.status.tone, systemImage: presence.symbol)
         case .next:
             let state = DeviceState(isConnecting: isConnecting, isPaused: device.paused, isConnected: device.connected)
-            // At the accessibility sizes the word needs the glyph's width.
-            StatusLine(
-                glyph: dynamicTypeSize.isAccessibilitySize ? nil : state.glyph,
-                text: presence.label,
-                tone: .inactive
-            )
+            StatusLine(glyph: state.glyph, text: presence.label, tone: .inactive)
         }
     }
 

@@ -884,10 +884,8 @@ struct ContentView: View {
             busy: shouldShowReconnectingUI,
             showsDisclosure: opensChecklist
         ) {
-            // Outlines only in the redesign: a symbol with an automatic mode
-            // fills some of its layers.
             heroChips
-                .symbolRenderingMode(DesignRevision.current == .classic ? nil : .monochrome)
+                .symbolRenderingMode(VaultRowRules.symbolMode(in: .current))
         }
         if opensChecklist {
             Button {
@@ -1520,7 +1518,7 @@ struct ContentView: View {
             Button {
                 selectedTab = .relay
             } label: {
-                VaultRow(title, subtitle: subtitle, systemImage: systemImage, iconTint: tone?.tint ?? rowGlyphTint) {
+                VaultRow(title, subtitle: subtitle, systemImage: pageRowSymbol(systemImage), iconTint: tone?.tint ?? rowGlyphTint) {
                     VaultChevron()
                 }
             }
@@ -1670,7 +1668,7 @@ struct ContentView: View {
         VaultRow(
             name,
             subtitle: L10n.tr("Not syncing yet — share this vault from your computer to start."),
-            systemImage: vaultRowsAreNarrow ? nil : "folder",
+            systemImage: pageRowSymbol("folder"),
             iconTint: .vaultSecondaryLabel
         ) {
             StatusDot(status: nil)
@@ -1791,9 +1789,8 @@ struct ContentView: View {
         ))
     }
 
-    /// In the redesign the vault rows give up the folder at the accessibility
-    /// sizes, and the conflict count moves below the text: beside them the
-    /// text would break inside its words.
+    /// In the redesign the conflict count of a vault row moves below the text at
+    /// the accessibility sizes: beside it the text would break inside its words.
     private var vaultRowsAreNarrow: Bool {
         VaultRowRules.stacksValue(in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
     }
@@ -1813,7 +1810,7 @@ struct ContentView: View {
             VaultRow(
                 item.name,
                 subtitle: vaultRowSubtitle(item, state: state),
-                systemImage: vaultRowsAreNarrow ? nil : "folder",
+                systemImage: pageRowSymbol("folder"),
                 iconTint: state.status == nil ? .vaultSecondaryLabel : rowGlyphTint
             ) {
                 if showsConflicts, !vaultRowsAreNarrow { conflicts }
@@ -2092,9 +2089,12 @@ struct ContentView: View {
             }
         }
         .tint(Color.vaultAccent)
-        // The redesign's row brings its own padding.
+        .modifier(VaultToggleLayout())
+        // The redesign's row brings its own padding, but not below a switch
+        // that stands under it.
         .padding(.horizontal, DesignRevision.current == .classic ? VaultSpacing.l : 0)
         .padding(.vertical, DesignRevision.current == .classic ? 10 : 0)
+        .padding(.bottom, vaultRowsAreNarrow ? VaultSpacing.m : 0)
         .frame(minHeight: VaultMetrics.rowMinHeight)
         .accessibilityHint(isShared
             ? L10n.tr("Double-tap to stop sharing this vault with this device.")
@@ -2309,11 +2309,11 @@ struct ContentView: View {
 
     // MARK: - Helpers
 
-    /// The glyph of a row or hint on the vault's page and in the devices list.
-    /// In the redesign it gives way to the text at the accessibility sizes, like the
-    /// folder of the vault rows.
+    /// The glyph of a row or hint on the pages of the Sync and Devices tabs.
     private func pageRowSymbol(_ name: String) -> String? {
-        vaultRowsAreNarrow ? nil : name.symbolName(in: .current)
+        SetupRowGlyph.symbol(
+            name.symbolName(in: .current), in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+        )
     }
 
     /// The released rows name the muted color; the redesign leaves the glyph

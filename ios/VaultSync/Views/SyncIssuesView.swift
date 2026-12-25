@@ -10,6 +10,8 @@ struct SyncIssuesView: View {
     let onRescanAllVaults: () -> Void
     let onSelectObsidianFolder: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     /// Problems get a full card on the wash of their severity — what is
     /// wrong, why, the next step and its action. Conflicts are an ordinary
     /// decision and get the canvas's compact rows instead, one per synced
@@ -34,7 +36,10 @@ struct SyncIssuesView: View {
                     VaultRow(
                         folder.name,
                         subtitle: VaultStatusModel.Label.conflicts(folder.fileCount).text,
-                        systemImage: "exclamationmark.triangle.fill".symbolName(in: .current),
+                        systemImage: SetupRowGlyph.symbol(
+                            "exclamationmark.triangle.fill".symbolName(in: .current),
+                            in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+                        ),
                         iconTint: .statusAttention
                     ) {
                         VaultChevron()

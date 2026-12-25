@@ -14,6 +14,7 @@ struct RelayServerSetupView: View {
     @State private var previewCopied = false
     @State private var doctorCopied = false
     @State private var manualSetupExpanded = Self.opensManualSetup
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The primary setup path: a one-line installer that finds config.xml on the
     /// server, runs the helper as the uid:gid owning it (the #1 setup failure),
@@ -87,12 +88,13 @@ struct RelayServerSetupView: View {
                     case .classic:
                         Label(L10n.tr("Manual & advanced setup"), systemImage: "wrench.and.screwdriver")
                     case .next:
-                        Label {
-                            Text(L10n.tr("Manual & advanced setup"))
-                                .font(.body.weight(.medium))
-                                .vaultListLabel()
-                        } icon: {
-                            Image(systemName: "wrench.and.screwdriver")
+                        let title = Text(L10n.tr("Manual & advanced setup"))
+                            .font(.body.weight(.medium))
+                            .vaultListLabel()
+                        if SetupRowGlyph.isShown(in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
+                            Label { title } icon: { Image(systemName: "wrench.and.screwdriver") }
+                        } else {
+                            title
                         }
                     }
                 }
@@ -138,12 +140,22 @@ struct RelayServerSetupView: View {
     }
 
     private func commandBox(_ command: String, accessibilityLabelKey: String) -> some View {
-        ScrollView(.horizontal, showsIndicators: true) {
-            Text(command)
-                .font(.vaultMono(.caption))
-                .vaultListLabel()
-                .textSelection(.enabled)
-                .padding(VaultSpacing.m)
+        let text = Text(command)
+            .font(.vaultMono(.caption))
+            .vaultListLabel()
+            .textSelection(.enabled)
+            .padding(VaultSpacing.m)
+        return Group {
+            switch DesignRevision.current {
+            case .classic:
+                ScrollView(.horizontal, showsIndicators: true) { text }
+            case .next:
+                // Wrapped, so that no part of the command is hidden.
+                text
+                    .unhyphenated()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .modifier(CommandGround())
         .accessibilityLabel(L10n.tr(accessibilityLabelKey))

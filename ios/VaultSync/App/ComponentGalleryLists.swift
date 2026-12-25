@@ -27,7 +27,7 @@ struct ListRowSamples: View {
                 VaultListStatus(text: "Filters are unavailable", systemImage: "exclamationmark.triangle", tone: .attention)
                 VaultListStatus(text: "The check found a conflict", systemImage: "xmark.shield", tone: .error)
                 VaultListStatus(text: "Checking", systemImage: "hourglass", tone: .attention, mark: .hourglass)
-                VaultListStatusLine(glyph: .symbol("circle"), text: "Not checked", tone: .inactive)
+                StatusLine(glyph: .symbol("circle"), text: "Not checked", tone: .inactive)
                 VaultListFact("Local or VPN pairing only", systemImage: "lock.shield")
                 VaultListFact(GalleryText.longMessage, systemImage: "hand.raised")
             } header: {
