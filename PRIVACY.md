@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective date:** December 17, 2026
+**Effective date:** December 23, 2026
 
 VaultSync is designed to keep your data on your devices. This policy explains what information is — and isn't — collected.
 
@@ -56,7 +56,9 @@ not prove who sent it. It also does not confirm Apple push delivery or successfu
 file synchronization; only the iPhone can record local wake-up receipt, and sync
 progress is evaluated separately. No file or vault metadata is added to this flow.
 
-Every VaultSync Hub includes the wake-up helper. It sends the Hub's Device ID to the relay when it starts and after changes in its vaults, and repeats it at intervals while one of your devices still waits for changes — also when no subscription is linked to that Device ID. Without an active subscription the relay declines the signal and does not store or log it. When the iPhone app shows its VaultSync Plus tab, it checks whether the relay is reachable; that request carries no Device ID or other identifier.
+Every VaultSync Hub includes the wake-up helper. It sends the Hub's Device ID to the relay when it starts and after changes in its vaults, and repeats it at intervals while one of your devices still waits for changes — also when no subscription is linked to that Device ID. Without an active subscription the relay declines the signal and does not store or log it; after a change in a vault, the helper then repeats the signal about once a minute until the relay accepts it.
+
+When the iPhone app shows its VaultSync Plus tab, it checks whether the relay is reachable; that request carries no Device ID or other identifier. With an active subscription, and while the iPhone has received no wake-up in the last 48 hours, the Plus tab and Relay Diagnostics also ask the relay when it last accepted a signal from each server you registered; Relay Diagnostics asks as well when you run its check. That request carries the server's Device ID and the StoreKit signed transaction. The app repeats it a few times at growing intervals while the screen stays open, then stops. The relay verifies the transaction and neither stores nor logs anything from the request.
 
 ## Local Synchronization Diagnostics
 
