@@ -906,7 +906,7 @@ struct ContentView: View {
         if vaultCount > 0 {
             StatusChip(
                 text: vaultCount == 1 ? L10n.tr("1 vault") : L10n.fmt("%d vaults", vaultCount),
-                systemImage: "folder"
+                systemImage: pageRowSymbol("folder")
             )
         }
         if syncthingManager.isRunning {
@@ -919,7 +919,7 @@ struct ContentView: View {
             StatusChip(
                 text: L10n.tr("Background Sync active"),
                 tone: .accent,
-                systemImage: "antenna.radiowaves.left.and.right"
+                systemImage: pageRowSymbol("antenna.radiowaves.left.and.right")
             )
         }
     }
@@ -940,18 +940,18 @@ struct ContentView: View {
                 syncthingManager.isWithinReconnectGrace(deviceID: $0.deviceID)
             }
         if total == 0 {
-            StatusChip(text: L10n.tr("No devices configured"), systemImage: "laptopcomputer.and.iphone")
+            StatusChip(text: L10n.tr("No devices configured"), systemImage: pageRowSymbol("laptopcomputer.and.iphone"))
         } else if isWarmingUp {
             StatusChip(
                 text: L10n.tr("Connecting to devices…"),
                 tone: .starting,
-                systemImage: "laptopcomputer.and.iphone"
+                systemImage: pageRowSymbol("laptopcomputer.and.iphone")
             )
         } else {
             StatusChip(
                 text: L10n.fmt("%d of %d devices connected", connected, total),
                 tone: connected > 0 ? .success : .attention,
-                systemImage: "laptopcomputer.and.iphone"
+                systemImage: pageRowSymbol("laptopcomputer.and.iphone")
             )
         }
     }
@@ -2309,7 +2309,7 @@ struct ContentView: View {
 
     // MARK: - Helpers
 
-    /// The glyph of a row or hint on the pages of the Sync and Devices tabs.
+    /// The glyph of a row, a hint or a fact on the pages of the Sync and Devices tabs.
     private func pageRowSymbol(_ name: String) -> String? {
         SetupRowGlyph.symbol(
             name.symbolName(in: .current), in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize

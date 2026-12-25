@@ -276,12 +276,18 @@ struct SetupChecklistSheet: View {
                 )
             }
             .navigationTitle(L10n.tr("Setup Status"))
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(Self.titleMode(in: .current))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
         }
+    }
+
+    /// The redesign keeps the title of a setup sheet in the bar. As a large
+    /// title it was cut off in Spanish, and in German at the largest text size.
+    nonisolated static func titleMode(in revision: DesignRevision) -> NavigationBarItem.TitleDisplayMode {
+        revision == .classic ? .large : .inline
     }
 }
