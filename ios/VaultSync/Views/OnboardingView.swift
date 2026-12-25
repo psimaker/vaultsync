@@ -603,8 +603,18 @@ struct OnboardingView: View {
         .padding(.horizontal, VaultSpacing.gutter)
         .padding(.top, VaultSpacing.m)
         .padding(.bottom, VaultSpacing.s)
-        .frame(maxWidth: VaultMetrics.readableWidth)
+        .frame(maxWidth: ConflictBarGround.maxWidth(in: .current))
         .frame(maxWidth: .infinity)
-        .background(Color.vaultBackground.ignoresSafeArea(edges: .bottom))
+        .modifier(BottomBarGround())
+    }
+
+    /// The redesign gives the buttons at the bottom of every page one ground.
+    private struct BottomBarGround: ViewModifier {
+        func body(content: Content) -> some View {
+            switch DesignRevision.current {
+            case .classic: content.background(Color.vaultBackground.ignoresSafeArea(edges: .bottom))
+            case .next: content.modifier(ConflictBarGround())
+            }
+        }
     }
 }

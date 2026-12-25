@@ -236,6 +236,14 @@ struct MonoField: View {
     }
 }
 
+extension View {
+    /// For commands, paths and patterns: where a line ends inside a word, the
+    /// system adds a hyphen, which would read as a part of them.
+    func unhyphenated(_ isExact: Bool = true) -> some View {
+        typesettingLanguage(Locale.Language(identifier: "zxx"), isEnabled: isExact)
+    }
+}
+
 // MARK: - Card surface
 
 private struct VaultCardModifier: ViewModifier {
@@ -297,7 +305,9 @@ struct VaultPage<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color.vaultBackground.ignoresSafeArea())
-        .background { NavigationBarMargin.margin(in: .current).map(NavigationBarMargin.init) }
+        .background {
+            if DesignRevision.current == .next { NavigationBarMargin() }
+        }
     }
 }
 
@@ -350,10 +360,14 @@ struct VaultCardGroup<Content: View>: View {
     var tone: VaultTone?
     @ViewBuilder var content: Content
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     init(tone: VaultTone? = nil, @ViewBuilder content: () -> Content) {
         self.tone = tone
         self.content = content()
     }
+
+    private var toneInset: CGFloat { VaultRowRules.toneInset(in: .current, at: dynamicTypeSize) }
 
     var body: some View {
         Group(subviews: content) { rows in
@@ -365,11 +379,11 @@ struct VaultCardGroup<Content: View>: View {
                 }
             }
         }
-        .environment(\.vaultRowInset, tone == nil ? 0 : VaultSpacing.l)
+        .environment(\.vaultRowInset, tone == nil ? 0 : toneInset)
     }
 
     private func card(_ rows: SubviewsCollection, radius: CGFloat) -> some View {
-        stack(rows, dividerInset: VaultSpacing.l)
+        stack(rows, dividerInset: toneInset)
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .vaultCard(tone: tone, radius: radius)
     }
@@ -416,6 +430,18 @@ enum VaultRowRules {
         if let tint { return tint }
         if revision == .classic { return palette.vaultAccent }
         return isButton ? palette.vaultAccentText : palette.vaultSecondaryLabel
+    }
+
+    /// The redesign draws outlines only. The mode some symbols pick for
+    /// themselves fills a part of them, like the screen of a laptop.
+    static func symbolMode(in revision: DesignRevision) -> SymbolRenderingMode? {
+        revision == .classic ? nil : .monochrome
+    }
+
+    /// Between the edge of a toned group and its rows. A wash of the redesign has
+    /// one margin, whether it holds rows or a notice.
+    static func toneInset(in revision: DesignRevision, at size: DynamicTypeSize) -> CGFloat {
+        revision == .classic ? VaultSpacing.l : NoticeWash.margin(at: size)
     }
 
     /// Whether the value moves from the trailing edge to a line of its own.
@@ -521,6 +547,7 @@ struct VaultRow<Trailing: View>: View {
                             Text(subtitle)
                                 .font(monospacedSubtitle ? .vaultMono(.subheadline) : .subheadline)
                                 .foregroundStyle(Color.vaultSecondaryLabel)
+                                .unhyphenated(monospacedSubtitle)
                         }
                         if stacksValue { valueText }
                     }
@@ -549,6 +576,7 @@ struct VaultRow<Trailing: View>: View {
                 .accessibilityHidden(true)
         } else if let systemImage {
             Image(systemName: systemImage)
+                .symbolRenderingMode(VaultRowRules.symbolMode(in: .current))
                 .font(.title3)
                 .foregroundStyle(VaultRowRules.glyph(
                     in: .current, isButton: isButton, isEnabled: isEnabled, tint: iconTint
@@ -983,8 +1011,9 @@ struct VaultNotice: View {
     }
 
     private var next: some View {
-        HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.s) {
+        GlyphBesideText {
             Image(systemName: systemImage)
+                .symbolRenderingMode(.monochrome)
                 .foregroundStyle(tone.tint)
                 .accessibilityHidden(true)
             Text(text)
@@ -993,8 +1022,7 @@ struct VaultNotice: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.callout)
-        .padding(14)
-        .vaultCard(tone: tone, radius: VaultRadius.button)
+        .modifier(NoticeWash(tone: tone))
         .accessibilityElement(children: .combine)
     }
 }
@@ -1058,6 +1086,7 @@ struct VaultEmptyState<Actions: View>: View {
     private var next: some View {
         VStack(alignment: .leading, spacing: VaultSpacing.m) {
             Image(systemName: systemImage)
+                .symbolRenderingMode(.monochrome)
                 .font(.title2)
                 .foregroundStyle(Color.vaultSecondaryLabel)
                 .accessibilityHidden(true)
@@ -1121,7 +1150,7 @@ struct VaultButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        label(configuration)
             .font(.vaultButton)
             .multilineTextAlignment(.center)
             .foregroundStyle(foreground)
@@ -1137,6 +1166,14 @@ struct VaultButtonStyle: ButtonStyle {
                 of: kind, in: .current, isEnabled: isEnabled, busy: busy, isPressed: configuration.isPressed
             ))
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+
+    @ViewBuilder
+    private func label(_ configuration: Configuration) -> some View {
+        switch DesignRevision.current {
+        case .classic: configuration.label
+        case .next: configuration.label.labelStyle(VaultButtonLabel())
+        }
     }
 
     /// The strength a button is drawn at: a disabled one is dimmed to 40 %.
@@ -1201,18 +1238,43 @@ extension ButtonStyle where Self == VaultButtonStyle {
     }
 }
 
+/// The words of a redesigned button with its symbol beside them. A list would
+/// set the symbol in a wide column of its own.
+private struct VaultButtonLabel: LabelStyle {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.s) {
+            if SetupRowGlyph.isShown(in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
+                configuration.icon
+                    .imageScale(.medium)
+                    .accessibilityHidden(true)
+            }
+            configuration.title
+        }
+    }
+}
+
 /// Inline text action ("Review", "How is this private?"): accent text with
 /// the 44pt touch minimum.
 struct VaultLinkButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        label(configuration)
             .font(DesignRevision.current == .classic ? .subheadline.weight(.semibold) : .body.weight(.medium))
             .foregroundStyle(VaultPalette.current[keyPath: Self.label(in: .current, isEnabled: isEnabled)])
             .frame(minHeight: VaultMetrics.compactButtonHeight)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+
+    @ViewBuilder
+    private func label(_ configuration: Configuration) -> some View {
+        switch DesignRevision.current {
+        case .classic: configuration.label
+        case .next: configuration.label.labelStyle(VaultButtonLabel())
+        }
     }
 
     nonisolated static func label(in revision: DesignRevision, isEnabled: Bool) -> KeyPath<VaultPalette, Color> {

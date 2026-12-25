@@ -65,6 +65,30 @@ struct RedesignComponentTests {
         #expect(!VaultRowRules.stacksValue(in: .classic, isAccessibilitySize: true))
     }
 
+    @Test("The redesign draws a row's symbol as an outline; the released look leaves it to the symbol")
+    func symbolMode() {
+        #expect(VaultRowRules.symbolMode(in: .classic) == nil)
+        #expect(VaultRowRules.symbolMode(in: .next) != nil)
+    }
+
+    @Test("Rows on a wash have the margin of a notice in the redesign", arguments: [DynamicTypeSize.large, .accessibility5])
+    func toneInset(size: DynamicTypeSize) {
+        #expect(VaultRowRules.toneInset(in: .classic, at: size) == VaultSpacing.l)
+        #expect(VaultRowRules.toneInset(in: .next, at: size) == NoticeWash.margin(at: size))
+    }
+
+    /// The system hyphenates a path in every language: "/pri-vate/", "Docu-ments".
+    @Test("A path or a command gets no hyphen where a line ends inside a word")
+    @MainActor func unhyphenated() {
+        let path = Text(verbatim: "/private/var/mobile/Containers/Shared/AppGroup/Documents/Notes").font(.vaultMono(.body))
+        func height(_ view: some View) -> CGFloat {
+            UIHostingController(rootView: view.dynamicTypeSize(.accessibility5))
+                .sizeThatFits(in: CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        #expect(height(path.unhyphenated()) < height(path))
+        #expect(height(path.unhyphenated(false)) == height(path))
+    }
+
     @Test("A value takes the width it needs, at most 43 % of the row")
     func valueWidth() {
         #expect(VaultRowRules.valueWidth(ideal: 80, in: 300) == 80)

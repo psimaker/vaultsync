@@ -31,8 +31,6 @@ struct MarkSamples: View {
         ForEach(VaultTone.galleryCases, id: \.self) { tone in
             StatusLine(mark: .note, text: tone.galleryName, tone: tone)
         }
-        GalleryCaption("Status line: without a glyph")
-        StatusLine(glyph: nil, text: "Connected", tone: .inactive)
     }
 
     private var statusLines: some View {

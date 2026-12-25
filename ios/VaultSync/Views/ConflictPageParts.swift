@@ -98,9 +98,6 @@ struct ConflictHeading: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = 24
 
-    /// The glyphs give their width to the words at the accessibility sizes.
-    private var isNarrow: Bool { dynamicTypeSize.isAccessibilitySize }
-
     var body: some View {
         VStack(alignment: .leading, spacing: VaultSpacing.s) {
             SetupTitle(text: fileName, released: .headline)
@@ -110,7 +107,7 @@ struct ConflictHeading: View {
                 }
                 fact(date, systemImage: "clock")
             }
-            StatusLine(glyph: isNarrow ? nil : .mark(.triangle), text: attribution, tone: .attention)
+            StatusLine(mark: .triangle, text: attribution, tone: .attention)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -120,8 +117,10 @@ struct ConflictHeading: View {
     /// Its text starts where the one of the status line does.
     private func fact(_ text: String, systemImage: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            if !isNarrow {
-                Image(systemName: systemImage)
+            if let symbol = SetupRowGlyph.symbol(
+                systemImage, in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+            ) {
+                Image(systemName: symbol)
                     .frame(width: side)
                     .accessibilityHidden(true)
             }
@@ -138,10 +137,18 @@ struct ConflictPartTitle: View {
     let text: String
     var systemImage: String?
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var symbol: String? {
+        systemImage.flatMap {
+            SetupRowGlyph.symbol($0, in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.s) {
-            if let systemImage {
-                Image(systemName: systemImage)
+            if let symbol {
+                Image(systemName: symbol)
                     .accessibilityHidden(true)
             }
             Text(text)
@@ -149,6 +156,7 @@ struct ConflictPartTitle: View {
         }
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(Color.vaultSecondaryLabel)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

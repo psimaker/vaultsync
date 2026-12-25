@@ -351,6 +351,7 @@ struct ConflictDiffView: View {
                 VaultRow(L10n.tr("Show Line-by-Line Diff"))
             }
             .tint(Color.vaultAccent)
+            .modifier(VaultToggleLayout())
         }
     }
 

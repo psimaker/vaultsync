@@ -163,7 +163,7 @@ struct ControlledDiagnosticsView: View {
                 Text(folderName(record.folderID))
                     .font(.subheadline)
                     .foregroundStyle(Color.vaultSecondaryLabel)
-                VaultListStatusLine(
+                StatusLine(
                     glyph: Self.glyph(of: record.state), text: stateLabel(record.state), tone: Self.tone(of: record.state)
                 )
             }
@@ -303,7 +303,7 @@ struct ControlledDiagnosticsView: View {
                     Text(L10n.tr("Capability"))
                         .font(.body.weight(.medium))
                         .foregroundStyle(Color.vaultLabel)
-                    VaultListStatusLine(
+                    StatusLine(
                         glyph: Self.glyph(of: capability), text: capabilityLabel(capability), tone: Self.tone(of: capability)
                     )
                 }
@@ -332,9 +332,13 @@ struct ControlledDiagnosticsView: View {
                                 "key.horizontal", in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
                             ),
                             iconTint: .vaultAccentText
-                        )
+                        ) {
+                            VaultChevron()
+                        }
                     }
                 }
+                // The list's own chevron is the system's gray.
+                .navigationLinkIndicatorVisibility(DesignRevision.current == .classic ? .automatic : .hidden)
             }
         }
     }

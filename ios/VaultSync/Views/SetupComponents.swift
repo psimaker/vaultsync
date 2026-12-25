@@ -75,6 +75,9 @@ struct SetupTitle: View {
             .font(.system(style, weight: .bold))
             .foregroundStyle(Color.vaultLabel)
             .fixedSize(horizontal: false, vertical: true)
+            // With less room the German word breaks a syllable earlier: the
+            // system cuts off a hyphen that no longer fits behind its syllable.
+            .padding(.trailing, style == .title && DesignRevision.current == .next ? VaultSpacing.s : 0)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -128,12 +131,16 @@ struct SetupMarkedText<Mark: View, Content: View>: View {
     }
 }
 
-/// The glyph of a row that also shows whether it is chosen.
+/// The glyph of a row, a heading or a button, on every page of the redesign.
 enum SetupRowGlyph {
     /// At the accessibility sizes the redesign leaves the glyph out: beside it
-    /// and the choice's mark, a name would have to break inside a word.
+    /// and what stands at the row's end, a name would break inside a word.
+    static func isShown(in revision: DesignRevision, isAccessibilitySize: Bool) -> Bool {
+        revision == .classic || !isAccessibilitySize
+    }
+
     static func symbol(_ name: String, in revision: DesignRevision, isAccessibilitySize: Bool) -> String? {
-        revision == .next && isAccessibilitySize ? nil : name
+        isShown(in: revision, isAccessibilitySize: isAccessibilitySize) ? name : nil
     }
 }
 
@@ -142,15 +149,23 @@ struct SetupHint: View {
     let text: String
     var systemImage: String?
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     init(_ text: String, systemImage: String? = nil) {
         self.text = text
         self.systemImage = systemImage
     }
 
+    private var symbol: String? {
+        systemImage.flatMap {
+            SetupRowGlyph.symbol($0, in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.s) {
-            if let systemImage {
-                Image(systemName: systemImage)
+            if let symbol {
+                Image(systemName: symbol)
                     .accessibilityHidden(true)
             }
             Text(text)
