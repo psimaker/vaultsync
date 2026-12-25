@@ -1,3 +1,4 @@
+import SwiftUI
 import Testing
 @testable import VaultSync
 
@@ -30,5 +31,14 @@ struct SetupChecklistMainActionTests {
         let plus = item(.relayConfigured, isOptional: true, action: .openRelayTab)
         #expect(SetupChecklistView.mainItem(of: [plus]) == nil)
         #expect(SetupChecklistView.mainItem(of: [plus, item(.obsidianConnected, action: .connectObsidian)]) == .obsidianConnected)
+    }
+}
+
+@Suite("The setup status sheet keeps its released title")
+struct SetupChecklistSheetTitleTests {
+    @Test("Large in the released look, in the bar in the redesign")
+    func titleMode() {
+        #expect(SetupChecklistSheet.titleMode(in: .classic) == .large)
+        #expect(SetupChecklistSheet.titleMode(in: .next) == .inline)
     }
 }
