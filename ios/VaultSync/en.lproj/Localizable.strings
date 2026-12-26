@@ -135,6 +135,7 @@
 "Needs Attention" = "Needs Attention";
 "Network Error" = "Network Error";
 "Never" = "Never";
+"New Device" = "New Device";
 "New Folder" = "New Folder";
 "No empty vaults found. Create the vault in Obsidian first, or use a new folder below." = "No empty vaults found. Create the vault in Obsidian first, or use a new folder below.";
 "No Syncthing peers available yet." = "No Syncthing peers available yet.";

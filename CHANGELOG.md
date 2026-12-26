@@ -9,10 +9,12 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - On a Mac, the next release of the notification helper needs macOS 13 or later; version 2.0.3 is the last that runs on macOS 12 ([#648](https://github.com/psimaker/vaultsync/pull/648)).
 - VaultSync and the next release of the notification helper are built with Go 1.27.5 ([#648](https://github.com/psimaker/vaultsync/pull/648)).
 - On macOS 12 and older, the install script of the notification helper stops with the reason before any download, and a helper already installed keeps running ([#650](https://github.com/psimaker/vaultsync/pull/650)).
+- The sheet for adding a device by its ID is titled "New Device" ([#669](https://github.com/psimaker/vaultsync/issues/669)).
 
 ### Fixed
 
 - A tap on one action in Controlled Diagnostics no longer also runs the other actions of that pairing, such as removing it ([#663](https://github.com/psimaker/vaultsync/issues/663)).
+- In German and Spanish, the sheets for adding a device and choosing a vault show their whole title; in German, sync progress no longer breaks before the percent sign ([#669](https://github.com/psimaker/vaultsync/issues/669)).
 
 ## [3.1.0] — 2026-12-21
 

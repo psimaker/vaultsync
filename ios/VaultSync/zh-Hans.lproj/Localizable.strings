@@ -135,6 +135,7 @@
 "Needs Attention" = "需要处理";
 "Network Error" = "网络错误";
 "Never" = "从未";
+"New Device" = "新设备";
 "New Folder" = "新文件夹";
 "No empty vaults found. Create the vault in Obsidian first, or use a new folder below." = "未找到空 Vault。请先在 Obsidian 中创建 Vault，或在下方使用新文件夹。";
 "No Syncthing peers available yet." = "尚无可用的 Syncthing 对端。";

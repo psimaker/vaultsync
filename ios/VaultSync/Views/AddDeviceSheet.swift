@@ -60,7 +60,7 @@ struct AddDeviceSheet: View {
                 Text(L10n.tr("This is not a Syncthing device QR code. On the other device, open Syncthing → Actions → Show ID and scan the QR code shown there."))
             }
             .vaultListBackground()
-            .navigationTitle("Add Device")
+            .navigationTitle(L10n.tr("New Device"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

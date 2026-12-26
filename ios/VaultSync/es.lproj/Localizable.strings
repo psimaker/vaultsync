@@ -125,7 +125,7 @@
 "Last sync: %@" = "Última sincronización: %@";
 "Latency" = "Latencia";
 "Learn how to fix" = "Aprende a solucionarlo";
-"Link Share" = "Vincular compartición";
+"Link Share" = "Vincular";
 "Loading…" = "Cargando…";
 "Log" = "Registro";
 "Manage Subscription" = "Gestionar suscripción";
@@ -135,6 +135,7 @@
 "Needs Attention" = "Requiere atención";
 "Network Error" = "Error de red";
 "Never" = "Nunca";
+"New Device" = "Dispositivo";
 "New Folder" = "Carpeta nueva";
 "No empty vaults found. Create the vault in Obsidian first, or use a new folder below." = "No se encontraron Vaults vacíos. Crea primero el Vault en Obsidian o usa una carpeta nueva más abajo.";
 "No Syncthing peers available yet." = "Aún no hay pares de Syncthing disponibles.";
