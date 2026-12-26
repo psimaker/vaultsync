@@ -265,33 +265,78 @@ private struct HubCodeStep: View {
     }
 }
 
-/// WORD – WORD – NN: three fields that grow with Dynamic Type and stack at
-/// the accessibility sizes. A separator moves to the next field; a full code
+/// How the three fields of the code share one line in each design revision.
+struct HubCodeLine: Equatable {
+    /// Letters of the longest word on the Hub's list (hub/pairing/code.go).
+    static let longestWord = 8
+    /// Added after each letter.
+    static let tracking: CGFloat = 1
+
+    var spacing = VaultSpacing.s
+    /// Between a field's frame and its text.
+    var inset = VaultSpacing.s
+    var numberWidth: CGFloat = 84
+
+    /// nil where the fields stand one below the other: at the accessibility
+    /// sizes, and in the redesign wherever a line would cut off a word.
+    static func line(in revision: DesignRevision, at size: DynamicTypeSize, width: CGFloat?) -> HubCodeLine? {
+        if size.isAccessibilitySize { return nil }
+        guard revision == .next else { return HubCodeLine() }
+        var line = HubCodeLine(spacing: VaultSpacing.xs, inset: VaultSpacing.xs)
+        guard let width else { return line }
+        let words = 2 * (wordWidth(String(repeating: "M", count: longestWord), at: size) + 2 * line.inset)
+        let separators = 2 * dashWidth(at: size) + 4 * line.spacing
+        line.numberWidth = min(line.numberWidth, width - words - separators)
+        return line.numberWidth < VaultMetrics.compactButtonHeight ? nil : line
+    }
+
+    static func wordWidth(_ word: String, at size: DynamicTypeSize) -> CGFloat {
+        let font = UIFont.monospacedSystemFont(ofSize: fontSize(at: size), weight: .semibold)
+        return (word as NSString).size(withAttributes: [.font: font]).width + tracking * CGFloat(word.count)
+    }
+
+    static func dashWidth(at size: DynamicTypeSize) -> CGFloat {
+        ("–" as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: fontSize(at: size))]).width
+    }
+
+    private static func fontSize(at size: DynamicTypeSize) -> CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
+        return UIFont.preferredFont(forTextStyle: .title3, compatibleWith: traits).pointSize
+    }
+}
+
+/// WORD – WORD – NN: three fields that grow with Dynamic Type and stack where
+/// a line has no room for them. A separator moves to the next field; a full code
 /// pasted anywhere fills all three. Never submits on its own.
 private struct HubCodeEntry: View {
     let model: HubPairingModel
     var focus: FocusState<HubCodeField?>.Binding
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var width: CGFloat?
+
+    private var line: HubCodeLine? {
+        HubCodeLine.line(in: .current, at: dynamicTypeSize, width: width)
+    }
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: VaultSpacing.s))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: VaultSpacing.s))
+        let layout = line.map { AnyLayout(HStackLayout(alignment: .center, spacing: $0.spacing)) }
+            ?? AnyLayout(VStackLayout(spacing: VaultSpacing.s))
         layout {
             field(.first, text: model.fields.first, label: L10n.tr("First word"))
             separator
             field(.second, text: model.fields.second, label: L10n.tr("Second word"))
             separator
             field(.number, text: model.fields.number, label: L10n.tr("Number"))
-                .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 84)
+                .frame(maxWidth: line?.numberWidth ?? .infinity)
         }
         .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
     }
 
     @ViewBuilder
     private var separator: some View {
-        if !dynamicTypeSize.isAccessibilitySize {
+        if line != nil {
             Text("–")
                 .font(.title3)
                 .foregroundStyle(Color.vaultSecondaryLabel)
@@ -315,7 +360,7 @@ private struct HubCodeEntry: View {
         )
         .focused(focus, equals: which)
         .font(.vaultMono(.title3, weight: .semibold))
-        .tracking(1)
+        .tracking(HubCodeLine.tracking)
         .multilineTextAlignment(.center)
         .foregroundStyle(Color.vaultLabel)
         .keyboardType(isNumber ? .asciiCapableNumberPad : .asciiCapable)
@@ -329,7 +374,7 @@ private struct HubCodeEntry: View {
             default: focus.wrappedValue = nil
             }
         }
-        .padding(.horizontal, VaultSpacing.s)
+        .padding(.horizontal, line?.inset ?? VaultSpacing.s)
         .frame(maxWidth: .infinity, minHeight: 56)
         .vaultFieldFrame(isActive: active)
         .onTapGesture { focus.wrappedValue = which }
