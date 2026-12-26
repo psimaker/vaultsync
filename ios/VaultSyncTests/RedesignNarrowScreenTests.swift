@@ -3,9 +3,10 @@ import SwiftUI
 import Testing
 @testable import VaultSync
 
-/// What the redesign's margins leave of a 375 pt wide iPhone, the narrowest
-/// the app runs on, is less than the released look had (decision 114).
-@Suite("The redesign fits on the narrowest iPhone")
+/// The redesign's margins leave less of a line than the released look had
+/// (decision 114). The narrowest iPhone screen is 375 pt wide; with Display
+/// Zoom, or in a window on an iPad, a page can be 320 pt wide.
+@Suite("The redesign fits on the narrowest screens")
 struct RedesignNarrowScreenTests {
     static func column(of screen: CGFloat) -> CGFloat {
         screen - 2 * VaultLayoutValues.next.gutter
@@ -32,23 +33,24 @@ struct RedesignNarrowScreenTests {
         #expect(words.map(\.count).max() == HubCodeLine.longestWord)
     }
 
-    @Test("Where the code stands in one line, each field holds its longest text", arguments: [375, 390, 402, 440], DynamicTypeSize.allCases)
-    func codeLine(screen: CGFloat, size: DynamicTypeSize) throws {
-        let column = Self.column(of: screen)
-        guard let line = HubCodeLine.line(in: .next, at: size, width: column) else { return }
-        let fields = column - line.numberWidth - 2 * HubCodeLine.dashWidth(at: size) - 4 * line.spacing
-        for word in try Self.codeWords() {
-            let needed = HubCodeLine.wordWidth(word, at: size)
-            #expect(needed <= fields / 2 - 2 * line.inset, "\(word) at \(size) on \(screen) pt")
+    @Test("Where the code stands in one line, each field holds its longest text and a point more", arguments: DynamicTypeSize.allCases)
+    func codeLine(size: DynamicTypeSize) throws {
+        let needed = try #require(Self.codeWords().map { HubCodeLine.wordWidth($0, at: size) }.max())
+        for screen in stride(from: CGFloat(320), through: 440, by: 1) {
+            let column = Self.column(of: screen)
+            guard let line = HubCodeLine.line(in: .next, at: size, width: column) else { continue }
+            let fields = column - line.numberWidth - 2 * HubCodeLine.dashWidth(at: size) - 4 * line.spacing
+            #expect(needed + 1 <= fields / 2 - 2 * line.inset + 0.001, "\(screen) pt")
+            #expect(HubCodeLine.wordWidth("42", at: size) + 1 <= line.numberWidth - 2 * line.inset, "\(screen) pt")
+            #expect(line.numberWidth >= VaultMetrics.compactButtonHeight, "\(screen) pt")
         }
-        #expect(HubCodeLine.wordWidth("42", at: size) <= line.numberWidth - 2 * line.inset)
-        #expect(line.numberWidth >= VaultMetrics.compactButtonHeight)
     }
 
-    @Test("At the default text size the code is one line on every iPhone, and its fields stand below each other where the text is too large")
+    @Test("The code is one line at the default text size on an iPhone's own width, and its fields stand below each other where a line has no room")
     func codeArrangement() {
         #expect(HubCodeLine.line(in: .next, at: .large, width: Self.column(of: 375)) != nil)
         #expect(HubCodeLine.line(in: .next, at: .large, width: Self.column(of: 402))?.numberWidth == 84)
+        #expect(HubCodeLine.line(in: .next, at: .large, width: Self.column(of: 320)) == nil)
         #expect(HubCodeLine.line(in: .next, at: .xxxLarge, width: Self.column(of: 375)) == nil)
         #expect(HubCodeLine.line(in: .next, at: .accessibility1, width: Self.column(of: 1024)) == nil)
     }

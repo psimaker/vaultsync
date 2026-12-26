@@ -271,6 +271,9 @@ struct HubCodeLine: Equatable {
     static let longestWord = 8
     /// Added after each letter.
     static let tracking: CGFloat = 1
+    /// More than a word measures: a field's edges fall on whole pixels, which
+    /// can take a fraction of a point from it.
+    static let slack: CGFloat = 1
 
     var spacing = VaultSpacing.s
     /// Between a field's frame and its text.
@@ -284,9 +287,11 @@ struct HubCodeLine: Equatable {
         guard revision == .next else { return HubCodeLine() }
         var line = HubCodeLine(spacing: VaultSpacing.xs, inset: VaultSpacing.xs)
         guard let width else { return line }
-        let words = 2 * (wordWidth(String(repeating: "M", count: longestWord), at: size) + 2 * line.inset)
+        let word = wordWidth(String(repeating: "M", count: longestWord), at: size) + slack
+        let words = 2 * (word + 2 * line.inset)
         let separators = 2 * dashWidth(at: size) + 4 * line.spacing
         line.numberWidth = min(line.numberWidth, width - words - separators)
+        // The number's field is tapped too: 44 pt is the smallest target a finger gets.
         return line.numberWidth < VaultMetrics.compactButtonHeight ? nil : line
     }
 
