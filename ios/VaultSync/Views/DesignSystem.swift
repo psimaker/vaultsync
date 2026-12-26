@@ -215,8 +215,7 @@ struct MonoField: View {
     /// cannot be compared with the one on another device.
     private var next: some View {
         HStack(alignment: .firstTextBaseline, spacing: VaultSpacing.m) {
-            Text(Self.breakingAtHyphens(text))
-                .font(.vaultMono(.subheadline))
+            Self.whole(text)
                 .foregroundStyle(Color.vaultLabel)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,6 +226,14 @@ struct MonoField: View {
         }
         .padding(.vertical, 14)
         .contentShape(Rectangle())
+    }
+
+    /// The text with no hyphen but its own: in German the system adds one where
+    /// a line ends inside a group, and the ID shown is no longer the device's.
+    static func whole(_ text: String) -> some View {
+        Text(breakingAtHyphens(text))
+            .font(.vaultMono(.subheadline))
+            .unhyphenated()
     }
 
     /// Lets a line end after each hyphen, also before a digit, where the system
@@ -241,6 +248,14 @@ extension View {
     /// system adds a hyphen, which would read as a part of them.
     func unhyphenated(_ isExact: Bool = true) -> some View {
         typesettingLanguage(Locale.Language(identifier: "zxx"), isEnabled: isExact)
+    }
+}
+
+extension String {
+    /// For a sentence that names a command's option: in the redesign no line
+    /// ends inside "--doctor", where the rest would read as the option.
+    func keepingOptionsWhole(in revision: DesignRevision = .current) -> String {
+        revision == .classic ? self : replacingOccurrences(of: "--", with: "--\u{2060}")
     }
 }
 
