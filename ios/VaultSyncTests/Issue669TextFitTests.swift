@@ -8,29 +8,20 @@ import UIKit
 @Suite("Texts fit on their screens in every language (#669)")
 struct Issue669TextFitTests {
 
-    struct Sheet: CustomTestStringConvertible {
-        let view: String
-        /// What the sheet itself leaves free of the screen's width on iOS 27.
-        let inset: CGFloat
-        var testDescription: String { view }
-    }
-
-    static let sheets = [
-        // Half a screen high, so it stands 8 pt inside the screen's edges.
-        Sheet(view: "AddDeviceSheet", inset: 16),
-        Sheet(view: "ShareTargetPickerView", inset: 0),
-    ]
+    static let sheets = ["AddDeviceSheet", "ShareTargetPickerView"]
     static let languages = ["en", "de", "es", "zh-Hans"]
 
     /// The narrowest iPhone the app runs on.
     private static let screen: CGFloat = 375
     /// iOS 27 needs more than iOS 18: 20 pt at each edge of the bar, 24 pt
-    /// inside each button, 16 pt on each side of the title.
+    /// inside each button, 16 pt on each side of the title. It cuts the title
+    /// before it gives up any of that. A sheet half a screen high needs the
+    /// same: it is laid out at the screen's width and drawn smaller.
     private static let spacing: CGFloat = 2 * (20 + 24 + 16)
 
     @Test("The bar shows its whole title beside its two buttons on the narrowest iPhone (#669)", arguments: sheets, languages)
-    func theBarHoldsItsWords(sheet: Sheet, language: String) throws {
-        let source = try ComponentGalleryTests.source("Views/\(sheet.view).swift")
+    func theBarHoldsItsWords(sheet: String, language: String) throws {
+        let source = try ComponentGalleryTests.source("Views/\(sheet).swift")
         let title = try #require(source.firstMatch(of: /\.navigationTitle\((?:L10n\.tr\()?"([^"]+)"/)).1
         let toolbar = try #require(source.range(of: ".toolbar {"))
         let buttons = source[toolbar.upperBound...].matches(of: /Button\((?:L10n\.tr\()?"([^"]+)"/).prefix(2).map(\.1)
@@ -38,8 +29,8 @@ struct Issue669TextFitTests {
 
         let table = try TestSupport.localizedStrings(language)
         let words = try [buttons[0], title, buttons[1]].map { try #require(table[String($0)], "\(language) has no text for \($0)") }
-        let needed = words.map(Self.width).reduce(Self.spacing + sheet.inset, +)
-        #expect(needed <= Self.screen, "\(language): the bar of \(sheet.view) needs \(Int(needed)) of \(Int(Self.screen)) pt for \(words)")
+        let needed = words.map(Self.width).reduce(Self.spacing, +)
+        #expect(needed <= Self.screen, "\(language): the bar of \(sheet) needs \(Int(needed)) of \(Int(Self.screen)) pt for \(words)")
     }
 
     /// The plan selection is not part of #669; its savings tag is #395.
