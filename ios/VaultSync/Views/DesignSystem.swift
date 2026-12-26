@@ -231,15 +231,47 @@ struct MonoField: View {
     /// The text with no hyphen but its own: in German the system adds one where
     /// a line ends inside a group, and the ID shown is no longer the device's.
     static func whole(_ text: String) -> some View {
-        Text(breakingAtHyphens(text))
+        ExactText(text, in: .next)
             .font(.vaultMono(.subheadline))
-            .unhyphenated()
+    }
+}
+
+/// A file's name, a path, a pattern or an address. In the redesign its lines
+/// end at its own signs, and the system adds no hyphen, which would read as a
+/// part of it. The released look draws a plain text.
+struct ExactText: View {
+    let text: String
+    let isExact: Bool
+
+    init(_ text: String, isExact: Bool = true, in revision: DesignRevision = .current) {
+        self.text = text
+        self.isExact = isExact && Self.keepsLetters(of: text, in: revision)
     }
 
-    /// Lets a line end after each hyphen, also before a digit, where the system
-    /// breaks inside a group instead. Only for showing, never for the copy.
-    static func breakingAtHyphens(_ text: String) -> String {
-        text.replacingOccurrences(of: "-", with: "-\u{200B}")
+    var body: some View {
+        if isExact {
+            Text(Self.breakingAtSigns(text))
+                .unhyphenated()
+                .accessibilityLabel(text)
+        } else {
+            Text(text)
+        }
+    }
+
+    /// Whether a text gets no hyphen but its own. One that holds Chinese, Japanese
+    /// or Korean stays with the system: on an iPhone in Chinese or Japanese it then
+    /// keeps the words of a line whole, also where the app speaks English.
+    nonisolated static func keepsLetters(of text: String, in revision: DesignRevision = .current) -> Bool {
+        revision == .next && !text.holdsHanKanaOrHangul
+    }
+
+    /// Lets a line end after a hyphen, a slash and a dot between digits, and before
+    /// a file's ending or a colon. Beside a digit or an ending the system breaks at
+    /// any character instead. Only for showing, never for a copy.
+    nonisolated static func breakingAtSigns(_ text: String) -> String {
+        text.replacing(/([-\/]|\.(?=\d))|[.:]/) { sign in
+            sign.output.1 == nil ? "\u{200B}\(sign.output.0)" : "\(sign.output.0)\u{200B}"
+        }
     }
 }
 
@@ -256,6 +288,18 @@ extension String {
     /// ends inside "--doctor", where the rest would read as the option.
     func keepingOptionsWhole(in revision: DesignRevision = .current) -> String {
         revision == .classic ? self : replacingOccurrences(of: "--", with: "--\u{2060}")
+    }
+
+    /// Also the single letters that a file system splits a Korean name into, and
+    /// the narrow forms of Kana and Hangul.
+    var holdsHanKanaOrHangul: Bool {
+        unicodeScalars.contains { scalar in
+            switch scalar.value {
+            case 0x1100...0x11FF, 0x2E80...0x9FFF, 0xA960...0xA97F, 0xAC00...0xD7FF, 0xF900...0xFAFF,
+                 0xFF66...0xFFDC, 0x1AFF0...0x1B16F, 0x20000...0x3FFFF: true
+            default: false
+            }
+        }
     }
 }
 
@@ -483,6 +527,8 @@ struct VaultRow<Trailing: View>: View {
     /// Without a tint of its own the glyph takes the one of `VaultRowRules`.
     var iconTint: Color?
     var monospacedSubtitle: Bool
+    /// The title is a file's path, which the redesign shows letter by letter.
+    var exactTitle: Bool
     /// A spinner replaces the glyph (e.g. a device reconnecting).
     var busy: Bool
     @ViewBuilder var trailing: Trailing
@@ -499,6 +545,7 @@ struct VaultRow<Trailing: View>: View {
         systemImage: String? = nil,
         iconTint: Color? = nil,
         monospacedSubtitle: Bool = false,
+        exactTitle: Bool = false,
         busy: Bool = false,
         @ViewBuilder trailing: () -> Trailing = { EmptyView() }
     ) {
@@ -508,6 +555,7 @@ struct VaultRow<Trailing: View>: View {
         self.systemImage = systemImage
         self.iconTint = iconTint
         self.monospacedSubtitle = monospacedSubtitle
+        self.exactTitle = exactTitle
         self.busy = busy
         self.trailing = trailing()
     }
@@ -555,14 +603,13 @@ struct VaultRow<Trailing: View>: View {
                 HStack(spacing: VaultSpacing.m) {
                     leadingGlyph
                     VStack(alignment: .leading, spacing: VaultSpacing.xs) {
-                        Text(title)
+                        ExactText(title, isExact: exactTitle)
                             .font(.body.weight(.medium))
                             .foregroundStyle(VaultPalette.current[keyPath: titleColor])
                         if let subtitle {
-                            Text(subtitle)
+                            ExactText(subtitle, isExact: monospacedSubtitle)
                                 .font(monospacedSubtitle ? .vaultMono(.subheadline) : .subheadline)
                                 .foregroundStyle(Color.vaultSecondaryLabel)
-                                .unhyphenated(monospacedSubtitle)
                         }
                         if stacksValue { valueText }
                     }

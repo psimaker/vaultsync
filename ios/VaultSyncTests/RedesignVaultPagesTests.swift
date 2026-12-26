@@ -52,7 +52,7 @@ struct RedesignVaultPagesTests {
     @Test("The shown Device ID can break after each group and keeps every character")
     func deviceIDLineBreaks() {
         let id = "P7DHKQX-2LZC4VN-YB5TQ3M"
-        let shown = MonoField.breakingAtHyphens(id)
+        let shown = ExactText.breakingAtSigns(id)
         #expect(shown.split(separator: "\u{200B}") == ["P7DHKQX-", "2LZC4VN-", "YB5TQ3M"])
         #expect(shown.replacingOccurrences(of: "\u{200B}", with: "") == id)
     }

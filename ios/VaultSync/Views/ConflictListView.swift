@@ -43,7 +43,8 @@ struct ConflictListView: View {
                                 systemImage: SetupRowGlyph.symbol(
                                     "doc.text", in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
                                 ),
-                                iconTint: DesignRevision.current == .classic ? .statusAttention : nil
+                                iconTint: DesignRevision.current == .classic ? .statusAttention : nil,
+                                exactTitle: true
                             ) {
                                 VaultChevron()
                             }

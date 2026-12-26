@@ -13,17 +13,19 @@ struct VaultFlatList<Content: View>: View {
 
     var body: some View {
         let margin = Self.margin(in: width ?? 0)
-        let rowWidth = width.map { $0 - 2 * margin }
         List {
             Group {
                 content
             }
+            // A row can be narrower than the page, its hairline never is. Each row
+            // fills the width: the list keeps a guide it was given in points when
+            // the device is turned.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .listRowBackground(Color.vaultBackground)
             .listRowInsets(EdgeInsets(top: 10, leading: margin, bottom: 10, trailing: margin))
             .listRowSeparatorTint(.vaultHairline)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            // A row can be narrower than the list, its hairline never is.
-            .alignmentGuide(.listRowSeparatorTrailing) { rowWidth ?? $0[.trailing] }
+            .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
             .listSectionSeparator(.hidden)
         }
         .listStyle(.grouped)
@@ -86,10 +88,9 @@ struct VaultListText: View {
             }
         case .next:
             VStack(alignment: .leading, spacing: VaultSpacing.xs) {
-                Text(title)
+                ExactText(title, isExact: isMonospaced)
                     .font(isMonospaced ? .vaultMono(.body) : .body.weight(.medium))
                     .foregroundStyle(Color.vaultLabel)
-                    .unhyphenated(isMonospaced)
                 if let detail {
                     Text(detail)
                         .font(.subheadline)

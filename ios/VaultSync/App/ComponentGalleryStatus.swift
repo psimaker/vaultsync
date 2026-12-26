@@ -146,8 +146,8 @@ struct EmptyStateSamples: View {
     }
 }
 
-/// `VaultSectionHeader`, `MonoField` and `StatusTag`. A field shows its
-/// copied state for 1.5 seconds after a tap.
+/// `VaultSectionHeader`, `MonoField`, `ExactText` and `StatusTag`. A field
+/// shows its copied state for 1.5 seconds after a tap.
 struct TextSamples: View {
     var body: some View {
         GalleryCaption("Section header: short, long")
@@ -156,6 +156,9 @@ struct TextSamples: View {
         GalleryCaption("Monospaced field: a device ID, a text over three lines")
         MonoField(text: DesignPreviewFixture.serverID, accessibilityName: "Device ID")
         MonoField(text: ".obsidian/workspace.json .obsidian/workspace-mobile.json .obsidian/cache .obsidian/plugins/*/data.json .trash (?d).DS_Store (?d)Thumbs.db *.tmp ~$*")
+        GalleryCaption("Name shown letter by letter: a path, an address")
+        ExactText("Projects/Website relaunch/Meeting notes/2026-10-05.md")
+        ExactText("192.168.1.20:8390")
         GalleryCaption("Tag: short, long")
         StatusTag(text: "Recommended")
         StatusTag(text: "Recommended for vaults that are shared between several computers")

@@ -61,6 +61,8 @@ struct LineDiffView: View {
                     Text(line.text.isEmpty ? " " : line.text)
                         .font(.vaultMono(values.line))
                         .foregroundStyle(foregroundColor(for: line.type))
+                        // A hyphen the system adds would read as a part of the note.
+                        .unhyphenated(ExactText.keepsLetters(of: line.text))
                 }
                 .padding(.horizontal, values.lineHorizontalPadding)
                 .padding(.vertical, values.lineVerticalPadding)

@@ -44,7 +44,7 @@ struct SyncActivityView: View {
                     .foregroundStyle(Color.vaultLabel)
                 Group {
                     if !event.detail.isEmpty {
-                        Text(event.detail)
+                        ExactText(event.detail, isExact: Self.showsPath(event))
                     }
                     Text(event.date, style: .relative)
                 }
@@ -56,6 +56,11 @@ struct SyncActivityView: View {
         }
         .padding(.vertical, 14)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Of a file that failed the detail is a sentence with the path in it.
+    nonisolated static func showsPath(_ event: SyncEventItem) -> Bool {
+        event.detail == event.filePath
     }
 
     /// Beside the texts all glyphs share a column; above them each starts at
