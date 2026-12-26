@@ -402,6 +402,7 @@
 "If this stays unavailable, restart VaultSync and check the home screen for issues." = "If this stays unavailable, restart VaultSync and check the home screen for issues.";
 /* Sync filters */
 "Sync Filters" = "Sync Filters";
+"Filters" = "Filters";
 "Recommended" = "Recommended";
 "Found in this vault" = "Found in this vault";
 "Other presets" = "Other presets";

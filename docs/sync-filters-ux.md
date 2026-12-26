@@ -90,7 +90,7 @@ Two presets that the issue thread mentioned but I'm **not** including in the ini
 ## 5. First-run recommendation sheet
 
 ```
-┌─ Sync Filters ──────────────────────────┐
+┌─ Filters ───────────────────────────────┐
 │                            [Skip] [Done]│
 │                                         │
 │  Skip these on this iPhone? You can     │

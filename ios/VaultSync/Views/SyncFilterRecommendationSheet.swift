@@ -33,7 +33,7 @@ struct SyncFilterRecommendationSheet: View {
                     }
                 }
             }
-            .navigationTitle(L10n.tr("Sync Filters"))
+            .navigationTitle(L10n.tr("Filters"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
