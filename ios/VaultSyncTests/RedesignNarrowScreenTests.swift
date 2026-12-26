@@ -60,4 +60,39 @@ struct RedesignNarrowScreenTests {
                 == (size.isAccessibilitySize ? nil : HubCodeLine(spacing: 8, inset: 8, numberWidth: 84)))
         }
     }
+
+    // MARK: A command's option in a sentence
+
+    /// At 375 pt a German line ended "den passenden --", the next one began "doctor".
+    @Test("No line ends inside a command's option")
+    @MainActor func commandOption() {
+        func height(_ text: String, width: CGFloat) -> CGFloat {
+            UIHostingController(rootView: Text(verbatim: text).font(.callout))
+                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        }
+        let text = "passenden --doctor Befehl"
+        // Room for "passenden --" and for "doctor Befehl", not for "--doctor Befehl".
+        let two = UIHostingController(rootView: Text(verbatim: "doctor Befehl").font(.callout))
+            .sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).width + 2
+        #expect(height(text.keepingOptionsWhole(in: .next), width: two) > height(text, width: two))
+        #expect(text.keepingOptionsWhole(in: .next).replacingOccurrences(of: "\u{2060}", with: "") == text)
+        #expect(text.keepingOptionsWhole(in: .classic) == text)
+    }
+
+    // MARK: The Device ID
+
+    /// At 375 pt a line ended inside ZC6LQW3, and German put a hyphen there.
+    @Test("A Device ID has no hyphen but its own, whatever the language", arguments: ["en", "de", "es", "zh-Hans"])
+    @MainActor func deviceID(language: String) throws {
+        let id = MonoField.whole("T2MXH7R-WQ4ZLK9-D3NPC6V-8YBGJ5S-K7FRX2Q-HM9VTD4-ZC6LQW3-P5NJB8R")
+        func render(in language: String, width: CGFloat) throws -> Data {
+            let text = id.typesettingLanguage(Locale.Language(identifier: language))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: width, alignment: .leading)
+            return try #require(ImageRenderer(content: text).uiImage?.pngData())
+        }
+        for width in stride(from: CGFloat(250), through: 330, by: 10) {
+            #expect(try render(in: language, width: width) == render(in: "zxx", width: width), "\(width) pt")
+        }
+    }
 }

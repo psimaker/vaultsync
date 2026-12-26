@@ -121,7 +121,7 @@ struct RelayServerSetupView: View {
                 } header: {
                     VaultListHeader(L10n.tr("Already ran it and nothing happened?"))
                 } footer: {
-                    Text(L10n.tr("Installed without Docker, or not sure which flavor you have? Just run the installer again — it is safe to repeat and finishes with the same self-check. The troubleshooting guide has the exact --doctor command for every install flavor."))
+                    Text(L10n.tr("Installed without Docker, or not sure which flavor you have? Just run the installer again — it is safe to repeat and finishes with the same self-check. The troubleshooting guide has the exact --doctor command for every install flavor.").keepingOptionsWhole())
                         .vaultListNote()
                 }
             }
