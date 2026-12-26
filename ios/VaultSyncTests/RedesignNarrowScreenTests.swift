@@ -273,6 +273,22 @@ struct RedesignNarrowScreenTests {
         _ = navigation
     }
 
+    // MARK: The setup's button
+
+    /// At the largest text size the note took 165 of the 667 pt of an iPhone SE.
+    @Test("The note under the setup's button scrolls with the page only in the redesign at the accessibility sizes", arguments: DynamicTypeSize.allCases)
+    func setupNote(size: DynamicTypeSize) {
+        #expect(!OnboardingView.noteScrolls(in: .classic, isAccessibilitySize: size.isAccessibilitySize))
+        #expect(OnboardingView.noteScrolls(in: .next, isAccessibilitySize: size.isAccessibilitySize) == (size >= .accessibility1))
+    }
+
+    @Test("The setup shows the note in one of the two places, whichever it is")
+    func setupNoteIsShown() throws {
+        let source = try ComponentGalleryTests.source("Views/OnboardingView.swift")
+        #expect(source.contains("if noteScrolls { cloudNote }"))
+        #expect(source.contains("if !noteScrolls {\n                cloudNote"))
+    }
+
     // MARK: The Device ID
 
     /// At 375 pt a line ended inside ZC6LQW3, and German put a hyphen there.

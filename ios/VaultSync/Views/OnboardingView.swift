@@ -25,6 +25,7 @@ struct OnboardingView: View {
     /// sheet's onDismiss (#95).
     @State private var showDeviceAddedHint = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var obsidianConnected: Bool { vaultManager.isAccessible }
     private var deviceAdded: Bool { !syncthingManager.devices.isEmpty }
@@ -278,6 +279,8 @@ struct OnboardingView: View {
             text: L10n.tr("Optional: get VaultSync Plus later for faster updates — you’ll find it on the Plus tab."),
             tone: .neutral
         )
+
+        if noteScrolls { cloudNote }
     }
 
     @ViewBuilder
@@ -595,10 +598,10 @@ struct OnboardingView: View {
             }
             .buttonStyle(.vault(allStepsComplete ? .primary : .neutral))
 
-            Text(L10n.tr("onboarding.welcome.benefit.noCloud"))
-                .font(.footnote)
-                .foregroundStyle(Color.vaultSecondaryLabel)
-                .multilineTextAlignment(DesignRevision.current == .classic ? .leading : .center)
+            if !noteScrolls {
+                cloudNote
+                    .multilineTextAlignment(DesignRevision.current == .classic ? .leading : .center)
+            }
         }
         .padding(.horizontal, VaultSpacing.gutter)
         .padding(.top, VaultSpacing.m)
@@ -606,6 +609,22 @@ struct OnboardingView: View {
         .frame(maxWidth: ConflictBarGround.maxWidth(in: .current))
         .frame(maxWidth: .infinity)
         .modifier(BottomBarGround())
+    }
+
+    private var cloudNote: some View {
+        Text(L10n.tr("onboarding.welcome.benefit.noCloud"))
+            .font(.footnote)
+            .foregroundStyle(Color.vaultSecondaryLabel)
+    }
+
+    private var noteScrolls: Bool {
+        Self.noteScrolls(in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+    }
+
+    /// At the largest text size the note took a quarter of an iPhone SE's screen
+    /// from the page, so in the redesign it is the page's last line there.
+    nonisolated static func noteScrolls(in revision: DesignRevision, isAccessibilitySize: Bool) -> Bool {
+        revision == .next && isAccessibilitySize
     }
 
     /// The redesign gives the buttons at the bottom of every page one ground.
