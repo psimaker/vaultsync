@@ -66,18 +66,21 @@ extension View {
 struct SetupTitle: View {
     let text: String
     let released: Font.TextStyle
+    /// The heading is a file's name, shown letter by letter.
+    var isExact = false
+    var revision = DesignRevision.current
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        let style = Self.style(in: .current, released: released, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
-        Text(text)
+        let style = Self.style(in: revision, released: released, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        ExactText(text, isExact: isExact, in: revision)
             .font(.system(style, weight: .bold))
             .foregroundStyle(Color.vaultLabel)
             .fixedSize(horizontal: false, vertical: true)
             // With less room the German word breaks a syllable earlier: the
             // system cuts off a hyphen that no longer fits behind its syllable.
-            .padding(.trailing, style == .title && DesignRevision.current == .next ? VaultSpacing.s : 0)
+            .padding(.trailing, style == .title && revision == .next ? VaultSpacing.s : 0)
             .accessibilityAddTraits(.isHeader)
     }
 

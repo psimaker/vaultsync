@@ -137,7 +137,7 @@ extension DesignPreviewFixture {
     ] as [(SyncEventItem.Kind, String, String)]).enumerated().map { index, event in
         SyncEventItem(
             id: index, kind: event.0, date: Date(timeIntervalSinceNow: -86_400 * 400), title: event.1, detail: event.2,
-            folderID: nil, deviceID: nil, filePath: nil
+            folderID: nil, deviceID: nil, filePath: [.fileSynced, .fileError].contains(event.0) ? event.2 : nil
         )
     }
 }

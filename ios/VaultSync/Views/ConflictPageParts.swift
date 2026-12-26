@@ -100,10 +100,10 @@ struct ConflictHeading: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: VaultSpacing.s) {
-            SetupTitle(text: fileName, released: .headline)
+            SetupTitle(text: fileName, released: .headline, isExact: true, revision: .next)
             VaultFlowLayout(spacing: VaultSpacing.l, lineSpacing: VaultSpacing.s) {
                 if !folder.isEmpty {
-                    fact(folder, systemImage: "folder")
+                    fact(folder, systemImage: "folder", isExact: true)
                 }
                 fact(date, systemImage: "clock")
             }
@@ -115,7 +115,7 @@ struct ConflictHeading: View {
     }
 
     /// Its text starts where the one of the status line does.
-    private func fact(_ text: String, systemImage: String) -> some View {
+    private func fact(_ text: String, systemImage: String, isExact: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
             if let symbol = SetupRowGlyph.symbol(
                 systemImage, in: .next, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
@@ -124,7 +124,7 @@ struct ConflictHeading: View {
                     .frame(width: side)
                     .accessibilityHidden(true)
             }
-            Text(text)
+            ExactText(text, isExact: isExact, in: .next)
         }
         .font(.callout)
         .foregroundStyle(Color.vaultSecondaryLabel)

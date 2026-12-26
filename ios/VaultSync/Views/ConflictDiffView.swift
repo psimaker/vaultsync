@@ -451,6 +451,7 @@ struct ConflictDiffView: View {
         let text = Text(content.isEmpty ? L10n.tr("(empty or unreadable)") : content)
             .font(ConflictText.values(in: .current).version)
             .foregroundStyle(Color.vaultLabel)
+            .unhyphenated(!content.isEmpty && ExactText.keepsLetters(of: content))
         return pane(side) {
             if ConflictText.wraps(in: .current, isAccessibilitySize: actionsInline) {
                 text

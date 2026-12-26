@@ -81,20 +81,207 @@ struct RedesignNarrowScreenTests {
         #expect(text.keepingOptionsWhole(in: .classic) == text)
     }
 
+    // MARK: Names, paths and addresses
+
+    @MainActor static func picture(_ content: some View, width: CGFloat, language: String) throws -> Data {
+        let view = content
+            .typesettingLanguage(Locale.Language(identifier: language))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: width, alignment: .leading)
+        return try #require(ImageRenderer(content: view).uiImage?.pngData())
+    }
+
+    /// At 375 pt and the largest text size the system broke "2026-10-0/5.md",
+    /// "Roadma-/p.md" and "192.168./1.20:839/0".
+    @Test("The lines of a name, a path or an address end at its own signs", arguments: [
+        ("2026-10-", "05.md"), ("Roadmap", ".md"), ("Daily/", "2026"), ("192.168.1.", "20:8390"), ("nas.local", ":8390"),
+    ], ["en", "de"])
+    @MainActor func exactText(lines: (String, String), language: String) throws {
+        // With the same marks in it: without them the system sets ".1" a little closer.
+        let two = Text(verbatim: ExactText.breakingAtSigns("\(lines.0)\n\(lines.1)"))
+        let room = UIHostingController(rootView: two)
+            .sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).width
+        #expect(try Self.picture(ExactText(lines.0 + lines.1, in: .next), width: room + 1, language: language)
+            == Self.picture(two, width: room + 1, language: language))
+    }
+
+    @Test("A name shown letter by letter can break at its own signs and keeps every letter", arguments: [
+        ("Projects/Q3 notes/2026-10-05.v2.md", ["Projects/", "Q3 notes/", "2026-", "10-", "05", ".v2", ".md"]),
+        ("192.168.1.20:8390", ["192.", "168.", "1.", "20", ":8390"]),
+    ])
+    func exactLetters(name: String, parts: [String]) {
+        let shown = ExactText.breakingAtSigns(name)
+        #expect(shown.split(separator: "\u{200B}").map(String.init) == parts)
+        #expect(shown.replacingOccurrences(of: "\u{200B}", with: "") == name)
+    }
+
+    @Test("The pages that show names and the text of notes ask for it", arguments: [
+        ("Views/ConflictListView.swift", "exactTitle: true"),
+        ("Views/SyncActivityView.swift", "isExact: Self.showsPath(event)"),
+        ("Views/LineDiffView.swift", ".unhyphenated(ExactText.keepsLetters(of: line.text))"),
+        ("Views/ConflictDiffView.swift", ".unhyphenated(!content.isEmpty && ExactText.keepsLetters(of: content))"),
+    ])
+    func exactPages(path: String, call: String) throws {
+        #expect(try ComponentGalleryTests.source(path).contains(call))
+    }
+
+    @Test("Words that are no name keep the system's hyphens")
+    @MainActor func ordinaryText() throws {
+        let word = "Synchronisierungseinstellungen"
+        #expect(try Self.picture(ExactText(word, isExact: false, in: .next), width: 120, language: "de")
+            == Self.picture(Text(word), width: 120, language: "de"))
+        #expect(try Self.picture(ExactText(word, in: .next), width: 120, language: "de")
+            != Self.picture(Text(word), width: 120, language: "de"))
+    }
+
+    @Test("The released look draws every text as it was, whatever a call asks for", arguments: [
+        "Synchronisierungseinstellungen.md", "192.168.1.20:8390",
+    ])
+    @MainActor func releasedText(text: String) throws {
+        #expect(!ExactText.keepsLetters(of: text, in: .classic))
+        for width in stride(from: CGFloat(60), through: 200, by: 20) {
+            #expect(try Self.picture(ExactText(text, in: .classic), width: width, language: "de")
+                == Self.picture(Text(text), width: width, language: "de"), "\(width) pt")
+        }
+    }
+
+    @Test("Chinese, Japanese and Korean text stays with the system, whatever the app's language", arguments: [
+        ("Daily/2026-10-05.md", true), ("Überschriften/„Äpfel“ – Müsli.md", true), ("Планы/🗓 Ñandú.md", true),
+        ("每日笔记/2026-10-05.md", false), ("Notes 議事録.md", false), ("ひらがな", false), ("カタカナ", false), ("ｶﾀｶﾅ", false),
+        ("회의.md", false), ("회의.md".decomposedStringWithCanonicalMapping, false), ("𠮷.md", false),
+    ])
+    func scripts(text: String, keepsLetters: Bool) {
+        #expect(ExactText.keepsLetters(of: text, in: .next) == keepsLetters)
+        #expect(ExactText(text, in: .next).isExact == keepsLetters)
+    }
+
+    /// Without the text's own language the system ends such a line inside a word.
+    @Test("The lines of a Japanese or Chinese name end where the system ends them", arguments: [
+        ("今日の会議の記録と画面の設定について.md", "ja"), ("为什么同一笔记会有两个版本以及怎么办.md", "zh-Hans"),
+    ])
+    @MainActor func wordsWithoutSpaces(name: String, language: String) throws {
+        var others = 0
+        for width in stride(from: CGFloat(80), through: 260, by: 20) {
+            let released = try Self.picture(Text(name), width: width, language: language)
+            #expect(try Self.picture(ExactText(name, in: .next), width: width, language: language) == released, "\(width) pt")
+            others += try Self.picture(Text(name).unhyphenated(), width: width, language: language) == released ? 0 : 1
+        }
+        #expect(others > 0)
+    }
+
+    /// What `SyncthingManager` writes: the path alone, or a sentence that names it.
+    @Test("An activity shows its detail letter by letter only where it is the path", arguments: [
+        ("Projects/a.md", "Projects/a.md", true), ("Projects/a.md: permission denied.", "Projects/a.md", false),
+        ("Folder reported an error.", nil, false), ("192.168.1.20:22000", nil, false),
+    ] as [(String, String?, Bool)])
+    func activityDetail(detail: String, path: String?, isPath: Bool) {
+        let event = SyncEventItem(
+            id: 1, kind: .fileError, date: .distantPast, title: "", detail: detail, folderID: nil, deviceID: nil, filePath: path
+        )
+        #expect(SyncActivityView.showsPath(event) == isPath)
+    }
+
+    @Test("The heading of a conflict adds no hyphen to the note's name or its folder", arguments: ["en", "de"])
+    @MainActor func conflictHeading(language: String) throws {
+        let heading = ConflictHeading(fileName: "Reisevorbereitungen.md", folder: "Projekte/Familienunterlagen", date: "", attribution: "")
+        for width in stride(from: CGFloat(80), through: 200, by: 20) {
+            #expect(try Self.picture(heading, width: width, language: language)
+                == Self.picture(heading, width: width, language: "zxx"), "\(width) pt")
+        }
+    }
+
+    // MARK: The hairlines of a list
+
+    /// Turned to landscape, a page's rows keep their margin and only get wider.
+    @Test("The hairlines of a list reach the margin after the device is turned")
+    @MainActor func hairlines() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 375, height: 700)
+        let page = UIHostingController(rootView: NavigationStack {
+            VaultFlatList { ForEach(0..<3, id: \.self) { Text(verbatim: "Row \($0)") } }
+        })
+        window.rootViewController = page
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Self.waitForHairlines(in: window, from: 24, to: 351)
+        page.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 50, bottom: 0, right: 50)
+        window.frame.size.width = 812
+        window.layoutIfNeeded()
+        try await Self.waitForHairlines(in: window, from: 74, to: 738)
+    }
+
+    @MainActor static func waitForHairlines(in window: UIWindow, from left: CGFloat, to right: CGFloat) async throws {
+        func lines(_ view: UIView) -> [CGRect] {
+            let isLine = String(describing: type(of: view)).contains("SeparatorView") && !view.isHidden
+            return (isLine ? [view.convert(view.bounds, to: window)] : []) + view.subviews.flatMap(lines)
+        }
+        var found: [CGRect] = []
+        for _ in 0..<50 {
+            found = lines(window)
+            if !found.isEmpty, found.allSatisfy({ abs($0.minX - left) < 1 && abs($0.maxX - right) < 1 }) { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        Issue.record(found.isEmpty
+            ? "no view of a hairline was found: the search by the system's class name no longer works, the layout was not looked at"
+            : "the hairlines are at \(found.map { "\($0.minX) to \($0.maxX)" }), not \(left) to \(right)")
+    }
+
+    // MARK: A page's large title
+
+    @Test("A large title that no margin saves from being cut stands in the bar", arguments: [
+        (width: CGFloat(375), title: CGFloat(343), isInBar: false), (375, 344, true), (402, 344, false), (320, 289, true),
+    ])
+    func longTitle(width: CGFloat, title: CGFloat, isInBar: Bool) {
+        #expect(NavigationBarMargin.putsTitleInBar(width: width, titleWidth: title) == isInBar)
+    }
+
+    /// A page whose title always stands in the bar gets no large one by a turn.
+    @Test("At the largest text size a large title moves with the page's width, and the page's own mode comes back", arguments: [
+        UINavigationItem.LargeTitleDisplayMode.always, .automatic, .never,
+    ])
+    @MainActor func longTitleMoves(mode: UINavigationItem.LargeTitleDisplayMode) async throws {
+        let page = UIViewController()
+        page.navigationItem.title = "Einstellungen"
+        page.navigationItem.largeTitleDisplayMode = mode
+        let controller = NavigationBarMargin.Controller()
+        controller.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        page.addChild(controller)
+        let navigation = UINavigationController(rootViewController: page)
+        controller.updateTraitsIfNeeded()
+        controller.view.frame.size.width = 375
+        controller.viewIsAppearing(false)
+        controller.viewWillLayoutSubviews()
+        #expect(page.navigationItem.largeTitleDisplayMode == .never)
+        // An update of the page asks for its own mode again, with no layout after it.
+        page.navigationItem.largeTitleDisplayMode = mode
+        #expect(page.navigationItem.largeTitleDisplayMode == .never)
+        controller.view.frame.size.width = 834
+        controller.viewWillLayoutSubviews()
+        #expect(page.navigationItem.largeTitleDisplayMode == mode)
+
+        // The page gets a title that fits, then one that does not.
+        controller.view.frame.size.width = 375
+        controller.viewWillLayoutSubviews()
+        for (title, shown) in [("NAS", mode), ("Familiencomputer", .never)] {
+            page.navigationItem.title = title
+            for _ in 0..<50 where page.navigationItem.largeTitleDisplayMode != shown {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(page.navigationItem.largeTitleDisplayMode == shown, "\(title)")
+        }
+        _ = navigation
+    }
+
     // MARK: The Device ID
 
     /// At 375 pt a line ended inside ZC6LQW3, and German put a hyphen there.
     @Test("A Device ID has no hyphen but its own, whatever the language", arguments: ["en", "de", "es", "zh-Hans"])
     @MainActor func deviceID(language: String) throws {
         let id = MonoField.whole("T2MXH7R-WQ4ZLK9-D3NPC6V-8YBGJ5S-K7FRX2Q-HM9VTD4-ZC6LQW3-P5NJB8R")
-        func render(in language: String, width: CGFloat) throws -> Data {
-            let text = id.typesettingLanguage(Locale.Language(identifier: language))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: width, alignment: .leading)
-            return try #require(ImageRenderer(content: text).uiImage?.pngData())
-        }
         for width in stride(from: CGFloat(250), through: 330, by: 10) {
-            #expect(try render(in: language, width: width) == render(in: "zxx", width: width), "\(width) pt")
+            #expect(try Self.picture(id, width: width, language: language)
+                == Self.picture(id, width: width, language: "zxx"), "\(width) pt")
         }
     }
 }
