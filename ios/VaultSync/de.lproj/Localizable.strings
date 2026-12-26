@@ -27,7 +27,7 @@
 "Check your connection and retry." = "Prüfe deine Verbindung und versuche es erneut.";
 "Check your internet connection and try the relay health check again on the Plus tab." = "Prüfe deine Internetverbindung und führe den Relay-Health-Check im Plus-Tab erneut aus.";
 "Check your subscription status on the Plus tab and retry. If this persists, restart VaultSync." = "Prüfe deinen Abostatus im Plus-Tab und versuche es erneut. Wenn das Problem bleibt, starte VaultSync neu.";
-"Choose Vault" = "Vault wählen";
+"Choose Vault" = "Vault";
 "Choose Vault…" = "Vault wählen…";
 "Choose where \"%@\" syncs on this iPhone. The share keeps its name on your other devices." = "Wähle, wohin „%@“ auf diesem iPhone synchronisiert wird. Auf deinen anderen Geräten behält die Freigabe ihren Namen.";
 "Close and reopen VaultSync to restart syncing." = "Schließe VaultSync und öffne es erneut, um die Synchronisierung neu zu starten.";
@@ -125,7 +125,7 @@
 "Last sync: %@" = "Letzter Sync: %@";
 "Latency" = "Latenz";
 "Learn how to fix" = "Lösung anzeigen";
-"Link Share" = "Freigabe verknüpfen";
+"Link Share" = "Verknüpfen";
 "Loading…" = "Wird geladen…";
 "Log" = "Protokoll";
 "Manage Subscription" = "Abo verwalten";
@@ -135,6 +135,7 @@
 "Needs Attention" = "Aktion nötig";
 "Network Error" = "Netzwerkfehler";
 "Never" = "Nie";
+"New Device" = "Gerät";
 "New Folder" = "Neuer Ordner";
 "No empty vaults found. Create the vault in Obsidian first, or use a new folder below." = "Keine leeren Vaults gefunden. Erstelle den Vault zuerst in Obsidian oder verwende unten einen neuen Ordner.";
 "No Syncthing peers available yet." = "Noch keine Syncthing-Peers verfügbar.";
@@ -518,7 +519,7 @@
 "%d additional files synced in %@" = "%d weitere Dateien in %@ synchronisiert";
 "%@ connected" = "%@ verbunden";
 "%@ disconnected" = "%@ getrennt";
-"%d%% complete" = "%d %% abgeschlossen";
+"%d%% complete" = "%d\U00A0%% abgeschlossen";
 "The background run completed and reached idle." = "Hintergrundlauf abgeschlossen und Leerlauf erreicht.";
 "The background run did not reach an idle folder state before the iOS deadline." = "Der Hintergrundlauf hat vor dem iOS-Zeitlimit keinen Leerlauf-Zustand der Ordner erreicht.";
 "The background run ended with an unexpected failure." = "Der Hintergrundlauf endete mit einem unerwarteten Fehler.";
@@ -570,7 +571,7 @@
 /* Onboarding, the Plus tab, and plans */
 "%1$@ — %2$@" = "%1$@ – %2$@";
 "%@: %@" = "%@: %@";
-"(%d%%)" = "(%d %%)";
+"(%d%%)" = "(%d\U00A0%%)";
 "Add your server first" = "Füge zuerst deinen Server hinzu";
 "Best value" = "Bestes Angebot";
 "Background Sync wakes a specific device. Pair the computer or server that hosts your vault on the Devices tab, then come back to subscribe." = "Der Hintergrund-Sync weckt ein bestimmtes Gerät. Verbinde im Tab „Geräte“ den Computer oder Server, der deinen Vault bereitstellt, und komm dann zum Abonnieren zurück.";
@@ -664,7 +665,7 @@
 "VaultSync can no longer verify that this folder still holds this vault's data — the folder was likely moved, renamed, replaced, or deleted outside VaultSync. Syncing has stopped to protect your notes." = "VaultSync kann nicht mehr überprüfen, ob dieser Ordner noch die Daten dieses Vaults enthält — der Ordner wurde vermutlich außerhalb von VaultSync verschoben, umbenannt, ersetzt oder gelöscht. Die Synchronisierung wurde gestoppt, um deine Notizen zu schützen.";
 "If you moved or renamed the folder, move it back to its original place. That place is shown under Location on the vault's page. If it is gone, remove this vault on this iPhone and accept the vault again under Pending Shares once it shows there. VaultSync never moves, recreates, or deletes folders on its own." = "Hast du den Ordner verschoben oder umbenannt, verschiebe ihn an seinen ursprünglichen Ort zurück. Diesen Ort zeigt „Speicherort“ auf der Seite des Vaults. Ist er nicht mehr vorhanden, entferne diesen Vault auf diesem iPhone und nimm den Vault unter „Ausstehende Freigaben“ erneut an, sobald er dort erscheint. VaultSync verschiebt, erstellt oder löscht Ordner nie von selbst.";
 "Follow the recovery steps shown with the affected vault — rescanning cannot fix a vault folder that was moved or deleted." = "Folge den Wiederherstellungsschritten beim betroffenen Vault — ein erneuter Scan kann einen verschobenen oder gelöschten Vault-Ordner nicht reparieren.";
-"Offer “%@” received — accepting…" = "Angebot „%@“ erhalten — wird angenommen …";
+"Offer “%@” received — accepting…" = "Angebot „%@“ erhalten — wird angenommen\U00A0…";
 "Offer “%@” received — connect your Obsidian folder first." = "Angebot „%@“ erhalten — verbinde zuerst deinen Obsidian-Ordner.";
 "Offer “%@” needs your attention. Tap “Finish Setup Later” below to review it on the home screen." = "Das Angebot „%@“ braucht deine Entscheidung. Tippe unten auf „Einrichtung später abschließen“, um es auf dem Startbildschirm zu prüfen.";
 
@@ -825,7 +826,7 @@
 "Capability unavailable. Nothing was created or transferred." = "Fähigkeit nicht verfügbar. Es wurde nichts erstellt oder übertragen.";
 "Check Authenticated Capability" = "Authentisierte Fähigkeit prüfen";
 "Check Explicit Operator Step" = "Expliziten Operator-Schritt prüfen";
-"Checking…" = "Wird geprüft …";
+"Checking…" = "Wird geprüft\U00A0…";
 "Cloud Relay is not used for pairing, capability, namespace, or evidence." = "Cloud Relay wird nicht für Pairing, Fähigkeit, Namespace oder Nachweise verwendet.";
 "Compare this fingerprint with the helper operator:" = "Vergleiche diesen Fingerabdruck mit dem Helper-Operator:";
 "Compatibility" = "Kompatibilität";
@@ -968,9 +969,9 @@
 "Add Hub" = "Hub hinzufügen";
 "Add Hub or Device" = "Hub oder Gerät hinzufügen";
 "Add your Hub or computer" = "Deinen Hub oder Computer hinzufügen";
-"Adding it to your Obsidian folder…" = "Wird deinem Obsidian-Ordner hinzugefügt …";
+"Adding it to your Obsidian folder…" = "Wird deinem Obsidian-Ordner hinzugefügt\U00A0…";
 "Already on this iPhone" = "Schon auf diesem iPhone";
-"Asking your Hub…" = "Dein Hub wird gefragt …";
+"Asking your Hub…" = "Dein Hub wird gefragt\U00A0…";
 "Choose a vault" = "Vault wählen";
 "Choose a Vault to Sync" = "Vault zum Synchronisieren wählen";
 "Connect your Obsidian folder first — VaultSync adds “%@” there once it’s connected." = "Verbinde zuerst deinen Obsidian-Ordner — VaultSync legt „%@“ dort an, sobald er verbunden ist.";
@@ -985,7 +986,7 @@
 "It needs your decision — review it under Pending Shares on the Sync tab." = "Er braucht deine Entscheidung — prüfe ihn unter „Ausstehende Freigaben“ im Tab „Sync“.";
 "It needs your decision. Tap “Finish Setup Later” and review it under Pending Shares." = "Er braucht deine Entscheidung. Tippe auf „Einrichtung später abschließen“ und prüfe ihn unter „Ausstehende Freigaben“.";
 "It syncs with your Hub from now on." = "Ab jetzt synchronisiert er mit deinem Hub.";
-"Looking for your Hub on this network…" = "Suche deinen Hub in diesem Netzwerk …";
+"Looking for your Hub on this network…" = "Suche deinen Hub in diesem Netzwerk\U00A0…";
 "No Hub answered on this network. Make sure this iPhone is on the same network as your Hub, or scan the QR code your Hub printed." = "In diesem Netzwerk hat kein Hub geantwortet. Achte darauf, dass dieses iPhone im selben Netzwerk ist wie dein Hub, oder scanne den QR-Code, den dein Hub ausgegeben hat.";
 "Not a Hub QR Code" = "Kein Hub-QR-Code";
 "Number" = "Zahl";
@@ -994,7 +995,7 @@
 "Pair with your VaultSync Hub by its code, or add a Syncthing device by its Device ID." = "Kopple deinen VaultSync Hub per Code oder füge ein Syncthing-Gerät per Geräte-ID hinzu.";
 "Pair with your VaultSync Hub by the code it printed, or add a device by its Syncthing Device ID — in the Syncthing web UI under Actions > Show ID." = "Kopple deinen VaultSync Hub mit dem Code, den er ausgegeben hat, oder füge ein Gerät mit seiner Syncthing-Geräte-ID hinzu — du findest sie in der Syncthing-Weboberfläche unter Actions > Show ID.";
 "Pairing took too long. Tap “Pair with Hub” to connect again." = "Das Koppeln hat zu lange gedauert. Tippe auf „Mit Hub koppeln“, um dich erneut zu verbinden.";
-"Pairing…" = "Wird gekoppelt …";
+"Pairing…" = "Wird gekoppelt\U00A0…";
 "Pick a vault when you add your Hub, or share one from Syncthing on your computer. VaultSync accepts it automatically — this turns green the moment it arrives." = "Wähle einen Vault, wenn du deinen Hub hinzufügst, oder teile einen über Syncthing auf deinem Computer. VaultSync nimmt ihn automatisch an – das wird grün, sobald er ankommt.";
 "Review in Sync" = "In „Sync“ prüfen";
 "Scan Hub QR Code" = "Hub-QR-Code scannen";
