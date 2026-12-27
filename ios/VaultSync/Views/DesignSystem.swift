@@ -242,10 +242,12 @@ struct MonoField: View {
 struct ExactText: View {
     let text: String
     let isExact: Bool
+    let staysWithSystem: Bool
 
     init(_ text: String, isExact: Bool = true, in revision: DesignRevision = .current) {
         self.text = text
         self.isExact = isExact && Self.keepsLetters(of: text, in: revision)
+        staysWithSystem = isExact && Self.staysWithSystem(text, in: revision)
     }
 
     var body: some View {
@@ -255,6 +257,7 @@ struct ExactText: View {
                 .accessibilityLabel(text)
         } else {
             Text(text)
+                .systemTypesetting(staysWithSystem)
         }
     }
 
@@ -263,6 +266,11 @@ struct ExactText: View {
     /// keeps the words of a line whole, also where the app speaks English.
     nonisolated static func keepsLetters(of text: String, in revision: DesignRevision = .current) -> Bool {
         revision == .next && !text.holdsHanKanaOrHangul
+    }
+
+    /// The other texts of the redesign that show a name or a note as it is.
+    nonisolated static func staysWithSystem(_ text: String, in revision: DesignRevision = .current) -> Bool {
+        revision == .next && text.holdsHanKanaOrHangul
     }
 
     /// Lets a line end after a hyphen, a slash and a dot between digits, and before
@@ -279,7 +287,12 @@ extension View {
     /// For commands, paths and patterns: where a line ends inside a word, the
     /// system adds a hyphen, which would read as a part of them.
     func unhyphenated(_ isExact: Bool = true) -> some View {
-        typesettingLanguage(Locale.Language(identifier: "zxx"), isEnabled: isExact)
+        typesettingLanguage(.withoutHyphens, isEnabled: isExact)
+    }
+
+    /// Takes a text out of what `keepingGermanTextWhole` sets for the app.
+    func systemTypesetting(_ isSystem: Bool = true) -> some View {
+        modifier(SystemTypesetting(isSystem: isSystem))
     }
 }
 

@@ -74,10 +74,10 @@ struct QRScannerView: View {
     private var requestingAccessView: some View {
         switch DesignRevision.current {
         case .classic:
-            ProgressView("Requesting camera access…")
+            ProgressView(L10n.tr("Requesting camera access…"))
         case .next:
             ProgressView {
-                Text("Requesting camera access…")
+                Text(L10n.tr("Requesting camera access…"))
                     .foregroundStyle(Color.vaultSecondaryLabel)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -92,7 +92,7 @@ struct QRScannerView: View {
             classicPermissionDeniedView
         case .next:
             fallback(
-                systemImage: "camera", title: Text("Camera Access Required"), message: deniedMessage,
+                systemImage: "camera", title: Text(L10n.tr("Camera Access Required")), message: deniedMessage,
                 button: openSettingsButton
             )
         }
@@ -114,7 +114,7 @@ struct QRScannerView: View {
     // Both looks show these two. The kit's primary pair (#353): the system's
     // prominent style draws white on the lifted dark-mode teal, 2.2:1.
     private var openSettingsButton: some View {
-        Button("Open Settings") {
+        Button(L10n.tr("Open Settings")) {
             if let url = URL(string: UIApplication.openSettingsURLString) {
                 UIApplication.shared.open(url)
             }
@@ -137,7 +137,7 @@ struct QRScannerView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            Text("Camera Access Required")
+            Text(L10n.tr("Camera Access Required"))
                 .font(.title3.bold())
 
             Text(deniedMessage)

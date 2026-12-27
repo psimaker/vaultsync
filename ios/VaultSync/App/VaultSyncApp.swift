@@ -95,6 +95,7 @@ struct VaultSyncApp: App {
             // not the brand teal (4.4:1 on white, #208). Fills that follow
             // the tint (toggles) name `vaultAccent` where they stand.
             .tint(.vaultAccentText)
+            .keepingGermanTextWhole()
             .animation(.easeInOut(duration: 0.3), value: hasCompletedOnboarding)
         }
         .onChange(of: scenePhase) { _, newPhase in

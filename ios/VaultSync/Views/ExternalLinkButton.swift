@@ -16,7 +16,8 @@ enum DocURL {
 /// row-wide tap behavior of a sibling `NavigationLink`. Use instead of `Link`
 /// inside `List`/`Form` rows that also contain navigation or action controls.
 struct ExternalLinkButton: View {
-    let titleKey: LocalizedStringKey
+    /// An English key of `Localizable.strings`.
+    let titleKey: String
     let url: URL
 
     @Environment(\.openURL) private var openURL
@@ -47,8 +48,8 @@ struct ExternalLinkButton: View {
     @ViewBuilder
     private var title: some View {
         switch DesignRevision.current {
-        case .classic: Text(titleKey)
-        case .next: Text(titleKey).multilineTextAlignment(.leading)
+        case .classic: Text(L10n.tr(titleKey))
+        case .next: Text(L10n.tr(titleKey)).multilineTextAlignment(.leading)
         }
     }
 }

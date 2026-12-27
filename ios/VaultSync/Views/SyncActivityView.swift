@@ -81,9 +81,9 @@ struct SyncActivityView: View {
         VaultList {
             if events.isEmpty {
                 ContentUnavailableView(
-                    "No Activity Yet",
+                    L10n.tr("No Activity Yet"),
                     systemImage: "clock.arrow.circlepath",
-                    description: Text("Recent scan, sync, connection, and error events will appear here.")
+                    description: Text(L10n.tr("Recent scan, sync, connection, and error events will appear here."))
                 )
             } else {
                 ForEach(events) { event in

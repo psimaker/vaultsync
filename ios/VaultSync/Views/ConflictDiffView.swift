@@ -157,14 +157,14 @@ struct ConflictDiffView: View {
         switch page {
         case .loading:
             switch DesignRevision.current {
-            case .classic: ProgressView("Loading files…")
+            case .classic: ProgressView(L10n.tr("Loading files…"))
             case .next: ConflictProgress(text: L10n.tr("Loading files…"))
             }
         case .failed(let message):
             switch DesignRevision.current {
             case .classic:
                 ContentUnavailableView(
-                    "Cannot Load Files",
+                    L10n.tr("Cannot Load Files"),
                     systemImage: "exclamationmark.triangle",
                     description: Text(message)
                 )
@@ -364,7 +364,7 @@ struct ConflictDiffView: View {
             switch DesignRevision.current {
             case .classic:
                 VStack(alignment: .leading, spacing: VaultSpacing.s) {
-                    Text("Differences")
+                    Text(L10n.tr("Differences"))
                         .font(.subheadline.bold())
                         .foregroundStyle(Color.vaultLabel)
                     diffLegend
@@ -452,6 +452,7 @@ struct ConflictDiffView: View {
             .font(ConflictText.values(in: .current).version)
             .foregroundStyle(Color.vaultLabel)
             .unhyphenated(!content.isEmpty && ExactText.keepsLetters(of: content))
+            .systemTypesetting(!content.isEmpty && ExactText.staysWithSystem(content))
         return pane(side) {
             if ConflictText.wraps(in: .current, isAccessibilitySize: actionsInline) {
                 text

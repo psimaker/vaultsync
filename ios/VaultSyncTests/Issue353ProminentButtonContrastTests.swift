@@ -23,7 +23,7 @@ struct Issue353ProminentButtonContrastTests {
     /// The four buttons the system style drew: the QR scanner's two (camera
     /// denied, camera unavailable) and Controlled Diagnostics' two.
     static let probes = [
-        Probe(file: "QRScannerView.swift", declaration: #"Button("Open Settings")"#),
+        Probe(file: "QRScannerView.swift", declaration: #"Button(L10n.tr("Open Settings"))"#),
         Probe(file: "QRScannerView.swift", declaration: "Button(manualButtonTitle)"),
         Probe(file: "ControlledDiagnosticsView.swift", declaration: #"Button(L10n.tr("Fingerprint Matches — Activate"))"#),
         Probe(file: "ControlledDiagnosticsView.swift", declaration: #"Button(L10n.tr("Start Foreground Upload and Download Check"))"#),

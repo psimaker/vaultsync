@@ -17,6 +17,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 - In Controlled Diagnostics, the button that starts the upload and download check shows its whole title, and at larger text sizes a paired target's names and notes are whole too ([#681](https://github.com/psimaker/vaultsync/issues/681)).
 - In German and Spanish, the sheets for adding a device and choosing a vault show their whole title; in German, sync progress no longer breaks before the percent sign ([#669](https://github.com/psimaker/vaultsync/issues/669)).
 - The sheet that recommends sync filters is titled "Filters", so its title is no longer cut off in Spanish ([#674](https://github.com/psimaker/vaultsync/issues/674)).
+- On iOS 18 and iOS 26, German texts no longer lose their last words to "…", for example in the first setup and in Controlled Diagnostics ([#677](https://github.com/psimaker/vaultsync/issues/677)).
 
 ## [3.1.0] — 2026-12-21
 

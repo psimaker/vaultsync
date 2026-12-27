@@ -131,3 +131,4 @@ How one feature or one failure case is handled.
 | [105](105-the-app-names-no-helper-image.md) | The app names no helper image | Accepted. | Relay and helper |
 | [106](106-restore-a-deleted-note-from-its-conflict-copy.md) | Restore a deleted note from its conflict copy | Accepted. | Conflicts |
 | [108](108-anchor-and-escape-the-skips-filter-lines.md) | Anchor and escape a skip's filter lines and remove only ignored copies | Accepted. | Conflicts |
+| [116](116-german-text-without-hyphens-before-ios-27.md) | Leave out the system's hyphens in German before iOS 27 | Accepted. | App |

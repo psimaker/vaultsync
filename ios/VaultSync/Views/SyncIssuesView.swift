@@ -210,7 +210,7 @@ struct SyncIssuesView: View {
             // remediation guide the manual recovery (#65, same stance as
             // .pathCollision).
             if mainAction != nil {
-                Button("Rescan Failed Vaults") {
+                Button(L10n.tr("Rescan Failed Vaults")) {
                     onRescanFailedFolders()
                 }
                 .buttonStyle(mainStyle)
@@ -242,7 +242,7 @@ struct SyncIssuesView: View {
             }
 
         case .disconnectedPeers:
-            Button("Add or Reconnect Device") {
+            Button(L10n.tr("Add or Reconnect Device")) {
                 onOpenAddDevice()
             }
             .buttonStyle(mainStyle)
@@ -255,7 +255,7 @@ struct SyncIssuesView: View {
 
         case .staleSync:
             if mainAction != nil {
-                Button("Rescan All Vaults") {
+                Button(L10n.tr("Rescan All Vaults")) {
                     onRescanAllVaults()
                 }
                 .buttonStyle(mainStyle)
@@ -263,7 +263,7 @@ struct SyncIssuesView: View {
 
         case .backgroundSync:
             if mainAction != nil {
-                Button("Run Foreground Rescan") {
+                Button(L10n.tr("Run Foreground Rescan")) {
                     onRescanAllVaults()
                 }
                 .buttonStyle(mainStyle)
