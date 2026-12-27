@@ -13,6 +13,7 @@ replace github.com/ccding/go-stun => ./_go-stun_patched
 replace github.com/psimaker/vaultsync/hub => ../hub
 
 require (
+	github.com/jackpal/go-nat-pmp v1.1.1
 	github.com/psimaker/vaultsync/hub v0.0.0-00010101000000-000000000000
 	github.com/syncthing/syncthing v1.30.0-rc.1.0.20260211104138-dc2a77ab8e5b
 	github.com/thejerf/suture/v4 v4.0.6
@@ -40,7 +41,6 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/jackpal/gateway v1.1.1 // indirect
-	github.com/jackpal/go-nat-pmp v1.1.0
 	github.com/jmoiron/sqlx v1.4.0 // indirect
 	github.com/julienschmidt/httprouter v1.3.0 // indirect
 	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51 // indirect
