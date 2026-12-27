@@ -15,6 +15,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 - A tap on one action in Controlled Diagnostics no longer also runs the other actions of that pairing, such as removing it ([#663](https://github.com/psimaker/vaultsync/issues/663)).
 - In German and Spanish, the sheets for adding a device and choosing a vault show their whole title; in German, sync progress no longer breaks before the percent sign ([#669](https://github.com/psimaker/vaultsync/issues/669)).
+- The sheet that recommends sync filters is titled "Filters", so its title is no longer cut off in Spanish ([#674](https://github.com/psimaker/vaultsync/issues/674)).
 
 ## [3.1.0] — 2026-12-21
 

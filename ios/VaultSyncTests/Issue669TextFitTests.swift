@@ -8,7 +8,7 @@ import UIKit
 @Suite("Texts fit on their screens in every language (#669)")
 struct Issue669TextFitTests {
 
-    static let sheets = ["AddDeviceSheet", "ShareTargetPickerView"]
+    static let sheets = ["AddDeviceSheet", "ShareTargetPickerView", "SyncFilterRecommendationSheet"]
     static let languages = ["en", "de", "es", "zh-Hans"]
 
     /// The narrowest iPhone the app runs on.
@@ -19,7 +19,7 @@ struct Issue669TextFitTests {
     /// same: it is laid out at the screen's width and drawn smaller.
     private static let spacing: CGFloat = 2 * (20 + 24 + 16)
 
-    @Test("The bar shows its whole title beside its two buttons on the narrowest iPhone (#669)", arguments: sheets, languages)
+    @Test("The bar shows its whole title beside its two buttons on the narrowest iPhone (#669, #674)", arguments: sheets, languages)
     func theBarHoldsItsWords(sheet: String, language: String) throws {
         let source = try ComponentGalleryTests.source("Views/\(sheet).swift")
         let title = try #require(source.firstMatch(of: /\.navigationTitle\((?:L10n\.tr\()?"([^"]+)"/)).1

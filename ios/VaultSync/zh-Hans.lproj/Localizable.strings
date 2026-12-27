@@ -402,6 +402,7 @@
 "If this stays unavailable, restart VaultSync and check the home screen for issues." = "如果此状态持续不可用，请重启 VaultSync 并在主屏幕检查问题。";
 /* Sync filters */
 "Sync Filters" = "同步过滤器";
+"Filters" = "过滤器";
 "Recommended" = "推荐";
 "Found in this vault" = "在此 Vault 中找到";
 "Other presets" = "其他预设";
