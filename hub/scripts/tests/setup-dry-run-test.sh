@@ -72,7 +72,9 @@ if [ -n "${ALLOW_COMPOSE:-}" ]; then
 		# line separators and bidirectional controls, which setup must not
 		# pass to the terminal, beside characters it must keep (#364).
 		"compose --project-directory "*" logs --no-color --tail 30 "*)
-			printf '%s log: test \033[2J\033]0;title\007 \302\233 2J \302\200\302\205\302\237 \342\200\250\342\200\251 \330\234\342\200\216\342\200\217 \342\200\252\342\200\253\342\200\254\342\200\255\342\200\256 \342\201\246\342\201\247\342\201\250\342\201\251 kept: \342\202\254 \303\251 \344\270\255 end\n' "${*##* }"; exit 0 ;;
+			printf '%s log: test \033[2J\033]0;title\007 \302\233 2J \302\200\302\205\302\237 \342\200\250\342\200\251 \330\234\342\200\216\342\200\217 \342\200\252\342\200\253\342\200\254\342\200\255\342\200\256 \342\201\246\342\201\247\342\201\250\342\201\251 kept: \342\202\254 \303\251 \344\270\255 end\n' "${*##* }";
+			[ -z "${SYNCTHING_TEST_LOG:-}" ] || printf '%s\n' "${SYNCTHING_TEST_LOG}"
+			exit 0 ;;
 		# Syncthing 2.x converting a 1.x database (decision 090): for its first
 		# CONVERTING_TRIES health checks it answers as 2.1.7 does then — HTTP
 		# 200, the migration text as the first line, a blank line, its log —
@@ -684,7 +686,7 @@ $out"
 
 # A start that fails shows Syncthing's log and what a refused 2.x home means.
 rm -rf "$ST_HUB"
-if out=$(FAIL_COMPOSE_UP=1 new_env_run); then
+if out=$(FAIL_COMPOSE_UP=1 SYNCTHING_TEST_LOG='F [ABCDE] Failed to load config: config file version 51 is newer than supported version 37' new_env_run); then
 	fail "a failed start must stop the setup:
 $out"
 fi
@@ -696,6 +698,27 @@ printf '%s\n' "$out" | grep -q "set VAULTSYNC_HUB_SYNCTHING_IMAGE=syncthing/sync
 $out"
 cleaned "a failed start"
 pass "a failed start shows Syncthing's log, cleaned, and names the .env line"
+
+# Other failed starts show their log without the 1.x-on-2.x hint (#500).
+for other_start_log in '' 'syncthing | Bind for 0.0.0.0:22000 failed: port is already allocated' 'F [ABCDE] Failed to start: permission denied'; do
+	rm -rf "$ST_HUB"
+	if out=$(FAIL_COMPOSE_UP=1 SYNCTHING_TEST_LOG="$other_start_log" new_env_run); then
+		fail "a failed start must stop the setup (#500):
+$out"
+	fi
+	printf '%s\n' "$out" | grep -q "syncthing log: test" || fail "a failed start does not show Syncthing's log (#500):
+$out"
+	[ -z "$other_start_log" ] || printf '%s\n' "$out" | grep -Fq "$other_start_log" || fail "a failed start loses the cause from the log (#500):
+$out"
+	printf '%s\n' "$out" | grep -q "The Hub did not start." || fail "a failed start does not say the Hub did not start (#500):
+$out"
+	if printf '%s\n' "$out" | grep -q "VAULTSYNC_HUB_SYNCTHING_IMAGE"; then
+		fail "an unrelated failed start gives the 1.x-on-2.x hint (#500):
+$out"
+	fi
+	cleaned "an unrelated failed start"
+done
+pass "an unrelated failed start shows Syncthing's log without the 1.x-on-2.x hint (#500)"
 
 # The readiness wait (#364). Syncthing has passed its healthcheck by then
 # (the hub waits for it), so a Hub that never answers is explained by the

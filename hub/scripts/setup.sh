@@ -1013,11 +1013,15 @@ kept_syncthing_note() {
 }
 
 # A wrong 1.x on a 2.x home is the one way this goes wrong: 1.x refuses to
-# start. The log shows it; this says what it means.
+# start. Only when the log shows it does this say what it means (#500).
 syncthing_start_hint() {
-	info "  If the Syncthing log above says the config file version is newer than supported,"
-	info "  this Hub's Syncthing is on 2.x: set VAULTSYNC_HUB_SYNCTHING_IMAGE=$SYNCTHING_IMAGE_NEW"
-	info "  in $HUB_DIR/.env and run the setup again ($SYNCTHING_LINE_DOC)."
+	case "$1" in
+	*"is newer than supported"*)
+		info "  If the Syncthing log above says the config file version is newer than supported,"
+		info "  this Hub's Syncthing is on 2.x: set VAULTSYNC_HUB_SYNCTHING_IMAGE=$SYNCTHING_IMAGE_NEW"
+		info "  in $HUB_DIR/.env and run the setup again ($SYNCTHING_LINE_DOC)."
+		;;
+	esac
 }
 
 # The page section on moving a Hub to 2.x, for the messages about a
@@ -1551,8 +1555,11 @@ setup_hub() {
 	install_staged_hub_files
 	end_hub_edits
 	if ! $DOCKER compose --project-directory "$HUB_DIR" up -d; then
-		show_log syncthing
-		syncthing_start_hint
+		# The trailing x keeps the log's final line ends in the substitution.
+		start_log=$(show_log syncthing 2>&1; printf x)
+		start_log=${start_log%x}
+		printf '%s' "${start_log}" >&2
+		syncthing_start_hint "${start_log}"
 		fail "The Hub did not start. The log above explains why; fix it and re-run."
 	fi
 	wait_for_hub
