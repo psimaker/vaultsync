@@ -364,7 +364,7 @@ struct Issue677GermanTextTests {
 
     @Test("So do the lines of a note", arguments: [
         ("Views/LineDiffView.swift", ".systemTypesetting(ExactText.staysWithSystem(line.text))"),
-        ("Views/ConflictDiffView.swift", ".systemTypesetting(!content.isEmpty && ExactText.staysWithSystem(content))"),
+        ("Views/ConflictDiffView.swift", ".systemTypesetting(!content.isEmpty && ExactText.staysWithSystem(content, in: revision))"),
     ])
     func notes(path: String, call: String) throws {
         #expect(try ComponentGalleryTests.source(path).contains(call))

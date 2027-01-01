@@ -254,7 +254,7 @@ struct ExactText: View {
         if isExact {
             Text(Self.breakingAtSigns(text))
                 .unhyphenated()
-                .accessibilityLabel(text)
+                .accessibilityLabel(Text(spoken: text))
         } else {
             Text(text)
                 .systemTypesetting(staysWithSystem)
@@ -296,6 +296,14 @@ extension View {
     /// Takes a text out of what `keepingGermanTextWhole` sets for the app.
     func systemTypesetting(_ isSystem: Bool = true) -> some View {
         modifier(SystemTypesetting(isSystem: isSystem))
+    }
+}
+
+extension Text {
+    /// What a screen reader is given for a text drawn with `unhyphenated`, whose
+    /// language would otherwise reach it as the one to speak.
+    init(spoken text: String) {
+        self = Text(text).typesettingLanguage(.automatic)
     }
 }
 
