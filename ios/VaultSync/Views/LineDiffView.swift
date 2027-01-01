@@ -24,7 +24,7 @@ struct LineDiffView: View {
         Group {
             if isComputing {
                 switch DesignRevision.current {
-                case .classic: ProgressView("Computing diff…").padding()
+                case .classic: ProgressView(L10n.tr("Computing diff…")).padding()
                 case .next: ConflictProgress(text: L10n.tr("Computing diff…"))
                 }
             } else if ConflictText.wraps(in: .current, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
@@ -63,6 +63,7 @@ struct LineDiffView: View {
                         .foregroundStyle(foregroundColor(for: line.type))
                         // A hyphen the system adds would read as a part of the note.
                         .unhyphenated(ExactText.keepsLetters(of: line.text))
+                        .systemTypesetting(ExactText.staysWithSystem(line.text))
                 }
                 .padding(.horizontal, values.lineHorizontalPadding)
                 .padding(.vertical, values.lineVerticalPadding)

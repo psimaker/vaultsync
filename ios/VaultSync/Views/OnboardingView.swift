@@ -329,7 +329,7 @@ struct OnboardingView: View {
         action: (() -> Void)?,
         secondaryActionTitle: String? = nil,
         secondaryAction: (() -> Void)? = nil,
-        linkTitleKey: LocalizedStringKey? = nil,
+        linkTitleKey: String? = nil,
         linkURL: URL? = nil
     ) -> some View {
         let text = stepText(title: title, description: description, isComplete: isComplete)
@@ -400,7 +400,7 @@ struct OnboardingView: View {
         action: (() -> Void)?,
         secondaryActionTitle: String?,
         secondaryAction: (() -> Void)?,
-        linkTitleKey: LocalizedStringKey?,
+        linkTitleKey: String?,
         linkURL: URL?
     ) -> some View {
         let isCompact = DesignRevision.current == .classic
@@ -412,7 +412,7 @@ struct OnboardingView: View {
                     openURL(linkURL)
                 } label: {
                     HStack(spacing: VaultSpacing.xs) {
-                        Text(linkTitleKey)
+                        Text(L10n.tr(linkTitleKey))
                         Image(systemName: "arrow.up.right")
                             .imageScale(.small)
                             .accessibilityHidden(true)

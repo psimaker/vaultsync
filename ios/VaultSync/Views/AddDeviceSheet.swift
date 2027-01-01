@@ -89,7 +89,7 @@ struct AddDeviceSheet: View {
                     Button {
                         showQRScanner = true
                     } label: {
-                        Label("Scan QR Code", systemImage: "qrcode.viewfinder")
+                        Label(L10n.tr("Scan QR Code"), systemImage: "qrcode.viewfinder")
                     }
                 }
                 .vaultListRows()
@@ -106,7 +106,7 @@ struct AddDeviceSheet: View {
     private var nextFields: some View {
         VaultPage {
             VStack(alignment: .leading, spacing: VaultSpacing.s) {
-                fieldLabel("Device ID")
+                fieldLabel(L10n.tr("Device ID"))
                 TextField("XXXXXXX-XXXXXXX-...", text: $deviceID, prompt: prompt("XXXXXXX-XXXXXXX-..."))
                     .font(.system(.body, design: .monospaced))
                     .textInputAutocapitalization(.characters)
@@ -115,14 +115,14 @@ struct AddDeviceSheet: View {
                 Button {
                     showQRScanner = true
                 } label: {
-                    Label("Scan QR Code", systemImage: "qrcode.viewfinder")
+                    Label(L10n.tr("Scan QR Code"), systemImage: "qrcode.viewfinder")
                 }
                 .buttonStyle(.vaultLink)
             }
             .padding(.top, VaultSpacing.s)
 
             VStack(alignment: .leading, spacing: VaultSpacing.s) {
-                fieldLabel("Name (optional)")
+                fieldLabel(L10n.tr("Name (optional)"))
                 TextField("e.g. My Laptop", text: $name, prompt: prompt("e.g. My Laptop"))
                     .vaultField()
             }
@@ -130,7 +130,7 @@ struct AddDeviceSheet: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    private func fieldLabel(_ title: LocalizedStringKey) -> some View {
+    private func fieldLabel(_ title: String) -> some View {
         Text(title)
             .font(.body.weight(.semibold))
             .foregroundStyle(Color.vaultLabel)
