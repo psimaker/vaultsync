@@ -13,6 +13,7 @@ This file covers VaultSync for iPhone and iPad, the notification helper `vaultsy
 
 ### Fixed
 
+- The setup script suggests switching the Hub to Syncthing 2.x only when the Syncthing log reports an unsupported config version ([#500](https://github.com/psimaker/vaultsync/issues/500)).
 - A tap on one action in Controlled Diagnostics no longer also runs the other actions of that pairing, such as removing it ([#663](https://github.com/psimaker/vaultsync/issues/663)).
 - In Controlled Diagnostics, the button that starts the upload and download check shows its whole title, and at larger text sizes a paired target's names and notes are whole too ([#681](https://github.com/psimaker/vaultsync/issues/681)).
 - In German and Spanish, the sheets for adding a device and choosing a vault show their whole title; in German, sync progress no longer breaks before the percent sign ([#669](https://github.com/psimaker/vaultsync/issues/669)).
