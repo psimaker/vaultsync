@@ -113,7 +113,8 @@ struct SystemTypesetting: ViewModifier {
     @Environment(\.leavesOutHyphens) private var leavesOutHyphens
 
     func body(content: Content) -> some View {
-        content.typesettingLanguage(.automatic, isEnabled: isSystem && leavesOutHyphens)
+        // Not with `isEnabled`, as in `unhyphenated`.
+        if isSystem && leavesOutHyphens { content.typesettingLanguage(.automatic) } else { content }
     }
 }
 
