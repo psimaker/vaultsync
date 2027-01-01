@@ -119,7 +119,7 @@ struct RedesignNarrowScreenTests {
         ("Views/ConflictListView.swift", "exactTitle: true"),
         ("Views/SyncActivityView.swift", "isExact: Self.showsPath(event)"),
         ("Views/LineDiffView.swift", ".unhyphenated(ExactText.keepsLetters(of: line.text))"),
-        ("Views/ConflictDiffView.swift", ".unhyphenated(!content.isEmpty && ExactText.keepsLetters(of: content))"),
+        ("Views/ConflictDiffView.swift", "let text = Self.version(content)"),
     ])
     func exactPages(path: String, call: String) throws {
         #expect(try ComponentGalleryTests.source(path).contains(call))
@@ -187,6 +187,15 @@ struct RedesignNarrowScreenTests {
         for width in stride(from: CGFloat(80), through: 200, by: 20) {
             #expect(try Self.picture(heading, width: width, language: language)
                 == Self.picture(heading, width: width, language: "zxx"), "\(width) pt")
+        }
+    }
+
+    @Test("A version of a note gets no hyphen that is not in the note")
+    @MainActor func noteVersion() throws {
+        let version = ConflictDiffView.version("- Reisevorbereitungen und Familienunterlagen", in: .next)
+        for width in stride(from: CGFloat(80), through: 200, by: 20) {
+            #expect(try Self.picture(version, width: width, language: "de")
+                == Self.picture(version, width: width, language: "zxx"), "\(width) pt")
         }
     }
 

@@ -60,7 +60,7 @@ struct RelayServerSetupView: View {
             }
 
             Section {
-                commandBox(Self.installerCommand, accessibilityLabelKey: "Installer command")
+                Self.commandBox(Self.installerCommand, accessibilityLabelKey: "Installer command")
                 copyButton(for: Self.installerCommand, copied: $installerCopied)
                     .vaultListButton(Self.installerButton(isDelivering: isDelivering))
             } header: {
@@ -76,7 +76,7 @@ struct RelayServerSetupView: View {
                 DisclosureGroup(isExpanded: $manualSetupExpanded) {
                     Text(L10n.tr("To see first what the installer would do, run this preview. It changes nothing and prints every step for your server, including where it found your Syncthing config, the user the helper runs as, and the helper version it installs."))
                         .vaultListNote(released: .footnote)
-                    commandBox(Self.previewCommand, accessibilityLabelKey: "Preview command")
+                    Self.commandBox(Self.previewCommand, accessibilityLabelKey: "Preview command")
                     copyButton(for: Self.previewCommand, copied: $previewCopied)
                         .vaultListButton()
                     Text(L10n.tr("To run the helper yourself, follow the setup guide. Its docker run command uses the current helper version and runs it as the user that owns config.xml."))
@@ -111,7 +111,7 @@ struct RelayServerSetupView: View {
                 Section {
                     Text(L10n.tr("On your server, run the helper’s built-in self-check. It tests every link in the chain — config, Syncthing access, relay connection, wake-up trigger — and prints exactly which step fails:"))
                         .vaultListNote(released: .footnote)
-                    commandBox(Self.doctorCommand, accessibilityLabelKey: "Self-check command")
+                    Self.commandBox(Self.doctorCommand, accessibilityLabelKey: "Self-check command")
                     copyButton(for: Self.doctorCommand, copied: $doctorCopied)
                         .vaultListButton()
                     if let url = SyncUserError.troubleshootingURL(anchor: "relay-quick-triage") {
@@ -139,14 +139,17 @@ struct RelayServerSetupView: View {
         #endif
     }
 
-    private func commandBox(_ command: String, accessibilityLabelKey: String) -> some View {
+    static func commandBox(
+        _ command: String, accessibilityLabelKey: String, in revision: DesignRevision = .current
+    ) -> some View {
+        let label = L10n.tr(accessibilityLabelKey)
         let text = Text(command)
             .font(.vaultMono(.caption))
             .vaultListLabel()
             .textSelection(.enabled)
             .padding(VaultSpacing.m)
         return Group {
-            switch DesignRevision.current {
+            switch revision {
             case .classic:
                 ScrollView(.horizontal, showsIndicators: true) { text }
             case .next:
@@ -158,8 +161,8 @@ struct RelayServerSetupView: View {
             }
         }
         .modifier(CommandGround())
-        .accessibilityLabel(L10n.tr(accessibilityLabelKey))
-        .accessibilityValue(command)
+        .accessibilityLabel(revision == .next ? Text(spoken: label) : Text(label))
+        .accessibilityValue(revision == .next ? Text(spoken: command) : Text(command))
     }
 
     /// The redesign fills one button: copying the command, until the helper

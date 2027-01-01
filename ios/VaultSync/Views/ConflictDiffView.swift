@@ -448,11 +448,7 @@ struct ConflictDiffView: View {
     /// visible indicator; at the accessibility sizes they wrap instead, where
     /// a sideways scroller would show only a sliver of each line.
     private func fileSection(_ side: ConflictLabels.Side, content: String) -> some View {
-        let text = Text(content.isEmpty ? L10n.tr("(empty or unreadable)") : content)
-            .font(ConflictText.values(in: .current).version)
-            .foregroundStyle(Color.vaultLabel)
-            .unhyphenated(!content.isEmpty && ExactText.keepsLetters(of: content))
-            .systemTypesetting(!content.isEmpty && ExactText.staysWithSystem(content))
+        let text = Self.version(content)
         return pane(side) {
             if ConflictText.wraps(in: .current, isAccessibilitySize: actionsInline) {
                 text
@@ -465,6 +461,18 @@ struct ConflictDiffView: View {
                 }
             }
         }
+    }
+
+    /// Its words, the same ones for the eye and for a screen reader.
+    static func version(_ content: String, in revision: DesignRevision = .current) -> some View {
+        let text = content.isEmpty ? L10n.tr("(empty or unreadable)") : content
+        let isExact = !content.isEmpty && ExactText.keepsLetters(of: content, in: revision)
+        return Text(text)
+            .accessibilityLabel(Text(spoken: text), isEnabled: isExact)
+            .font(ConflictText.values(in: revision).version)
+            .foregroundStyle(Color.vaultLabel)
+            .unhyphenated(isExact)
+            .systemTypesetting(!content.isEmpty && ExactText.staysWithSystem(content, in: revision))
     }
 
     /// The frame of one side: its title over its content.
