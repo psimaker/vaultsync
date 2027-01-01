@@ -286,8 +286,11 @@ struct ExactText: View {
 extension View {
     /// For commands, paths and patterns: where a line ends inside a word, the
     /// system adds a hyphen, which would read as a part of them.
+    /// Not with `isEnabled`: switched off, it still takes a long text two to three
+    /// times as long to open before iOS 27.
+    @ViewBuilder
     func unhyphenated(_ isExact: Bool = true) -> some View {
-        typesettingLanguage(.withoutHyphens, isEnabled: isExact)
+        if isExact { typesettingLanguage(.withoutHyphens) } else { self }
     }
 
     /// Takes a text out of what `keepingGermanTextWhole` sets for the app.

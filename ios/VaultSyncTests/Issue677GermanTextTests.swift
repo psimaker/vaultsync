@@ -309,6 +309,40 @@ struct Issue677GermanTextTests {
         #expect(found.isEmpty, "\(found)")
     }
 
+    // MARK: Texts that keep the system's typesetting
+
+    /// On iOS 18.0 a conflict of two versions with 1,500 lines each took 18 s to open
+    /// instead of 6, in every language, for two modifiers that were switched off.
+    @Test("No view asks for a language and switches it off")
+    func unusedLanguage() throws {
+        let app = ComponentGalleryTests.appDirectory
+        var calls = 0
+        for directory in [app, app.deletingLastPathComponent().appendingPathComponent("VaultSyncWidget")] {
+            let files = try #require(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
+            for case let file as URL in files where file.pathExtension == "swift" {
+                let source = try String(contentsOf: file, encoding: .utf8)
+                for call in source.matches(of: /typesettingLanguage\((?:[^()]|\([^()]*\))*\)/) {
+                    calls += 1
+                    #expect(!call.output.contains("isEnabled"), "\(file.lastPathComponent): \(call.output)")
+                }
+            }
+        }
+        #expect(calls >= 2)
+    }
+
+    @Test("The two modifiers change a text only where they apply", arguments: [false, true])
+    func choices(applies: Bool) throws {
+        func picture(_ view: some View, _ language: String) throws -> Data {
+            try RedesignNarrowScreenTests.picture(view, width: 120, language: language)
+        }
+        let plain = Text(verbatim: "Synchronisierungseinstellungen")
+        #expect(try (picture(plain.unhyphenated(applies), "de") == picture(plain, "de")) == !applies)
+        for leavesOutHyphens in [false, true] {
+            let text = plain.systemTypesetting(applies).environment(\.leavesOutHyphens, leavesOutHyphens)
+            #expect(try (picture(text, "zxx") == picture(plain, "zxx")) == !(applies && leavesOutHyphens))
+        }
+    }
+
     // MARK: Chinese, Japanese and Korean
 
     /// #673 leaves them to the system, which keeps the words of a line whole.
