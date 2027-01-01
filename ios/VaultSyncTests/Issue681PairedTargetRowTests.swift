@@ -39,7 +39,7 @@ struct Issue681PairedTargetRowTests {
         defer { window.isHidden = true }
         window.layoutIfNeeded()
 
-        let list = try #require(list(in: window))
+        let list = try #require(collectionView(in: window))
         var drawn: [String: [CGSize]] = [:]
         for (item, record) in controller.records.enumerated() {
             // The first section is the page's explanation.
@@ -49,8 +49,8 @@ struct Issue681PairedTargetRowTests {
         return drawn
     }
 
-    static func list(in view: UIView) -> UICollectionView? {
-        view as? UICollectionView ?? view.subviews.lazy.compactMap(list).first
+    static func collectionView(in view: UIView) -> UICollectionView? {
+        view as? UICollectionView ?? view.subviews.lazy.compactMap(collectionView).first
     }
 
     /// Of the layers that hold no other: the texts, the symbols, and the buttons' shapes.
