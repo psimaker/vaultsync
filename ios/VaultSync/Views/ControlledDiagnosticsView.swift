@@ -216,8 +216,9 @@ struct ControlledDiagnosticsView: View {
         // One tap on a list row runs every button in it that has no style of
         // its own. Set here, the style also holds for a button added later.
         .buttonStyle(PairingActionStyle())
-        // In a list row the longest button would be cut to one line.
-        .fixedSize(horizontal: false, vertical: DesignRevision.current == .next)
+        // The list gives the row less height than its texts and buttons need:
+        // without a height of its own, the last words of one would become "…".
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, VaultSpacing.xs)
     }
 
